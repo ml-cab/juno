@@ -335,6 +335,305 @@ public final class CpuForwardPassHandler implements ForwardPassHandler {
 		return y;
 	}
 
+	// ── Quantized matVec overloads ────────────────────────────────────────────
+
+	/**
+	 * Matrix–vector multiply against a raw quantised weight tensor.
+	 *
+	 * <p><b>Replaces the float[] overload for large projection matrices in
+	 * PhiForwardPassHandler.</b>  Dequantisation happens one block at a time
+	 * inside the inner loop; the maximum live float allocation is one 256-element
+	 * block (~1 kB), not the full weight tensor (~10–100 MB for large models).
+	 *
+	 * <p>Supports type IDs:
+	 * <ul>
+	 *   <li>0  (F32)  — byte-reinterpret, same precision as the float[] overload
+	 *   <li>12 (Q4_K) — block-wise dequantisation, the format used by Q4_K_M models
+	 *   <li>8  (Q8_0) — block-wise dequantisation
+	 * </ul>
+	 *
+	 * @param A        quantised weight tensor (row-major, shape [totalRows, cols])
+	 * @param x        input vector of length {@code cols}
+	 * @param rowStart first row to include (inclusive)
+	 * @param rowEnd   last row to include (exclusive)
+	 * @param cols     number of columns (= length of x)
+	 * @return y[rowEnd - rowStart] result vector
+	 */
+	static float[] matVec(GgufReader.QuantizedTensor A, float[] x, int rowStart, int rowEnd, int cols) {
+		return switch (A.type()) {
+		case 0  -> matVecF32raw(A.data(), x, rowStart, rowEnd, cols);
+		case 8  -> matVecQ8_0raw(A.data(), x, rowStart, rowEnd, cols);
+		case 12 -> matVecQ4Kraw(A.data(), x, rowStart, rowEnd, cols);
+		case 13 -> matVecQ5Kraw(A.data(), x, rowStart, rowEnd, cols);
+		case 14 -> matVecQ6Kraw(A.data(), x, rowStart, rowEnd, cols);
+		default -> throw new UnsupportedOperationException(
+				"Quantized matVec not implemented for GGML type " + A.type()
+				+ " — add a case branch or convert to float[] first.");
+		};
+	}
+
+	/**
+	 * Quantized matVec for the full tensor (all rows).
+	 *
+	 * @param rows must equal {@code A.nelems() / cols}
+	 */
+	static float[] matVec(GgufReader.QuantizedTensor A, float[] x, int rows, int cols) {
+		return matVec(A, x, 0, rows, cols);
+	}
+
+	// ── F32 raw bytes matVec ──────────────────────────────────────────────────
+
+	private static float[] matVecF32raw(byte[] raw, float[] x, int rowStart, int rowEnd, int cols) {
+		int rows = rowEnd - rowStart;
+		float[] y = new float[rows];
+		// Each thread reads its own slice of raw; ByteBuffer.wrap is view-only (no copy).
+		// Wrap once per thread inside the lambda to avoid position-state sharing.
+		java.util.stream.IntStream.range(0, rows).parallel().forEach(r -> {
+			java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+			float acc = 0f;
+			int base = (rowStart + r) * cols;
+			for (int c = 0; c < cols; c++)
+				acc += bb.getFloat((base + c) * 4) * x[c];
+			y[r] = acc;
+		});
+		return y;
+	}
+
+	// ── Q4_K raw bytes matVec ─────────────────────────────────────────────────
+
+	/**
+	 * Q4_K block-wise matrix–vector multiply.
+	 *
+	 * Block layout: [d:f16(2)][dmin:f16(2)][sc:12][qs:128] = 144 bytes per 256 elements.
+	 * 4 groups of 64 elements; each group yields two 32-element sub-blocks via
+	 * low/high nibbles of the same qs bytes — matching llama.cpp dequantize_row_q4_K.
+	 *
+	 * The outer row loop runs in parallel across ForkJoinPool.commonPool().
+	 * Scratch byte arrays (sc, qs) are allocated per-thread inside the lambda.
+	 */
+	private static float[] matVecQ4Kraw(byte[] raw, float[] x, int rowStart, int rowEnd, int cols) {
+		final int BLOCK_SIZE   = 256;
+		final int BLOCK_BYTES  = 144;
+		final int blocksPerRow = cols / BLOCK_SIZE;
+		final int bytesPerRow  = blocksPerRow * BLOCK_BYTES;
+		int rows = rowEnd - rowStart;
+		float[] y = new float[rows];
+
+		java.util.stream.IntStream.range(0, rows).parallel().forEach(r -> {
+			// Thread-local scratch — no sharing between rows
+			byte[] sc = new byte[12];
+			byte[] qs = new byte[128];
+			int rowByteOffset = (rowStart + r) * bytesPerRow;
+			float acc = 0f;
+			int xBase = 0;
+
+			for (int b = 0; b < blocksPerRow; b++) {
+				int bo = rowByteOffset + b * BLOCK_BYTES;
+				float d    = GgufReader.f16ToF32(readLE16(raw, bo));
+				float dmin = GgufReader.f16ToF32(readLE16(raw, bo + 2));
+				System.arraycopy(raw, bo + 4,  sc, 0, 12);
+				System.arraycopy(raw, bo + 16, qs, 0, 128);
+
+				int qi = 0;
+				for (int g = 0; g < BLOCK_SIZE; g += 64) {
+					int s0 = g / 32;
+					int s1 = s0 + 1;
+					float scale0 = d    * q4kScale(sc, s0);
+					float min0   = dmin * q4kMin(sc, s0);
+					float scale1 = d    * q4kScale(sc, s1);
+					float min1   = dmin * q4kMin(sc, s1);
+
+					for (int i = 0; i < 32; i++)
+						acc += (scale0 * (qs[qi + i] & 0x0F) - min0) * x[xBase + g + i];
+					for (int i = 0; i < 32; i++)
+						acc += (scale1 * ((qs[qi + i] >> 4) & 0x0F) - min1) * x[xBase + g + 32 + i];
+					qi += 32;
+				}
+				xBase += BLOCK_SIZE;
+			}
+			y[r] = acc;
+		});
+		return y;
+	}
+
+	/** Extract 6-bit scale[j] from a Q4_K scales block (mirrors GgufReader.getScale4K). */
+	private static float q4kScale(byte[] sc, int j) {
+		int v = (j < 4)
+				? sc[j] & 0x3F
+				: ((sc[j + 4] & 0x0F) | ((sc[j - 4] & 0xC0) >> 2)) & 0x3F;
+		return v;
+	}
+
+	/** Extract 6-bit min[j] from a Q4_K scales block (mirrors GgufReader.getMin4K). */
+	private static float q4kMin(byte[] sc, int j) {
+		int v = (j < 4)
+				? sc[j + 4] & 0x3F
+				: (((sc[j + 4] & 0xFF) >> 4) | ((sc[j] & 0xC0) >> 2)) & 0x3F;
+		return v;
+	}
+
+	// ── Q8_0 raw bytes matVec ─────────────────────────────────────────────────
+
+	private static float[] matVecQ8_0raw(byte[] raw, float[] x, int rowStart, int rowEnd, int cols) {
+		final int BLOCK_SIZE  = 32;
+		final int BLOCK_BYTES = 34; // 2 (f16 scale) + 32 (int8)
+		final int blocksPerRow = cols / BLOCK_SIZE;
+		final int bytesPerRow  = blocksPerRow * BLOCK_BYTES;
+		int rows = rowEnd - rowStart;
+		float[] y = new float[rows];
+
+		java.util.stream.IntStream.range(0, rows).parallel().forEach(r -> {
+			int rowByteOffset = (rowStart + r) * bytesPerRow;
+			float acc = 0f;
+			int xBase = 0;
+			for (int b = 0; b < blocksPerRow; b++) {
+				int bo = rowByteOffset + b * BLOCK_BYTES;
+				float scale = GgufReader.f16ToF32(readLE16(raw, bo));
+				for (int i = 0; i < BLOCK_SIZE; i++)
+					acc += scale * raw[bo + 2 + i] * x[xBase + i];
+				xBase += BLOCK_SIZE;
+			}
+			y[r] = acc;
+		});
+		return y;
+	}
+
+	/** Read a little-endian signed 16-bit value from raw bytes at offset. */
+	private static short readLE16(byte[] raw, int offset) {
+		return (short) ((raw[offset] & 0xFF) | ((raw[offset + 1] & 0xFF) << 8));
+	}
+
+	// ── Q5_K raw bytes matVec ─────────────────────────────────────────────────
+
+	/**
+	 * Q5_K block-wise matrix–vector multiply.
+	 *
+	 * Block layout: [d:f16(2)][dmin:f16(2)][sc:12][qh:32][qs:128] = 176 bytes
+	 * per 256 elements. 5th bit per element stored in qh: value = (nibble | (qh_bit << 4)).
+	 * Mirrors GgufReader.loadQ5_K exactly.
+	 */
+	private static float[] matVecQ5Kraw(byte[] raw, float[] x, int rowStart, int rowEnd, int cols) {
+		final int BLOCK_SIZE  = 256;
+		final int BLOCK_BYTES = 176;
+		final int blocksPerRow = cols / BLOCK_SIZE;
+		final int bytesPerRow  = blocksPerRow * BLOCK_BYTES;
+		int rows = rowEnd - rowStart;
+		float[] y = new float[rows];
+
+		java.util.stream.IntStream.range(0, rows).parallel().forEach(r -> {
+			byte[] sc = new byte[12];
+			byte[] qh = new byte[32];
+			byte[] qs = new byte[128];
+			int rowByteOffset = (rowStart + r) * bytesPerRow;
+			float acc = 0f;
+			int xBase = 0;
+
+			for (int b = 0; b < blocksPerRow; b++) {
+				int bo = rowByteOffset + b * BLOCK_BYTES;
+				float d    = GgufReader.f16ToF32(readLE16(raw, bo));
+				float dmin = GgufReader.f16ToF32(readLE16(raw, bo + 2));
+				System.arraycopy(raw, bo + 4,  sc, 0, 12);
+				System.arraycopy(raw, bo + 16, qh, 0, 32);
+				System.arraycopy(raw, bo + 48, qs, 0, 128);
+
+				int qi = 0;
+				for (int g = 0; g < 4; g++) {
+					int s0 = g * 2;
+					int s1 = s0 + 1;
+					float scale0 = d    * q4kScale(sc, s0);
+					float min0   = dmin * q4kMin(sc, s0);
+					float scale1 = d    * q4kScale(sc, s1);
+					float min1   = dmin * q4kMin(sc, s1);
+					int hiBit0 = g * 2;
+					int hiBit1 = g * 2 + 1;
+
+					for (int l = 0; l < 32; l++) {
+						int lo = qs[qi + l] & 0x0F;
+						int hi = (qh[l] >>> hiBit0) & 1;
+						acc += (scale0 * (lo | (hi << 4)) - min0) * x[xBase + g * 64 + l];
+					}
+					for (int l = 0; l < 32; l++) {
+						int lo = (qs[qi + l] >>> 4) & 0x0F;
+						int hi = (qh[l] >>> hiBit1) & 1;
+						acc += (scale1 * (lo | (hi << 4)) - min1) * x[xBase + g * 64 + 32 + l];
+					}
+					qi += 32;
+				}
+				xBase += BLOCK_SIZE;
+			}
+			y[r] = acc;
+		});
+		return y;
+	}
+
+	// ── Q6_K raw bytes matVec ─────────────────────────────────────────────────
+
+	/**
+	 * Q6_K block-wise matrix–vector multiply.
+	 *
+	 * Block layout: [ql:128][qh:64][sc:16][d:f16] = 210 bytes per 256 elements.
+	 * Signed 6-bit values in [-32,31], scaled by d * sc[].
+	 * Mirrors GgufReader.loadQ6_K exactly.
+	 */
+	private static float[] matVecQ6Kraw(byte[] raw, float[] x, int rowStart, int rowEnd, int cols) {
+		final int BLOCK_SIZE  = 256;
+		final int BLOCK_BYTES = 210;
+		final int blocksPerRow = cols / BLOCK_SIZE;
+		final int bytesPerRow  = blocksPerRow * BLOCK_BYTES;
+		int rows = rowEnd - rowStart;
+		float[] y = new float[rows];
+
+		java.util.stream.IntStream.range(0, rows).parallel().forEach(r -> {
+			byte[] ql = new byte[128];
+			byte[] qh = new byte[64];
+			byte[] sc = new byte[16];
+			int rowByteOffset = (rowStart + r) * bytesPerRow;
+			float acc = 0f;
+			int xBase = 0;
+
+			for (int b = 0; b < blocksPerRow; b++) {
+				int bo = rowByteOffset + b * BLOCK_BYTES;
+				System.arraycopy(raw, bo,       ql, 0, 128);
+				System.arraycopy(raw, bo + 128, qh, 0, 64);
+				System.arraycopy(raw, bo + 192, sc, 0, 16);
+				float d = GgufReader.f16ToF32(readLE16(raw, bo + 208));
+
+				for (int half = 0; half < 2; half++) {
+					int qlBase = half * 64;
+					int qhBase = half * 32;
+					int scBase = half * 8;
+					int xOff   = xBase + half * 128;
+
+					for (int l = 0; l < 32; l++) {
+						int is   = l / 16;
+						int qlL  = ql[qlBase + l]      & 0xFF;
+						int qlL2 = ql[qlBase + l + 32] & 0xFF;
+						int qhL  = qh[qhBase + l]      & 0xFF;
+
+						int q1 = ((qlL  & 0x0F) | (((qhL >> 0) & 3) << 4)) - 32;
+						int q2 = ((qlL2 & 0x0F) | (((qhL >> 2) & 3) << 4)) - 32;
+						int q3 = ((qlL  >> 4)   | (((qhL >> 4) & 3) << 4)) - 32;
+						int q4 = ((qlL2 >> 4)   | (((qhL >> 6) & 3) << 4)) - 32;
+
+						float d1 = d * sc[scBase + is];
+						float d2 = d * sc[scBase + is + 2];
+						float d3 = d * sc[scBase + is + 4];
+						float d4 = d * sc[scBase + is + 6];
+
+						acc += d1 * q1 * x[xOff + l];
+						acc += d2 * q2 * x[xOff + l + 32];
+						acc += d3 * q3 * x[xOff + l + 64];
+						acc += d4 * q4 * x[xOff + l + 96];
+					}
+				}
+				xBase += BLOCK_SIZE;
+			}
+			y[r] = acc;
+		});
+		return y;
+	}
+
+
 	/**
 	 * Rotary position embeddings (RoPE). Applied in-place to x[nHeads * headDim],
 	 * treating each head independently.
