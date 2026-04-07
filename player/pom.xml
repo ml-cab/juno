@@ -51,7 +51,11 @@
 			<groupId>cab.ml</groupId>
 			<artifactId>health</artifactId>
 		</dependency>
-
+		<!-- for cluster local tests via player cluster-->
+		<dependency>
+			<groupId>cab.ml</groupId>
+			<artifactId>juno-node</artifactId>
+		</dependency>
 		<!-- gRPC runtime for node servers and pipeline client -->
 		<dependency>
 			<groupId>io.grpc</groupId>
