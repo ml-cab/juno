@@ -33,8 +33,9 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  * cudaDeviceProp struct via a confined arena, read the fields, then release
  * immediately — zero heap allocation during the read.
  *
- * Struct field offsets ({@link CudaBindings#PROP_NAME_OFFSET},
- * {@link CudaBindings#PROP_TOTAL_MEM_OFFSET}) are CUDA 12.x / Linux x86_64.
+ * Struct field offsets are read from {@link GpuBindings#PROP_NAME_OFFSET} and
+ * {@link GpuBindings#PROP_TOTAL_MEM_OFFSET} so they stay in sync with
+ * {@link CudaBindings}.
  */
 public final class CudaAvailability {
 
@@ -74,7 +75,7 @@ public final class CudaAvailability {
     public static String deviceName(int index) {
         if (!AVAILABLE) return "unavailable";
         return withDeviceProp(index, prop -> {
-            String name = prop.getString(CudaBindings.PROP_NAME_OFFSET);
+            String name = prop.getString(CudaBindings.instance().PROP_NAME_OFFSET);
             return (name != null) ? name.trim() : "unknown";
         }, "unknown");
     }
@@ -85,7 +86,7 @@ public final class CudaAvailability {
     public static long vramBytes(int index) {
         if (!AVAILABLE) return 0L;
         return withDeviceProp(index,
-            prop -> prop.get(JAVA_LONG, CudaBindings.PROP_TOTAL_MEM_OFFSET),
+            prop -> prop.get(JAVA_LONG, CudaBindings.instance().PROP_TOTAL_MEM_OFFSET),
             0L);
     }
 
@@ -99,7 +100,7 @@ public final class CudaAvailability {
     private static <T> T withDeviceProp(int index, PropReader<T> reader, T fallback) {
         CudaBindings cuda = CudaBindings.instance();
         try (Arena arena = Arena.ofConfined()) {
-            MemorySegment prop = arena.allocate(CudaBindings.DEVICE_PROP_BYTES);
+            MemorySegment prop = arena.allocate(cuda.DEVICE_PROP_BYTES);
             int rc = (int) cuda.cudaGetDeviceProperties.invokeExact(prop, index);
             if (rc != 0) return fallback;
             return reader.read(prop);
