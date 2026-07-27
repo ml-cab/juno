@@ -47,4 +47,46 @@ public final class LoraValidationEvent extends Event {
 	@Label("Best So Far")
 	@Description("Whether this validation loss improved the best-so-far")
 	public boolean bestSoFar;
+
+	@Label("Pass Index")
+	@Description("1-based training pass index when known; 0 otherwise")
+	public int passIndex;
+
+	@Label("Optimizer Step")
+	@Description("Optimizer update count at evaluation time")
+	public int optimizerStep;
+
+	@Label("Train Loss At Eval")
+	@Description("Most recent train loss at evaluation; NaN when unknown")
+	public float trainLossAtEval = Float.NaN;
+
+	@Label("Algorithm")
+	public String algorithm = "";
+
+	@Label("Scaling")
+	public String scaling = "";
+
+	@Label("Initialization")
+	public String initialization = "";
+
+	@Label("Architecture")
+	public String architecture = "";
+
+	@Label("Train Device")
+	public String trainDevice = "";
+
+	@Label("Rank")
+	public int rank;
+
+	@Label("Alpha")
+	public float alpha;
+
+	@Label("Effective Scale")
+	public float effectiveScale;
+
+	@Label("Targets")
+	public String targets = "";
+
+	@Label("Group Width")
+	public int groupWidth;
 }

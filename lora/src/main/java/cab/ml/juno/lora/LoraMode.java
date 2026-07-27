@@ -21,11 +21,12 @@ package cab.ml.juno.lora;
  * <ul>
  * <li>{@link #LORA} — plain LoRA / rsLoRA (scaling selected separately).
  * <li>{@link #DORA} — canonical detached-norm DoRA over a LoRA direction.
+ * <li>{@link #QA_LORA} — grouped input-pooling QA-LoRA (not QLoRA).
  * </ul>
  */
 public enum LoraMode {
 
-	LORA, DORA;
+	LORA, DORA, QA_LORA;
 
 	static LoraMode fromId(int id) {
 		LoraMode[] values = values();
