@@ -57,6 +57,28 @@ final class DeviceStaging {
 	 */
 	static void copy(GpuBindings gpu, MemorySegment dst, MemorySegment src, long bytes, int kind,
 			int windowSize, String site) {
+		copyUnsettled(gpu, dst, src, bytes, kind, windowSize, site);
+		if (kind == GpuBindings.H2D && windowSize == 0)
+			settle(gpu, site);
+	}
+
+	/**
+	 * Waits until a resident upload (a weight matrix, a RoPE table, a KV codec table) has landed in device memory.
+	 *
+	 * <p>A {@code gpuMemcpy} from pageable host memory returns once the source is staged for DMA, not once the
+	 * transfer is done, and it is ordered only on the legacy default stream. The kernels that read these buffers run on
+	 * streams created with {@link GpuBindings#STREAM_NON_BLOCKING}, which do not wait for the default stream, so the
+	 * first kernel after an upload could read a partly written matrix ({@code DeviceUploadOrderingTest},
+	 * {@code KQuantGemvRowsTest} and {@code CudaSgemmIntoTest} on a GeForce MX150). Draining the default stream here
+	 * costs one synchronization per resident buffer, at load time only.
+	 */
+	private static void settle(GpuBindings gpu, String site) {
+		GpuBindings.check(GpuBindings.callInt(gpu.gpuStreamSynchronize(), MemorySegment.NULL),
+				"streamSynchronize(after " + site + ")");
+	}
+
+	private static void copyUnsettled(GpuBindings gpu, MemorySegment dst, MemorySegment src, long bytes, int kind,
+			int windowSize, String site) {
 		if (!DeviceSpanTally.stagingWanted()) {
 			GpuBindings.check(GpuBindings.callInt(gpu.gpuMemcpy(), dst, src, bytes, kind), site);
 			return;
