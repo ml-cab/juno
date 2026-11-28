@@ -54,8 +54,6 @@
 		<module>juno-player</module>
 		<module>juno-master</module>
 		<module>juno-node</module>
-		<!-- hardware validation kit: built and tested, never installed or deployed -->
-		<module>juno-kit</module>
 	</modules>
 	<properties>
 		<!-- Java -->
