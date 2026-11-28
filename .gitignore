@@ -14,3 +14,6 @@ models/*
 .cursor/
 juno-documentation/_build/
 juno-kit-results/
+*.jfr
+*.qdstrm
+*.nsys-rep
