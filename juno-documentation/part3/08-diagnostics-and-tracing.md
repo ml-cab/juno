@@ -18,6 +18,29 @@ ChatML; Qwen3 training uses the empty `<think>` block. LoRA training supports th
 architectures via `LoraTrainingHandlerFactory`; Gemma, Qwen3-MoE, and Qwen3.5 LoRA remain
 unsupported.
 
+If the loaded GGUF carries an embedded `tokenizer.chat_template`, `juno lora` prints a one-line
+notice that it is ignored: LoRA training and `--lora-play` always use the named template, so that
+train-time and inference-time formatting stay identical (see [Chapter 3.9](#ch-3-9)).
+
+## Startup decisions and fallbacks
+
+Inference modes say once, at startup or at the first request that meets it, every decision that
+changes what runs where. Each of these is a line to look for before reporting a slow run:
+
+| Line (shortened) | Meaning |
+|---|---|
+| `heap=... derived from model size` | The launcher chose the heap; pass `--heap` to override |
+| `CPU quantized matmul: ...` / `CPU integer kernels: 128-bit lanes (host preferred 256-bit)` | Which CPU kernels run and at what width ([Chapter 13.7](#ch-13-7)) |
+| `stopping GPU upload at global layer N to keep ... MiB free for the forward pass` | `--gpu-layers auto` placed the remaining layers on the CPU |
+| `out of device memory growing the attention KV mirror - attention continues on the CPU` | A conversation outgrew the device's room; consider a lower `--gpu-layers` |
+| `out of device memory in a resident-weight matmul` / `in the prefill-window device region` | That piece of work ran on the host instead |
+| A warning naming `--gpu-attention`, `--gpu-residency`, `--mmq` or `--gpu-layers` | The flag does not reach this model or backend (Phi-2, Qwen3-MoE, ROCm, CPU) |
+| A warning naming `--cache-type-k q4_0` | 4-bit keys cost quality on some models; see [Chapter 13.2](#ch-13-2) |
+| A note that a batch decodes one request at a time | `--parallel` with `--lora-play` or in a cluster |
+
+`--verbose` (or `--gpu-residency on`, explicitly) adds the reasons a GPU path was declined per
+layer or per file.
+
 ## See also
 
 - [Chapter 3.5 -- LoRA Mode](#ch-3-5)
@@ -26,4 +49,4 @@ unsupported.
 
 ---
 
-[<- 3.7 Test Mode](#ch-3-7) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [4.1 Concepts ->](#ch-4-1)
+[<- 3.7 Test Mode](#ch-3-7) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [3.9 Models: Hugging Face, Chat Templates, Inspection ->](#ch-3-9)

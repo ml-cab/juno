@@ -10,9 +10,23 @@ Error responses from the OpenAI-compatible API follow the OpenAI error envelope:
 | HTTP | `code` | Cause |
 |------|--------|-------|
 | 400 | `invalid_request` | Missing or empty messages, `n` greater than 1, or an invalid body |
+| 400 | `invalid_request` | A request Juno cannot honour exactly: a JSON Schema keyword outside the supported subset; `tools` on a chat template that cannot express them; `tools` combined with `response_format` JSON modes, `x_juno_grammar` or `--grammar-file`; `x_juno_grammar` combined with `response_format` JSON modes; `min_tokens` above the maximum; `x_juno_loras`; `x_juno_context_shift` where shifting cannot work (a cluster, `draft-simple`, a system prompt filling half the context) |
+| 400 | `embeddings_disabled` / `embeddings_unsupported` | `/v1/embeddings` on a server started without `--embeddings` / on a pipeline that cannot extract embeddings (a cluster) |
+| 409 | `session_busy` | A chat request for a session that is being saved, restored or deleted |
 | 503 | `service_unavailable` | No model loaded or model not ready |
 | 429 | `rate_limit_exceeded` | Scheduler queue full; `Retry-After` header is set |
 | 500 | `internal_error` | Unexpected inference error |
+
+## Session endpoints
+
+`/v1/sessions/{id}/save`, `/restore` and `DELETE /v1/sessions/{id}` answer errors in the native
+shape, `{"code": 400, "error": "BAD_REQUEST", "message": "..."}`:
+
+| HTTP | `error` | Cause |
+|------|---------|-------|
+| 400 | `BAD_REQUEST` | No `--session-dir`; a bad id; a saved file of other KV (model, adapters, cache types, layer split) or a damaged one; a session that may not be saved (one holding an image) |
+| 404 | `NOT_FOUND` | Nothing saved under the id, or a save of a session holding no KV |
+| 409 | `CONFLICT` | A request of that session is in flight |
 
 ## See also
 

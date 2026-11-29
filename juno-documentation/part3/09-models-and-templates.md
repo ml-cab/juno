@@ -1,0 +1,103 @@
+(ch-3-9)=
+# 3.9. Models: Hugging Face, Chat Templates, Inspection
+
+## Downloading from the Hugging Face Hub (`--hf`)
+
+`--hf org/repo[:quant]` resolves a Hugging Face Hub repository to a local GGUF and uses it as the
+model path:
+
+```bash
+# Default quant preference (Q4_K_M when present, else the first .gguf asset)
+./juno local --hf TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF
+
+# Explicit quant
+./juno local --hf TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF:Q8_0
+
+# Works on cluster and lora too
+./juno cluster --hf org/repo:Q4_K_M
+./juno lora --hf org/repo
+```
+
+- Downloads go to `~/.cache/juno/models/<org>_<repo>/`, not to the project's `models/` folder.
+- An interrupted download resumes (HTTP `Range`); a cached file whose ETag still matches the
+  remote asset is reused without downloading again.
+- Passing both `--hf` and `--model-path` is allowed only when they resolve to the same file;
+  otherwise startup fails with an error rather than silently preferring one.
+- The fetcher is the JDK's `HttpClient` talking to the public Hub HTTP API; no Python is involved.
+- With `--hf` the launcher cannot measure the model before it starts, so the heap falls back to
+  `4g`; pass `--heap` for a large model.
+
+## Chat templates
+
+Every text request is formatted into a model-ready prompt before tokenization. Juno picks the
+template in this order:
+
+1. **The GGUF's own template.** When the file carries `tokenizer.chat_template`, Juno renders it
+   with a restricted Jinja-subset engine: the messages loop, role and content access,
+   `if`/`elif`/`else`, `and`/`or`/`not`, string concatenation, the `trim` filter,
+   `bos_token`/`eos_token`, and Jinja's default whitespace handling around block tags. This covers
+   the Llama 3, Phi-3 and ChatML style templates found in real files.
+2. **The named template.** If the file has no template, or it fails to parse or to render a
+   validation conversation, Juno uses its named template for the model family (detected from the
+   file name or model id; ChatML for unrecognised names). This fallback is silent and never blocks
+   generation.
+
+Named templates: Llama 3, ChatML (Qwen2 / Qwen2.5), Qwen3, Phi-3, Mistral, Gemma, TinyLlama, and a
+vision (moondream) template.
+
+The `local` and `cluster` REPLs and their REST APIs use this order. `juno lora` training and
+`--lora-play` always use the named template, because train-time and inference-time formatting must
+match for an adapter to recall what it learned; the LoRA REPL prints a one-line notice when it
+ignores an embedded template.
+
+**Turn boundaries.** Generation always ends at the first chat turn marker, and the marker is never
+returned; see [Chapter 5.2](#ch-5-2).
+
+## Inspecting a file (`gguf-info`)
+
+`gguf-info` prints every metadata key and value (alphabetical) and every tensor's name, shape and
+quantization type (declaration order) as plain text. It reads no tensor data, so it is fast on
+large files.
+
+```bash
+./juno gguf-info --model-path /path/to/llava-v1.5-7b-Q4_K.gguf \
+                 --mmproj-path /path/to/llava-v1.5-7b-mmproj-Q4_0.gguf
+
+# Positional arguments also work
+./juno gguf-info /path/to/model.gguf /path/to/mmproj.gguf
+```
+
+Use it instead of guessing a model's layout from a model card. Keys worth reading before reporting
+a problem: `general.architecture` (which handler loads the file, see [Chapter 1.4](#ch-1-4)),
+`tokenizer.ggml.model` and `tokenizer.ggml.pre` (below), `<arch>.attention.sliding_window`
+([Chapter 13.3](#ch-13-3)) and `tokenizer.chat_template`.
+
+## Pre-tokenizer splits (`tokenizer.ggml.pre`)
+
+A byte-level BPE vocabulary (`tokenizer.ggml.model = gpt2`) is built over text that was first cut
+into pre-tokens by a fixed pattern, and its merges only ever join characters inside one of them.
+`tokenizer.ggml.pre` names that pattern, and Juno applies it: text is cut into pre-tokens first,
+and each one is merged on its own. Without the split, whitespace runs and digit groups merge in
+ways the model never saw in training, and nothing about a wrong but valid token sequence fails
+visibly.
+
+| Declared value | What Juno does |
+|---|---|
+| `qwen2` | Applies that split: one piece per digit. Qwen2.5, Qwen3 and Qwen3-Coder files declare it |
+| `llama-bpe` | Applies that split: digits grouped up to three. Llama 3 family files declare it |
+| `default`, or no key | No split; text is merged one segment at a time. The load line says so |
+| anything else | **Refused at load**, with an error naming the declared value and listing the implemented ones |
+
+The refusal is deliberate: tokenizing under a split that was never checked produces token
+sequences the model was not trained on. A SentencePiece vocabulary carries no pre-tokenizer split
+(its word boundaries come from the `▁` prefix), so the key is not consulted for one.
+
+## See also
+
+- [Chapter 1.4 -- Supported Models](#ch-1-4)
+- [Chapter 3.2 -- Flags](#ch-3-2)
+- [Chapter 5.2 -- OpenAI-Compatible API](#ch-5-2)
+
+---
+
+[<- 3.8 Diagnostics and Tracing](#ch-3-8) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [3.10 Health Monitor ->](#ch-3-10)

@@ -61,4 +61,4 @@ the manual `curl` workflow above.
 
 ---
 
-[<- 12.6 Performance](#ch-12-6) &nbsp;|&nbsp; [Table of Contents](../index.md)
+[<- 12.6 Performance](#ch-12-6) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [13.1 Schedules and Batching ->](#ch-13-1)

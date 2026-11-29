@@ -26,7 +26,7 @@ documentation for accounting purposes.
 
     https://opencollective.com/juno-ml
 
-One-time and recurring tiers available. Open Collective charges a platform fee
+One-time and recurring contributions available. Open Collective charges a platform fee
 (currently 8% host fee + 5% Open Collective fee; verify current rates before
 contributing).
 

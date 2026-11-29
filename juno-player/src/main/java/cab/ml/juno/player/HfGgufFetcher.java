@@ -48,7 +48,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  *
  * <p><b>Cache location:</b> {@code ~/.cache/juno/models/<org>_<repo>/<file>}
  * by default (override via the constructor) — deliberately <i>not</i> the
- * repo's {@code models/} directory, which juno-planning/CLAUDE.md reserves for local test
+ * repo's {@code models/} directory, which is reserved for local test
  * fixtures that must never be written to or committed by tooling. One
  * directory per repo (org and repo name joined with {@code _}) keeps
  * same-named files from different repos from colliding.
@@ -57,7 +57,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * name a {@code .gguf} asset containing that string (case-insensitive);
  * otherwise the first asset containing {@value #PREFERRED_QUANT} wins: else
  * the alphabetically-first {@code .gguf} asset in the repo (deterministic,
- * no silent "biggest file" guess). See {@code docs/howto.md} for the
+ * no silent "biggest file" guess). See {@code juno-documentation/part3/09-models-and-templates.md} for the
  * user-facing description of this policy.
  */
 public final class HfGgufFetcher {

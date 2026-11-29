@@ -17,7 +17,7 @@ for %%I in ("%DIR%\..") do set "DIR=%%~fI"
 
 rem The one JFR settings file every Juno recording is taken under, so two runs
 rem differ by the code under test and not by their instrumentation overhead.
-if not defined JUNO_JFR_SETTINGS set "JUNO_JFR_SETTINGS=%DIR%\scripts\performance-tests\juno-perf.jfc"
+if not defined JUNO_JFR_SETTINGS set "JUNO_JFR_SETTINGS=%DIR%\metrics\src\main\resources\juno-metrics.jfc"
 
 rem Read project version from root pom.xml
 set "JUNO_VERSION="

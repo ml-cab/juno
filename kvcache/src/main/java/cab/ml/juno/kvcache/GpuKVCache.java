@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * GPU-tier KV cache backed by Cuda CudaBuffer allocations.
+ * GPU-level KV cache backed by Cuda CudaBuffer allocations.
  *
  * In production: each KVBlock's data array is a pointer into a pre-allocated
  * VRAM slab. Blocks are managed via a custom LRU within the slab.
@@ -91,7 +91,7 @@ public final class GpuKVCache implements KVCache {
 	}
 
 	@Override
-	public String tierName() {
+	public String levelName() {
 		return "gpu";
 	}
 

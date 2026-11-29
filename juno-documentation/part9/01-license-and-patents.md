@@ -54,4 +54,4 @@ particularly in the areas of transformer architectures, GPU matmul, and quantiza
 
 ---
 
-[<- 8.2 GPU Tests](#ch-8-2) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [9.2 Third-Party Model Weights ->](#ch-9-2)
+[<- 8.3 Hardware Validation Kit](#ch-8-3) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [9.2 Third-Party Model Weights ->](#ch-9-2)

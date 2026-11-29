@@ -22,8 +22,7 @@ import cab.ml.juno.node.GgufReader;
  * Tests {@link GgufChatTemplateResolver}'s precedence: GGUF-embedded
  * {@code tokenizer.chat_template} (rendered via the restricted
  * {@link MiniJinjaTemplate} engine) when usable, named {@link ChatTemplate}
- * fallback otherwise — the "Spot check" item from
- * {@code docs/infra-plan/PLAN-Infra-Tier7.md}'s exit checklist.
+ * fallback otherwise.
  *
  * <p>Fixture-based tests below write minimal synthetic GGUF files (metadata
  * only, zero tensors) carrying adapted Llama-3 / Phi-3 / ChatML-style

@@ -354,7 +354,7 @@ public final class ClusterHarness implements AutoCloseable {
 	 *
 	 * <p>Must be called before {@link #start()}. Each node is launched with
 	 * {@code -XX:StartFlightRecording=duration=<duration>,filename=juno-<nodeId>-<stem>-<timestamp>.jfr,
-	 * settings=<juno-perf.jfc>,dumponexit=true} so its events are written when the process
+	 * settings=<juno-metrics.jfc>,dumponexit=true} so its events are written when the process
 	 * exits. The settings file is the one {@link JunoJfrSettings} resolves — the same one
 	 * the coordinator's own recording uses, so node and coordinator files can be merged
 	 * into a single measurement.

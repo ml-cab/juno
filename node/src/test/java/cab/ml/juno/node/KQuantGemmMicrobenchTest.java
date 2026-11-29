@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
  * packed GEMM (Q8_1 quantize + {@link KQuantGemmKernel}) against the dequant route
  * (dequantize to FP16 + FP16 GEMM), both from the same FP16-or-FP32 device input
  * the prefill-window region holds. Not a pass/fail gate: prints ms per matmul for
- * kernel triage. The tier's gate is the pinned end-to-end A/B.
+ * kernel triage. The gate is the pinned end-to-end A/B.
  */
 @Tag("gpu")
 @DisplayName("Tiled K-quant GEMM microbench")

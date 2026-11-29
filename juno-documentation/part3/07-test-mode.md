@@ -1,9 +1,9 @@
 (ch-3-7)=
 # 3.7. Test Mode
 
-`./juno test` runs 8 automated real-model smoke checks (6 pipeline-parallel, 2 tensor-parallel)
-against an actual GGUF file, and exits `0` if all pass or `1` if any fail. It is the fastest way
-to confirm a build works end to end on real weights before relying on it.
+`./juno test` runs 12 automated checks against a real GGUF file and exits `0` if all pass or `1`
+if any fail. It is the fastest way to confirm a build works end to end on real weights before
+relying on it.
 
 ```bash
 ./juno test --model-path /path/to/model.gguf
@@ -14,6 +14,19 @@ to confirm a build works end to end on real weights before relying on it.
 ```bat
 juno.bat test --model-path models\model.gguf
 ```
+
+| # | Check | What it shows |
+|---|---|---|
+| 1-6 | hello greeting; no raw SentencePiece markers; question response; greedy determinism; multi-turn context; FLOAT16 pipeline | A pipeline-parallel cluster loads the model and answers sensibly and reproducibly |
+| 7-8 | tensor-parallel generation; tensor-parallel greedy determinism | The same for a tensor-parallel cluster |
+| 9 | long-prompt prefill, both schedules | A long prompt prefills in windows (`static`) and in chunks (`continuous`) and starts with the same token as the reference |
+| 10 | context shift past the context limit, both schedules | A request runs past a small context limit with shifting on |
+| 11 | session save and restore across a cluster restart, pipeline and tensor | A saved session restores on a new cluster and continues as the uninterrupted one |
+| 12 | prompts shared across requests, both schedules | A request whose prompt starts like a finished one reuses its KV and replies the same |
+
+The checks run on the GPU when one is present and on the CPU otherwise. They are the same checks
+the `ModelLiveRunnerIT` integration test runs, so `./juno test` and `mvn verify -Pintegration`
+agree.
 
 This is distinct from the Maven-driven unit and integration test suites, which run without a
 real model file. See [Build and test](#ch-8-1) for the full test matrix.

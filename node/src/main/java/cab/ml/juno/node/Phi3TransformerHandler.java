@@ -1461,7 +1461,7 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 
 	/**
 	 * Evict all KV state for the given request from the local in-process map
-	 * and from the {@link NodeKVCacheAdapter}'s GPU/CPU tiers (if wired).
+	 * and from the {@link NodeKVCacheAdapter}'s GPU/CPU levels (if wired).
 	 *
 	 * @param requestId the request or session identifier
 	 */

@@ -1,0 +1,85 @@
+(ch-13-9)=
+# 13.9. Known Limitations
+
+One list, by subsystem, of what Juno does not do yet. Each entry fails closed or warns where it
+applies; nothing here is silently ignored. Chapters that describe the feature link back here.
+
+## Platforms and backends
+
+- **Windows has no GPU backend.** The CUDA backend loads Linux library names only; Windows runs on
+  the CPU ([Chapter 6.3](#ch-6-3)). macOS runs on the CPU.
+- **ROCm runs the weight matmuls only.** Attention, packed K-quant weights and the device-resident
+  regions are CUDA-only; on ROCm attention runs on the CPU ([Chapter 13.6](#ch-13-6)).
+- **256-bit CPU kernels are opt-in** until measured on CPUs that support them
+  ([Chapter 13.7](#ch-13-7)).
+
+## Models
+
+- **Refused architectures:** Gemma, Qwen3.5 and anything without a verified handler
+  ([Chapter 1.4](#ch-1-4)).
+- **CPU-only handlers:** Phi-2 (and so moondream2) and Qwen3-MoE compute on the CPU on any backend.
+- **Qwen3 files with YaRN-scaled RoPE** rotate on the host inside the GPU regions.
+- **Phi-3.5-mini** and other Phi-3 files with long/short RoPE factors are limited to their
+  original training context (4,096 tokens on Phi-3.5-mini).
+- **Unimplemented pre-tokenizer splits** are refused at load ([Chapter 3.9](#ch-3-9)).
+- **Phi-3-mini-4k conversions without a sliding-window key** get no window; output degrades past
+  2,047 tokens ([Chapter 13.3](#ch-13-3)).
+
+## Serving
+
+- **`--schedule continuous`** runs in local mode only, and does not raise throughput over `static`
+  for requests that arrive together ([Chapter 13.1](#ch-13-1)).
+- **Batching** adds no throughput in a cluster or under `--lora-play`.
+- **Embeddings** run in local mode only, outside the scheduler, one position per forward pass
+  ([Chapter 5.5](#ch-5-5)).
+- **Speculative decoding** runs for single requests only; `draft-simple` is slower than plain
+  decoding; the batched verify pass exists on the LLaMA-family handler only
+  ([Chapter 13.8](#ch-13-8)).
+- **`n` above 1** is refused; `logit_bias` and `user` are ignored.
+- **Chat turn markers** always end a reply; there is no opt-out ([Chapter 5.2](#ch-5-2)).
+- **No built-in authentication or TLS** on the REST server or the node gRPC port; put them behind
+  a reverse proxy or a private network.
+
+## KV cache and context
+
+- **Context shifting** is refused in clusters and with `draft-simple`; a request with an image
+  fails at the limit instead of shifting ([Chapter 13.3](#ch-13-3)).
+- **Shared prompts** are not used with images, `--lora-play`, a cluster's remote nodes, or a
+  quantized host KV beside an FP16 device copy ([Chapter 13.2](#ch-13-2)).
+- **On a GPU, a shared prompt can change a reply's last bits**, because it moves the prefill
+  windows; `--prefill-batch 1` avoids it.
+- **The GPU KV copy is per request and dense**; only the host KV is paged.
+- **Sessions holding an image** cannot be saved; a cluster restore needs the same layer split
+  ([Chapter 13.4](#ch-13-4)).
+
+## Structured output
+
+- **JSON Schema:** `$ref`, `oneOf`/`anyOf`/`allOf`, `pattern`, `format`, bounds,
+  `additionalProperties` schemas and type unions are refused ([Chapter 13.5](#ch-13-5)).
+- **Tools** work on the Llama 3, ChatML and Qwen3 templates only, and not on `/v1/vision/chat`.
+
+## LoRA
+
+- **Per-request adapter selection** (`x_juno_loras`) is refused on every schedule; adapters are
+  process-wide (`--lora-play`).
+- **QA-LoRA and DoRA** checkpoints play only alone at scale `1.0`.
+- **LoRA training** does not support Gemma, Qwen3-MoE, Qwen3.5 or Phi-2, and ignores the GPU
+  inference flags and quantized KV types ([Chapter 4.3](#ch-4-3)).
+- **`--lora-play`** runs attention on the CPU and does not use the GPU decode region.
+- **`lora-import`** has not been checked against third-party converter output yet
+  ([Chapter 3.5](#ch-3-5)).
+- **DoRA norm refresh** has no performance gate.
+
+## Vision
+
+- Vision is served in `local` mode only; see [Part 12](#ch-12-1) for its own list.
+
+## See also
+
+- [Chapter 1.4 -- Supported Models](#ch-1-4)
+- [Chapter 3.4 -- Cluster Mode](#ch-3-4)
+- [Chapter 12.5 -- Known Issues and Fixes](#ch-12-5)
+
+---
+
+[<- 13.8 Speculative Decoding](#ch-13-8) &nbsp;|&nbsp; [Table of Contents](../index.md)

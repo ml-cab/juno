@@ -81,32 +81,52 @@ curl http://localhost:8080/v1/models
 |---|---|---|
 | `model` | `modelId` | First loaded model if omitted |
 | `messages[].role` | `ChatMessage.role` | `system` / `user` / `assistant` / `tool` |
-| `messages[].content` | `ChatMessage.content` | Text only; image content not supported |
-| `temperature` | `SamplingParams.temperature` | 0.0–2.0; default 0.7 |
+| `messages[].content` | `ChatMessage.content` | Text only; image content not supported (use `/v1/vision/chat`). Assistant `content` may be null when `tool_calls` is set |
+| `messages[].tool_calls` | replayed into the prompt | Earlier assistant function calls |
+| `messages[].tool_call_id` | | Accepted on `role=tool`; the result text is given to the model as a tool response |
+| `temperature` | `SamplingParams.temperature` | 0.0–2.0; default 0.7. `0` selects greedy decoding |
 | `top_p` | `SamplingParams.topP` | 0.0–1.0; default 0.9 |
 | `max_completion_tokens` | `SamplingParams.maxTokens` | 1–32768; default 200 |
 | `max_tokens` | `SamplingParams.maxTokens` | Deprecated alias; `max_completion_tokens` takes precedence |
+| `min_tokens` | `SamplingParams.minTokens` | Default 0. Tokens the reply must contain before the model may end it; the model's end signals are held back until then (an explicit `stop` still applies). Above the maximum: HTTP 400 |
 | `frequency_penalty` | `SamplingParams.repetitionPenalty` | Mapped: `1 + max(0, fp/2)` |
-| `stream` | route selection | `false` -> blocking JSON; `true` -> SSE |
-| `n` | N/A | Only `1` accepted; other values -> HTTP 400 |
-| `stop` | `SamplingParams.stopStrings` (+ single-token ids) | String or ≤4 strings; halts decode; `finish_reason=stop` |
-| `seed` | `SamplingParams.seed` | Deterministic stochastic sampling when set |
-| `presence_penalty` | `SamplingParams.presencePenalty` | OpenAI-style (−2..2); subtracts from seen-token logits |
-| `response_format` | `SamplingParams.grammar` | omit/`text` unconstrained; `json_object` / `json_schema` constrain decode; unsupported schema → HTTP 400 |
-| `tools` / `tool_choice` | `ToolPrompt` + `ToolCallParser` | Function calling on llama3 / chatml / qwen3; `none` never emits `tool_calls` |
-| `logit_bias`, `user` | — | Silently ignored for client compatibility |
+| `presence_penalty` | `SamplingParams.presencePenalty` | −2..2; subtracts from the logits of tokens already seen |
+| `stop` | `SamplingParams.stopStrings` | A string or up to 4 strings; halts decode; `finish_reason=stop` |
+| `seed` | `SamplingParams.seed` | Reproducible sampling when set |
+| `stream` | route selection | `false`: blocking JSON; `true`: SSE |
+| `n` | | Only `1` accepted; other values: HTTP 400 |
+| `response_format` | grammar | Absent or `text`: unconstrained. `json_object` and `json_schema` constrain the reply; see [Chapter 13.5](#ch-13-5) |
+| `tools`, `tool_choice` | tool prompt and parser | Function calling on Llama 3, ChatML (Qwen2 / Qwen2.5) and Qwen3 templates; see [Chapter 13.5](#ch-13-5) |
+| `logit_bias`, `user` | | Ignored for client compatibility |
 
 **Juno request extensions** (namespaced under `x_juno_*` to avoid OpenAI field conflicts):
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `x_juno_priority` | string | `NORMAL` | Scheduler priority: `HIGH` / `NORMAL` / `LOW` |
-| `x_juno_session_id` | string | none | Stable session ID; enables KV-cache reuse across turns |
+| `x_juno_session_id` | string | none | Stable session id (1 to 128 letters, digits, `-`, `_`, `.`). The session's KV is kept between turns, so each turn prefills only what is new, until `DELETE /v1/sessions/{id}`; it can be saved and restored. See [Sessions](#ch-13-4) |
 | `x_juno_top_k` | integer | `50` | Top-K sampling cutoff (0 = disabled) |
-| `x_juno_grammar` | string | none | Raw GBNF. Cannot be combined with `json_object` / `json_schema`. |
+| `x_juno_grammar` | string | none | Raw GBNF grammar. Cannot be combined with `json_object` / `json_schema` or with `tools` |
+| `x_juno_context_shift` | boolean | server default | Continue past the context limit by dropping the oldest tokens; overrides `--context-shift`. See [Chapter 13.3](#ch-13-3) |
+| `x_juno_loras` | | | Per-request adapter selection is not supported: any value is refused with HTTP 400. Use `--lora-play` |
 | `x_juno_disclosure` | boolean | `true` | EU AI Act Article 50 opt-out. `true` includes `x_juno_ai_disclosure` in the response; `false` omits it. Set `false` only for API-to-API integrations with no human end-user present. See [Chapter 9.7](#ch-9-7) |
 
-**Function calling.** `tools` / `tool_choice` are honored on chat completions for Llama 3, ChatML (Qwen2 / Qwen2.5), and Qwen3 templates. Other templates return HTTP 400. Juno parses `<tool_call>` blocks into `message.tool_calls` and does not execute functions. `/v1/vision/chat` does not honor `tools`. See [howto.md](../../docs/howto.md).
+**Turn boundaries.** Generation always ends at the first chat turn marker, whether or not `stop`
+is set, and the marker itself is never returned. Markers are recognised both as decoded text and
+by token id, since a role header is often a control token that decodes to nothing. Two kinds
+count: turn-end markers (`</s>`, `<|endoftext|>`, `<|end|>`, `<|eot_id|>`, `<end_of_turn>`,
+`<|im_end|>`) that a model emits as text instead of its end-of-sequence token, and turn-opening
+role headers (`<|user|>`, `<|assistant|>`, `<|system|>`, `<|im_start|>`, `<|start_header_id|>`,
+`<start_of_turn>`) that a model emits when it runs past its own turn and starts writing the next
+speaker's. The reply ends at the header, so only the real answer is returned and kept in the
+conversation; `finish_reason` is `stop`. Mistral's `[INST]` is not treated as a boundary. There is
+no opt-out: a reply that would legitimately contain one of these strings is cut at it.
+
+**Function calling.** `tools` / `tool_choice` are honoured on chat completions for the Llama 3,
+ChatML (Qwen2 / Qwen2.5) and Qwen3 templates; other templates answer HTTP 400. Juno parses the
+model's tool-call blocks into `message.tool_calls` and does not execute functions: the client runs
+them and continues with `role: tool` messages. `/v1/vision/chat` does not honour `tools`. Details
+and an example are in [Chapter 13.5](#ch-13-5).
 
 **Multi-turn conversation with KV-cache reuse:**
 

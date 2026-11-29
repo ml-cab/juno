@@ -37,47 +37,25 @@ patch token. See [Chapter 12.4](#ch-12-4) for the surrounding request pipeline.
 useful for bisecting a regression or comparing against an older baseline, without a rebuild. See
 [Chapter 3.2](#ch-3-2) for the flag's full CLI reference entry.
 
-### Where the speedup actually shows up
-
-Batched prefill's benefit depends on the compute path, not just on the flag being set:
+### Where the speedup shows up
 
 | Path | Effect of `--prefill batched` |
 |---|---|
-| GPU (CUDA / ROCm) | Large: many sequential kernel launches collapse into a single batched BLAS GEMM call |
-| CPU, float32 weights | Real: `CpuMatVec.sgemm`'s weight-stationary blocking loads each weight row once and reuses it across the whole batch |
-| CPU, quantized weights (Q4_K_M, the default for the example models in [Chapter 1.4](#ch-1-4)) | No compute saved: the quantized dot-product path still loops the batch sequentially per weight row, since applying weight-stationary blocking to quantized bytes would require dequantizing the full matrix first, which costs more than it saves |
+| GPU (CUDA) | Large: a window of more than eight positions runs each layer as one device region over packed weights ([GPU acceleration](#ch-2-4)) |
+| GPU (ROCm) | Many sequential matmul launches collapse into one batched GEMM per weight |
+| CPU, quantized weights (Q4_K, Q5_K, Q6_K, Q8_0) | Real: the cache-blocked integer GEMM unpacks each weight block once per tile of prompt rows instead of once per row ([CPU tuning](#ch-13-7)) |
+| CPU, float32 weights | Real: weight-stationary blocking reuses each weight row across the window |
 
-A measured run against `tinyllama-1.1b-chat-v1.0-q4_k_m.gguf` (CPU, Q4_K_M, single prompt) found
-`--prefill batched` and `--prefill single` statistically identical in end-to-end throughput,
-4.71 TPS vs 4.74 TPS, confirming the table above: on this quantized-CPU configuration, batched
-prefill removes the `Arrays.copyOfRange` O(N-squared) copy pattern and reduces allocation
-pressure, but the dominant per-token weight-matrix read is unchanged, since it is still a
-sequential loop over the batch for quantized weights specifically. This is expected, not a
-regression, and is the reason the following section exists.
+An earlier version of the batched path allocated a large temporary buffer per prefill call,
+released all at once, which caused GC pauses that inflated decode-tail latency. A single reusable
+`BatchWorkspace` per `runLayersBatch` call, with allocation-free inner loops writing into it,
+removed that.
 
-An earlier version of the batched path also introduced a real, since-fixed regression: the first
-`transformerLayerBatch` implementation allocated a large temporary `float[][]` burst per prefill
-call (on the order of 150 MB across all layers for a mid-sized prompt), released all at once,
-which caused GC pauses inflating decode-tail latency even though total matmul time was unchanged.
-The fix was a single reusable `BatchWorkspace` allocated once per `runLayersBatch` call, with
-zero-allocation `Into`-suffixed variants of the hot inner loops writing into it, dropping
-per-prefill allocation from roughly 150 MB to roughly 5 MB.
+## CPU kernels for vision
 
-## Vector API / SIMD adoption (design plan, not implemented)
-
-A companion design document proposes replacing the scalar inner-loop dot products in the CPU
-matmul paths, `matVec` (F32), all seven quantized raw-bytes paths (Q2_K through Q8_0, F16), and
-the attention score/weighted-sum loops in `gqa()`, with `jdk.incubator.vector` SIMD lane
-operations, behind a proposed `--cpuLoops scalar|vector` flag defaulting to `vector`. This is the
-change that would give the quantized-weights CPU path in the table above a real speedup, since it
-targets the arithmetic inside each row's dot product rather than how many times a row is
-streamed from memory.
-
-**As of this writing, this plan exists only as a design document.** No `VectorMatVecOps`,
-`VectorSupport`, `CpuLoopMode`, or `--cpuLoops` flag exists anywhere in the source tree. It is
-listed here because it is the intended next step for closing the CPU-quantized gap identified
-above, not because it is available to use today. Do not reference `--cpuLoops` in user-facing
-material or assume its presence when reasoning about current CPU throughput.
+The quantized CPU matmuls, vision included, run the integer kernels on the JDK Vector API by
+default; there is no separate flag for vision. See [CPU tuning](#ch-13-7) for the kernels, their
+lane width, and the `--threads` pool.
 
 ## Measuring a vision request
 

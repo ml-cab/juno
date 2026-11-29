@@ -29,7 +29,7 @@ import cab.ml.juno.tokenizer.SimpleTokenizer;
  * {@link StubInferencePipeline} does not override {@link cab.ml.juno.node.InferencePipeline#embedTokens}
  * — it stands in for the gRPC / tensor-parallel / pipeline-parallel pipelines
  * used by {@code cluster} mode, none of which implement embeddings extraction
- * in v1 (see {@code docs/infra-plan/PLAN-Infra-Tier11.md}). Even with
+ * in v1. Even with
  * {@code --embeddings} enabled, such a pipeline must fail closed with a clear
  * 400 rather than a bare 500 or a silently wrong vector.
  */

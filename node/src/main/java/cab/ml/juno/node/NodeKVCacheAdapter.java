@@ -34,7 +34,7 @@ import cab.ml.juno.kvcache.SessionKvTensor;
 
 /**
  * Bridges the transformer handler's in-process KV tensors and the
- * {@link KVCacheManager} (GPU + CPU tiers with LRU eviction).
+ * {@link KVCacheManager} (GPU + CPU levels with LRU eviction).
  *
  * <h3>KVBlock serialisation</h3>
  * <ul>

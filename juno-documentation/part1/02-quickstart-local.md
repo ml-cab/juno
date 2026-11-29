@@ -35,6 +35,18 @@ juno.bat local --model-path models\tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf
 `--model-path` is relative to the Juno project directory. To run the REST API alongside the
 REPL, add `--api-port 8080`.
 
+**Without a manual download:** `--hf` resolves a Hugging Face Hub repository to a local GGUF,
+downloading it once into `~/.cache/juno/models/` (see [Chapter 3.9](#ch-3-9)):
+
+```bash
+./juno local --hf TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF
+```
+
+**Heap and GPU need no flags.** The launcher sizes the JVM heap from the model file and prints
+the value it chose. On a CUDA host the GPU settings default to `auto`: as many layers as fit go
+to the GPU, with packed weights, GPU attention and the device-resident decode path. See
+[GPU tuning](#ch-13-6) to change any of them.
+
 **Training:** `./juno lora --model-path ...` on Linux/macOS, `juno.bat lora --model-path ...` on
 Windows. See [LoRA fine-tuning](#ch-4-1).
 

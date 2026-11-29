@@ -29,7 +29,7 @@ import static org.assertj.core.api.Assertions.within;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * Concurrency check for the Tier 17 large-batch {@code sgemm(DeviceHalfMatrix|DeviceQ4KMatrix,
+ * Concurrency check for the large-batch {@code sgemm(DeviceHalfMatrix|DeviceQ4KMatrix,
  * float[][])} path: {@code CudaMatVec}'s {@code Fp16Scratch} and {@code Q4KDequantScratch}
  * buffers are held per-thread ({@code ThreadLocal}, sized independently per caller), mirroring
  * {@code CudaMatVecBackendTest#concurrent_calls_are_correct} for the existing single-token

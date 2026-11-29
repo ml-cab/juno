@@ -30,7 +30,7 @@ import org.junit.jupiter.params.provider.CsvSource;
  * four float lanes and then across them in a fixed order, so its output differs from the serial oracle
  * ({@link GqaMath#attend}) by float rounding only. It is held to {@code GqaMathOracleTest}'s bound against an
  * independently written double-precision reference, at the same head shapes and lengths, and must return the same
- * bits at every thread count and on every call (no dependence on which compilation tier ran it). The weighted value
+ * bits at every thread count and on every call (no dependence on which JIT compilation ran it). The weighted value
  * sum keeps the serial loop's order per element.
  */
 class GqaVectorHeadTest {

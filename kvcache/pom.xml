@@ -12,7 +12,7 @@
 
 	<artifactId>kvcache</artifactId>
 	<name>kvcache</name>
-	<description>KV Cache Manager — two-tier GPU/CPU storage, prefix trie cache,
+	<description>KV Cache Manager — two-level GPU/CPU storage, prefix trie cache,
 		configurable eviction</description>
 
 	<dependencies>

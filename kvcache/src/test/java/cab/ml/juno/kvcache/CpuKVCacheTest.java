@@ -61,7 +61,7 @@ class CpuKVCacheTest {
 	}
 
 	@Test
-	void tier_name_is_cpu() {
-		assertThat(cache.tierName()).isEqualTo("cpu");
+	void level_name_is_cpu() {
+		assertThat(cache.levelName()).isEqualTo("cpu");
 	}
 }

@@ -1,48 +1,55 @@
 (ch-2-3)=
 # 2.3. Handler Routing
 
-`ForwardPassHandlerLoader` reads `general.architecture` from GGUF metadata and dispatches to the
-matching transformer handler:
+Before a model loads, `ModelFileGate` reads its metadata and applies two checks: the
+`general.architecture` value must have a verified handler, and a byte-level BPE vocabulary must
+declare a pre-tokenizer split Juno implements. Then `ForwardPassHandlerLoader` dispatches on the
+architecture:
 
 ```mermaid
 flowchart LR
-    GGUF["GGUF file, general.architecture"] --> Loader["ForwardPassHandlerLoader"]
-    Loader -->|"phi3"| Phi3["Phi3TransformerHandler, fused QKV + gate/up, supported"]
-    Loader -->|"qwen3"| Q3["Qwen3TransformerHandler, dense SwiGLU, under development"]
-    Loader -->|"qwen3moe"| Q3M["Qwen3MoeTransformerHandler, MoE FFN, YaRN RoPE, under development"]
-    Loader -->|"llama, mistral, tinyllama, gemma, qwen2"| Llama["LlamaTransformerHandler, llama/mistral/tinyllama supported, gemma/qwen2 under development"]
+    GGUF["GGUF file"] --> Gate{"ModelFileGate: verified architecture and pre-tokenizer?"}
+    Gate -->|"no"| Refuse["ERROR line, exit status 1"]
+    Gate -->|"yes"| Loader["ForwardPassHandlerLoader"]
+    Loader -->|"phi3"| Phi3["Phi3TransformerHandler, fused QKV + gate/up, LongRoPE"]
+    Loader -->|"qwen3"| Q3["Qwen3TransformerHandler, per-head Q/K RMS norm"]
+    Loader -->|"qwen3moe"| Q3M["Qwen3MoeTransformerHandler, routed experts, CPU"]
+    Loader -->|"phi2"| Phi2["Phi2TransformerHandler, CPU"]
+    Loader -->|"llama, mistral, tinyllama, qwen2, qwen2.5"| Llama["LlamaTransformerHandler"]
 ```
 
-If a `.lora` adapter is attached, `load()` wraps whichever handler was selected in
-`LoraTrainableHandler`. Adapters are applied read-only during inference; the base GGUF on disk
-is never modified.
+The architecture is checked first. A file whose architecture has no verified handler is refused
+for that reason even when it also declares an unimplemented pre-tokenizer.
 
-Each handler delegates its matrix-vector multiplication to an injected `MatVec`
-implementation, chosen independently of architecture routing:
+If a `.lora` adapter is attached, `load()` wraps the selected handler in the LoRA handler for its
+family. Adapters are applied read-only during inference; the base GGUF on disk is never modified.
+
+Each handler delegates its matrix multiplication to an injected `MatVec` implementation, chosen
+independently of architecture routing:
 
 ```mermaid
 flowchart LR
     Handler["Transformer handler (any architecture)"] --> MV{"MatVec implementation"}
-    MV -->|CPU| Cpu["CpuMatVec, parallel IntStream"]
-    MV -->|"NVIDIA GPU"| Cuda["CudaMatVec, cublasSgemv_v2 / cublasHSSgemvStridedBatched"]
-    MV -->|"AMD GPU"| Rocm["RocmMatVec, rocblas_sgemv / rocblas_hssgemv_strided_batched"]
+    MV -->|CPU| Cpu["CpuMatVec: 8-bit activation integer kernels on the --threads pool"]
+    MV -->|"NVIDIA GPU"| Cuda["CudaMatVec: packed K-quant kernels, cuBLAS FP16/FP32"]
+    MV -->|"AMD GPU"| Rocm["RocmMatVec: rocBLAS FP16/FP32"]
     Cuda --> Bindings["GpuBindings (vendor-neutral, Panama FFI)"]
     Rocm --> Bindings
 ```
 
-`CudaMatVec` and `RocmMatVec` both implement the sealed `GpuMatVec` interface and expose
-`upload()` / `uploadHalf()` so a handler never needs to know which GPU vendor it is running
-against. Weights upload once at load time; `releaseGpuResources()` frees VRAM on unload. See
-[GPU acceleration](#ch-2-4) for the full backend story.
+`CudaMatVec` and `RocmMatVec` both implement the sealed `GpuMatVec` interface, so a handler never
+needs to know which GPU vendor it runs against. Weights upload once at load time;
+`releaseGpuResources()` frees device memory on unload. See [GPU acceleration](#ch-2-4).
 
-After `loadShard()`, every node also wires its handler into the KV cache:
+After `loadShard()`, every node also wires its handler into the KV cache manager, which keeps a
+copy of each request's KV blocks in a GPU byte-budget level and a CPU (Caffeine W-TinyLFU) level:
 
 ```mermaid
 flowchart LR
-    Handler["Transformer handler"] --> Adapter["NodeKVCacheAdapter"]
-    Adapter -->|"serialise float[][] K/V into KVBlock"| Manager["KVCacheManager"]
-    Manager --> GpuTier["GPU tier"]
-    Manager --> CpuTier["CPU tier (Caffeine W-TinyLFU)"]
+    Handler["Transformer handler (dense or paged KV)"] --> Adapter["NodeKVCacheAdapter"]
+    Adapter -->|"serialise K/V rows into KVBlock"| Manager["KVCacheManager"]
+    Manager --> GpuLevel["GPU level"]
+    Manager --> CpuLevel["CPU level (Caffeine W-TinyLFU)"]
     Manager -.->|"restore on local cache miss"| Adapter
     Adapter -.->|"evict(requestId)"| Manager
 ```
@@ -51,21 +58,20 @@ Backend selection is automatic via `selectBindings()` in `GpuContext`: CUDA firs
 then CPU. Override with `-Djuno.gpu.backend=cuda|rocm|auto`. `selectBackend()` in
 `ForwardPassHandlerLoader` reads `JUNO_USE_GPU` and `-Djuno.cuda.device` (defaults to `0`).
 
-## Supported vs. under-development architectures
+## Verified architectures
 
-| `general.architecture` | Handler | Status |
+| `general.architecture` | Handler | GPU-resident paths (CUDA) |
 |---|---|---|
-| `llama`, `mistral`, `tinyllama` | `LlamaTransformerHandler` | Supported |
-| `phi3` | `Phi3TransformerHandler` | Supported |
-| `qwen2`, `qwen2.5` | `LlamaTransformerHandler` (frozen QKV biases) | Under development |
-| `gemma` | `LlamaTransformerHandler` (SentencePiece path) | Under development |
-| `qwen3` | `Qwen3TransformerHandler` | Under development |
-| `qwen3moe` | `Qwen3MoeTransformerHandler` | Under development |
-| `qwen35` | Separate hybrid DeltaNet plan, not yet implemented | Under development |
+| `llama`, `mistral`, `tinyllama` | `LlamaTransformerHandler` | All |
+| `qwen2`, `qwen2.5` | `LlamaTransformerHandler` (Q/K/V biases, split-half RoPE) | All |
+| `phi3` | `Phi3TransformerHandler` | All |
+| `qwen3` | `Qwen3TransformerHandler` | All; YaRN-scaled RoPE rotates on the host |
+| `qwen3moe` | `Qwen3MoeTransformerHandler` | None (CPU on any backend) |
+| `phi2` | `Phi2TransformerHandler` | None (CPU on any backend) |
+| anything else (`gemma`, `qwen35`, ...) | none | Refused at load |
 
-No LoRA training or `--lora-play` inference is available for architectures marked under
-development. See [Supported models](#ch-1-4) for the
-user-facing summary of this table.
+The refusal message lists the supported values. See [Supported models](#ch-1-4) for the
+user-facing summary and [Architecture support](#ch-4-2) for LoRA.
 
 ## See also
 

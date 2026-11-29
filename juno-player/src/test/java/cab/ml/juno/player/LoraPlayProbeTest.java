@@ -18,7 +18,7 @@ import cab.ml.juno.tokenizer.Tokenizer;
  * Prepending an extra BOS (when add_bos_token=true) poisons adapters into emitting
  * chat-template tokens as "answers".
  */
-class LoraTier1PlayProbeTest {
+class LoraPlayProbeTest {
 
 	private static Path modelPath() {
 		String prop = System.getProperty("juno.test.model");

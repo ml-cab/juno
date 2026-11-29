@@ -27,7 +27,7 @@ HEALTH_JAR="$DIR/health/target/juno-health.jar"
 # The one JFR settings file every Juno recording is taken under, so two runs differ
 # by the code under test and not by their instrumentation overhead. Override with
 # JUNO_JFR_SETTINGS to point at a different file.
-JUNO_JFR_SETTINGS="${JUNO_JFR_SETTINGS:-$DIR/juno-test-kit/performance-tests/juno-perf.jfc}"
+JUNO_JFR_SETTINGS="${JUNO_JFR_SETTINGS:-$DIR/metrics/src/main/resources/juno-metrics.jfc}"
 
 # ── Colour helpers ────────────────────────────────────────────────────────────
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'

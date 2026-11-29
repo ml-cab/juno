@@ -12,9 +12,9 @@ them restrict community access to the source code or create a separate "enterpri
 Paid support contracts are available for teams that need guaranteed response times, access to
 maintainer engineering time, and private issue triage.
 
-### Tiers
+### Plans
 
-| Tier      | Response SLA      | Included                                                    | Price guide         |
+| Plan      | Response SLA      | Included                                                    | Price guide         |
 |-----------|--------------------|----------------------------------------------------------------|------------------------|
 | Community | Best effort         | GitHub issues and Discord; no SLA                             | Free                    |
 | Standard  | 2 business days    | Private issue tracker; email support; patch backports         | Contact for pricing    |

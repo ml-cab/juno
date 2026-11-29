@@ -29,6 +29,23 @@ different hosts. In particular:
   automatically for the built-in launchers.
 - `--lora-play PATH` applies a pre-trained adapter read-only on every node; see
   [Inference with a trained adapter](#ch-4-4).
+- Features that need state the nodes do not have fall back or are refused the same way; see the
+  table in [Cluster mode](#ch-3-4).
+
+## Node settings
+
+- **Bind address.** A standalone `juno-node` listens on every interface unless
+  `-Dnode.bind=<address>` names one. Put the nodes on a private network or bind them to it: the
+  gRPC port has no authentication.
+- **Sessions.** With `--session-dir`, each node writes its own layers of a saved session under its
+  own directory (a standalone node reads `JUNO_SESSION_DIR`) and the coordinator writes the
+  manifest. A session restores on the same nodes with the same layer split, or anywhere the
+  directories are shared storage. See [Sessions](#ch-13-4).
+- **Logs.** Keep each node's standard error, for example with your process manager; for nodes the
+  launcher forks, `JUNO_NODE_LOG_DIR` does this (see [Cluster mode](#ch-3-4)).
+- **Heap.** Size each node's heap for its shard; the launchers derive it from the model file.
+- **Health.** Point the nodes at a `health` monitor ([Chapter 3.10](#ch-3-10)) to see stale nodes
+  and device-memory pressure.
 
 ## See also
 
@@ -39,4 +56,4 @@ different hosts. In particular:
 
 ---
 
-[<- 5.4 OpenAPI Spec](#ch-5-4) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [6.2 AWS Deployment ->](#ch-6-2)
+[<- 5.5 Embeddings API](#ch-5-5) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [6.2 AWS Deployment ->](#ch-6-2)

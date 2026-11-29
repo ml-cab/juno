@@ -18,7 +18,7 @@ import cab.ml.juno.sampler.SamplingParams;
 import cab.ml.juno.tokenizer.ChatMessage;
 
 /**
- * Gated live LoRA smokes (Tier 10). Each test enables only when its GGUF fixture
+ * Gated live LoRA smokes. Each test enables only when its GGUF fixture
  * exists under {@code models/}. Missing fixtures skip — they must not fail CI.
  */
 @DisplayName("LoRA live smoke (gated fixtures)")

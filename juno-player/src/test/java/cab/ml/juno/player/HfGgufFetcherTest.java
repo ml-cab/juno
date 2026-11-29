@@ -22,9 +22,8 @@ import com.sun.net.httpserver.HttpServer;
 
 /**
  * {@link HfGgufFetcher} tests run entirely against a local
- * {@link HttpServer} mock — no real network access, per
- * {@code docs/infra-plan/PLAN-Infra-Tier7.md} ("no Python dependency
- * anywhere in this path" and "test against a local mock HTTP server").
+ * {@link HttpServer} mock — no real network access and no Python dependency
+ * anywhere in this path.
  */
 class HfGgufFetcherTest {
 

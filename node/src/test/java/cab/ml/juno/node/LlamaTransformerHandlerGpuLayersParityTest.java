@@ -8,7 +8,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tier 5: synthetic handler forward is stable under gpu-layers=0 policy (CPU matmul path).
+ * Synthetic handler forward is stable under gpu-layers=0 policy (CPU matmul path).
  */
 @DisplayName("LlamaTransformerHandler — gpu-layers CPU parity")
 class LlamaTransformerHandlerGpuLayersParityTest {

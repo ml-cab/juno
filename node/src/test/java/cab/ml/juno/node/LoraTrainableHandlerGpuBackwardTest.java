@@ -19,7 +19,7 @@ import cab.ml.juno.lora.LoraAdapter;
 import cab.ml.juno.lora.LoraAdapterSet;
 
 /**
- * CPU↔GPU LoRA train parity and speed gates (Tier 9).
+ * CPU↔GPU LoRA train parity and speed gates.
  * Run: {@code mvn test -Dgroups=gpu -pl node -Dtest=LoraTrainableHandlerGpuBackwardTest}.
  */
 @Tag("gpu")

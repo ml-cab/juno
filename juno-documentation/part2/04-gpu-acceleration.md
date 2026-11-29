@@ -2,39 +2,37 @@
 # 2.4. GPU Acceleration
 
 Juno supports two GPU backends through Panama FFI (`java.lang.foreign.Linker` and
-`SymbolLookup`). JavaCPP/bytedeco is not used anywhere in the codebase. This page is the
-authoritative description of GPU support; the feature overview links here instead of repeating
-it.
+`SymbolLookup`); no JNI wrapper library is used. This page describes how the GPU paths are built.
+For the flags that select them and how to choose values, see [GPU tuning](#ch-13-6).
 
 ## Backends
 
-**NVIDIA (CUDA 12.x / cuBLAS).** `CudaBindings` resolves `libcudart.so.12` and
-`libcublas.so.12`. `CudaMatVec` provides an FP32 host path and device-resident FP32/FP16 paths
-via `cublasSgemv_v2` and `cublasHSSgemvStridedBatched`. Weights upload once as `DeviceHalfMatrix`
-at load time, with deterministic release on shard unload.
+**NVIDIA (CUDA 12.x, Linux).** `CudaBindings` resolves `libcudart.so.12` and `libcublas.so.12`.
+Besides cuBLAS, Juno launches its own kernels, shipped as precompiled PTX: the packed K-quant
+matrix-vector and matrix-matrix kernels, the attention kernel, and the elementwise kernels of the
+device-resident layer regions described below. All of the GPU paths on this page are CUDA paths.
 
-**AMD (ROCm 6+ / rocBLAS).** `RocmBindings` resolves `libamdhip64.so` and `librocblas.so`.
-`RocmMatVec` provides the same three compute paths via `rocblas_sgemv` and
-`rocblas_hssgemv_strided_batched`. Tested on AMD Radeon RX 7900 XT (gfx1100, ROCm 7.2.x).
+**AMD (ROCm 6+, Linux).** `RocmBindings` resolves `libamdhip64.so` and `librocblas.so`.
+`RocmMatVec` keeps weights on the device as FP16 and multiplies through `rocblas_sgemv` /
+`rocblas_hssgemv_strided_batched` and the batched GEMM. Attention, the packed K-quant kernels and
+the device-resident regions have no ROCm implementation yet: on ROCm, attention and the
+operations between matmuls run on the CPU. A launch that asks for a CUDA-only path on ROCm prints a
+startup warning and continues without it. Tested on AMD Radeon RX 7900 XT (gfx1100).
 
-Both backends implement the sealed `GpuMatVec` interface. Transformer handlers
-(`LlamaTransformerHandler`, `Phi3TransformerHandler`, `Qwen3TransformerHandler`,
-`Qwen3MoeTransformerHandler`, `LoraTrainableHandler`) depend on `GpuMatVec`, not a concrete
-vendor class, so device-resident weights upload the same way on any GPU vendor. Phi-3 is
-supported on GPU; Gemma, Qwen 2, Qwen3, and Qwen3.5 GPU inference paths are under development.
-See [Handler routing](#ch-2-3) for the full architecture support matrix.
+Both backends implement the sealed `GpuMatVec` interface, and handlers depend on `GpuMatVec`, not
+a vendor class.
 
 ## Backend selection
 
 ```{mermaid}
 flowchart TD
     Start["JVM startup"]
-    CheckCUDA{{"CUDA available? (CudaAvailability.isAvailable())"}}
-    CheckROCm{{"ROCm available? (RocmAvailability.isAvailable())"}}
-    UseCUDA["Use CudaMatVec (CudaBindings → libcudart.so.12 + libcublas.so.12)"]
-    UseROCm["Use RocmMatVec (RocmBindings → libamdhip64.so + librocblas.so)"]
-    UseCPU["Use CpuMatVec (parallel IntStream, quantized)"]
     Override["juno.gpu.backend=cuda|rocm|auto OR JUNO_USE_GPU=false OR --cpu"]
+    CheckCUDA{{"CUDA available?"}}
+    CheckROCm{{"ROCm available?"}}
+    UseCUDA["CudaMatVec + CUDA kernels"]
+    UseROCm["RocmMatVec"]
+    UseCPU["CpuMatVec (integer kernels)"]
 
     Start --> Override
     Override --> CheckCUDA
@@ -44,39 +42,92 @@ flowchart TD
     CheckROCm -->|"No"| UseCPU
 ```
 
-Backend selection is automatic via `selectBindings()` in `GpuContext`: CUDA first, then ROCm,
-then CPU. Override with `-Djuno.gpu.backend=cuda|rocm|auto`. `selectBackend()` in
-`ForwardPassHandlerLoader` reads `JUNO_USE_GPU` and `-Djuno.cuda.device` (defaults to `0`). Pass
-`--cpu` or `JUNO_USE_GPU=false` to force CPU quantized matmul. Cluster coordinators always stay
-CPU-only; each node JVM owns its own GPU context. All CUDA/HIP symbols are accessed through
-`GpuBindings`.
+Pass `--cpu` or `JUNO_USE_GPU=false` to force the CPU. Cluster coordinators always stay CPU-only;
+each node JVM owns its own GPU context.
+
+## What runs on the GPU
+
+The CUDA path is built up in layers. Each one is on by default (`auto`) where it applies, and each
+has a flag that turns it off for comparison.
+
+```mermaid
+flowchart TB
+    W["Weight residency: --gpu-layers (how many layers live on the device)"]
+    P["Packed K-quant weights: --mmq (Q4_K/Q5_K/Q6_K stay packed; integer-dot kernels)"]
+    A["GPU attention: --gpu-attention (device copy of the KV; streaming online softmax)"]
+    D["Decode region: --gpu-residency (a whole layer runs on the device per decoded token)"]
+    F["Prefill region (prefill windows of more than 8 positions run each layer on the device)"]
+    W --> P --> A --> D
+    P --> F
+    A --> F
+```
+
+**Weight residency (`--gpu-layers`).** Transformer layers are uploaded to the device until the
+count is reached or, under `auto`, until the memory still free would not hold the forward pass's
+own buffers: the narrowest prefill window, one request's attention KV copy grown to 512 positions,
+and a driver margin. The remaining layers run on the CPU. The upload stops with a log line naming
+the layer and the reserve.
+
+**Packed K-quant weights (`--mmq`).** Q4_K, Q5_K and Q6_K weights stay on the device in their
+GGUF block layout instead of being expanded to FP16. Decode multiplies them with an integer
+dot-product kernel over an 8-bit copy of the activation; prefill windows wider than 8 rows use a
+tiled integer GEMM over the same packed blocks. With `--mmq off` the weights are expanded to FP16
+on load and prefill runs an FP16 GEMM. LoRA training ignores `--mmq` (its frozen weights stay
+FP16/FP32).
+
+**GPU attention (`--gpu-attention`).** Each request has a device copy of its KV cache, in FP16 or
+in the `q8_0` / `q4_0` blocks `--cache-type-k/-v` select. The attention kernel streams keys and
+values with an online softmax, so its device memory does not grow with the context, and decode
+reads the keys in place. The host KV cache stays the source of truth: the device copy can always
+be rebuilt from it, and is when it no longer holds a request's whole history.
+
+**Decode region (`--gpu-residency`).** For a single decoded token, a layer runs on the device end
+to end: RMS norm, Q/K/V projections, RoPE, the KV append, attention, the output projection, the
+residual add, the FFN norm, gate and up (one fused launch), SwiGLU, down and the second residual
+add. The layer output stays on the device for the next layer, so a token uploads its residual row
+once and downloads K, V and the layer output once per layer. Batched decode (`--parallel` above 1,
+the continuous schedule) runs in the same region, row for row. Per-family details: Phi-3 reads its
+fused Q/K/V and gate/up tensors in place and runs its extended RoPE on the device; Qwen3 runs its
+per-head Q/K norms on the device; Qwen2 adds its Q/K/V biases on the device. A layer whose weights
+are not all on the device keeps the op-at-a-time path.
+
+**Prefill region.** A prefill window of more than eight positions runs each layer as one device
+region with the residual stream kept on the device between layers; K and V rows are copied
+straight into the host KV cache. Long windows are split into several bounded kernel launches so no
+single launch runs long enough to trip a display driver's watchdog; the split does not change the
+result.
+
+**Numerics.** The decode and prefill regions compute what the op-at-a-time path computes, kernel
+for kernel, except that norm sums are taken in another order. GPU attention reads an FP16 (or
+quantized) copy of the KV. Greedy output therefore matches the CPU path at first and can part from
+it after a number of tokens; pass `--gpu-attention off` for a CPU-parity baseline.
+
+**Running out of device memory** never ends the process. Each piece of work that cannot get device
+memory falls back to the CPU and says so once in the log: an attention KV copy that cannot grow,
+a prefill region that cannot allocate, a resident-weight matmul. A run that logs these is a run
+that should lower `--gpu-layers`.
 
 ## Design decisions
 
-**Panama FFI instead of JavaCPP/bytedeco.** `GpuBindings` is a vendor-neutral interface resolved
-at class-init via `java.lang.foreign.Linker` and `SymbolLookup`. The resulting `MethodHandle`
-instances are thread-safe and carry zero per-call Java overhead (the JIT eliminates argument
-boxing for typed `invokeExact` call sites). The `bytedeco/cuda-platform` Maven dependency and its
-generated JNI wrappers are removed entirely. The only requirement is
-`--enable-native-access=ALL-UNNAMED` on the JVM command line, injected automatically by
-`node/pom.xml` surefire config and by all launcher scripts.
+**Panama FFI instead of JNI wrappers.** `GpuBindings` is resolved at class-init via `Linker` and
+`SymbolLookup`. The resulting `MethodHandle` instances are thread-safe and carry no per-call
+boxing once the JIT has compiled the call site. The only requirement is
+`--enable-native-access=ALL-UNNAMED`, which the launchers and the `node` module's test
+configuration pass.
 
-**Lazy dequantization on CPU, eager upload on GPU.** On the CPU path, dequantization runs one
-256-element block at a time inside the matmul loop, keeping peak live float footprint around
-1 kB instead of around 65 MB. On the GPU path, Llama and Phi-3 dequantize once on load and
-upload to `DeviceHalfMatrix` (FP16 on device) via `GpuMatVec.uploadHalf()`. If `cudaMalloc` or
-`hipMalloc` fails, both handlers close partial GPU buffers and fall back to CPU quantized matmul
-for those projections.
+**Keep weights packed, keep activations on the device.** Moving one operation at a time to the GPU
+costs a host round trip per operation, which outweighs the kernel's gain for small operations.
+The regions above exist so that a layer, not an operation, is the unit of GPU work.
 
-**Explicit GPU weight lifecycle.** `ForwardPassHandler.releaseGpuResources()` closes all
-`DeviceHalfMatrix` / `DeviceFloatMatrix` buffers. `EmbeddedNodeServer` calls it on shard unload,
-reload, and handler swap, so VRAM is freed without waiting for garbage collection.
+**Explicit GPU weight lifecycle.** `ForwardPassHandler.releaseGpuResources()` closes every device
+buffer. `EmbeddedNodeServer` calls it on shard unload, reload and handler swap, so device memory is
+freed without waiting for garbage collection.
 
 ## See also
 
+- [Chapter 13.6 -- GPU Tuning](#ch-13-6)
 - [Chapter 2.3 -- Handler Routing](#ch-2-3)
 - [Chapter 2.5 -- Key Design Decisions](#ch-2-5)
-- [Chapter 7.3 -- Performance Report](#ch-7-3)
 
 ---
 

@@ -119,4 +119,4 @@ at load time.
 
 ---
 
-[<- 3.8 Diagnostics and Tracing](#ch-3-8) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [4.2 Architecture Support ->](#ch-4-2)
+[<- 3.10 Health Monitor](#ch-3-10) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [4.2 Architecture Support ->](#ch-4-2)

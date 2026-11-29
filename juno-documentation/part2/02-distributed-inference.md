@@ -18,7 +18,7 @@ flowchart TD
         REST["REST / gRPC streaming"]
         Tok["Tokenizer, ChatTemplateFormatter, RequestScheduler"]
         Samp["Sampler (temperature / top-k / top-p)"]
-        KV["KVCacheManager (GPU + CPU tiers + PrefixCache trie)"]
+        KV["KVCacheManager (GPU + CPU levels + PrefixCache trie)"]
         GL["GenerationLoop (prefill + decode + session KV reuse)"]
         REST --> Tok
         Tok --> GL
@@ -44,6 +44,11 @@ flowchart TD
 
 Every node also wires a `NodeKVCacheAdapter` into its handler, and, if a LoRA adapter is
 attached, a read-only `LoraAdapterSet`.
+
+Each node's transformer handler keeps the request's keys and values for its own layers (the
+dense or paged KV of [Chapter 13.2](#ch-13-2)); the coordinator never holds model state. Nodes
+listen on the loopback address when the launcher forks them; see [Cluster mode](#ch-3-4) for
+what a cluster supports and what it refuses.
 
 ### Tensor parallel (`--pType tensor`)
 

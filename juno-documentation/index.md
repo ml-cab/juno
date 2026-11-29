@@ -10,22 +10,25 @@ This is an official documentation of the [Juno](https://github.com/ml-cab/juno) 
 as a single, cross-linked reference organized around what a reader is trying to do: get
 started, understand a concept, complete a task, or look something up.
 
-12 parts, 61 chapters:
+13 parts, 74 chapters:
 
 - **Part 1 -- Getting Started.** What Juno requires, two ways to get a first model running, and the full model support matrix.
 - **Part 2 -- Architecture.** The distributed architecture end to end: how a request moves through the coordinator and nodes, how a GGUF file picks its handler, the GPU backends, the reasoning behind the major engineering choices, and how the modules fit together.
-- **Part 3 -- CLI Reference.** Every command, every flag, and every running mode (local, cluster, LoRA, merge, test), plus how to read verbose diagnostic output.
+- **Part 3 -- CLI Reference.** Every command, every flag, and every running mode (local, cluster, LoRA, merge, test), how to read diagnostic output, getting and inspecting models, and the health monitor.
 - **Part 4 -- LoRA Fine-Tuning.** The math behind LoRA, which architectures support it, the full training and inference workflow, merging a trained adapter into a standalone model, the programmatic Java API, and the pitfalls worth knowing before you start.
-- **Part 5 -- REST API.** The OpenAI-compatible REST surface, the Juno-native REST surface, the error envelope, and the OpenAPI specification.
+- **Part 5 -- REST API.** The OpenAI-compatible REST surface, the Juno-native REST surface, the error envelope, the OpenAPI specification, and the embeddings API.
 - **Part 6 -- Deployment.** Running a cluster on your own hardware, on AWS, and on Windows.
 - **Part 7 -- Observability and Performance.** JFR-based observability, the performance-testing methodology, and how to read the published benchmark report.
-- **Part 8 -- Testing.** The build, unit, integration, and GPU test suites.
+- **Part 8 -- Testing.** The build, unit, integration, and GPU test suites, the smoke tests, and the hardware validation kit.
 - **Part 9 -- Legal and Compliance.** Licensing and patents, third-party model weights, LoRA/merge licensing, the CLA, trademark policy, export control, and the EU AI Act compliance summary.
 - **Part 10 -- Community and Project.** How to contribute, how the project is governed, the security policy, funding, and commercial services.
 - **Part 11 -- Releases.** The curated release notes and the detailed engineering changelog.
 - **Part 12 -- Vision (Image-to-Text).** Multimodal image-plus-text inference: supported model
   families, loading a two-file or embedded-GGUF vision model, the vision REST API, the request
   pipeline, the debugging history for both supported encoder families, and performance.
+- **Part 13 -- Serving and Tuning.** Batching and schedules, the KV cache, long contexts,
+  sessions, structured output and tools, GPU and CPU tuning, speculative decoding, and the list of
+  known limitations.
 
 Where a diagram helps more than a paragraph, it is drawn with Mermaid so it renders natively
 in any viewer that supports it, rather than as fixed-width ASCII art.
@@ -60,6 +63,8 @@ in any viewer that supports it, rather than as fixed-width ASCII art.
 - **3.6.** [Merge Mode](part3/06-merge-mode.md)
 - **3.7.** [Test Mode](part3/07-test-mode.md)
 - **3.8.** [Diagnostics and Tracing](part3/08-diagnostics-and-tracing.md)
+- **3.9.** [Models: Hugging Face, Chat Templates, Inspection](part3/09-models-and-templates.md)
+- **3.10.** [Health Monitor](part3/10-health-monitor.md)
 
 **Part 4. LoRA Fine-Tuning**
 
@@ -78,6 +83,7 @@ in any viewer that supports it, rather than as fixed-width ASCII art.
 - **5.2.** [OpenAI-Compatible API](part5/02-openai-compatible-api.md)
 - **5.3.** [Error Handling](part5/03-error-handling.md)
 - **5.4.** [OpenAPI Spec](part5/04-openapi-spec.md)
+- **5.5.** [Embeddings API](part5/05-embeddings-api.md)
 
 **Part 6. Deployment**
 
@@ -95,6 +101,7 @@ in any viewer that supports it, rather than as fixed-width ASCII art.
 
 - **8.1.** [Build and Test](part8/01-build-and-test.md)
 - **8.2.** [GPU Tests](part8/02-gpu-tests.md)
+- **8.3.** [Hardware Validation Kit](part8/03-hardware-validation-kit.md)
 
 **Part 9. Legal and Compliance**
 
@@ -130,3 +137,15 @@ in any viewer that supports it, rather than as fixed-width ASCII art.
 - **12.5.** [Known Issues and Fixes](part12/05-known-issues-and-fixes.md)
 - **12.6.** [Performance](part12/06-performance.md)
 - **12.7.** [Testing](part12/07-testing.md)
+
+**Part 13. Serving and Tuning**
+
+- **13.1.** [Schedules and Batching](part13/01-schedules-and-batching.md)
+- **13.2.** [KV Cache](part13/02-kv-cache.md)
+- **13.3.** [Context Length](part13/03-context-length.md)
+- **13.4.** [Sessions](part13/04-sessions.md)
+- **13.5.** [Structured Output and Tools](part13/05-structured-output-and-tools.md)
+- **13.6.** [GPU Tuning](part13/06-gpu-tuning.md)
+- **13.7.** [CPU Tuning](part13/07-cpu-tuning.md)
+- **13.8.** [Speculative Decoding](part13/08-speculative-decoding.md)
+- **13.9.** [Known Limitations](part13/09-known-limitations.md)

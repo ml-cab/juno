@@ -23,9 +23,7 @@ import cab.ml.juno.registry.ShardAssignment;
  * and single-token decode ({@link LlamaTransformerHandler#transformerLayer}).
  *
  * <p>Added to give the {@code O(seq^2)} attention cost at long prefill windows
- * its own JFR span, separate from {@code juno.MatVec} — see
- * {@code docs/perf-compare/README.md} "GPU batched-prefill GEMM bake-off —
- * Tier 17" long-window caveat.
+ * its own JFR span, separate from {@code juno.MatVec}.
  */
 @DisplayName("LlamaTransformerHandler — juno.Attention JFR span")
 class LlamaTransformerHandlerAttentionJfrTest {

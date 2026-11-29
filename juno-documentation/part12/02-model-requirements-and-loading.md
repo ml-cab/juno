@@ -3,7 +3,7 @@
 
 ## Two-file models
 
-Most public llama.cpp-format multimodal releases ship the vision encoder in a separate GGUF
+Most public GGUF multimodal releases ship the vision encoder in a separate GGUF
 file, conventionally named `mmproj-*.gguf`. Pass it explicitly with `--mmproj-path`:
 
 ```bash
@@ -99,6 +99,15 @@ Only `--local` mode wires vision routes today. `runClusterRepl()` (`--cluster` m
 call the vision-preparation path, so `/v1/vision/chat` is not registered when forking separate
 node JVMs. Use `--local --nodes 1` for vision models. See [Chapter 3.4](#ch-3-4) for the general
 cluster-vs-local tradeoffs.
+
+## GPU settings
+
+The GPU settings of [Chapter 13.6](#ch-13-6) apply to the text backbone: LLaVA-1.5/1.6 (LLaMA,
+Mistral) and llava-phi-3-mini (Phi-3) get GPU layers, packed weights, GPU attention and the
+device-resident regions. moondream2's text backbone is Phi-2, which computes on the CPU on any
+backend; a GPU launch of it prints a startup warning saying so. A request carrying an image does
+not share prompts across requests, cannot be saved as a session, and fails at the context limit
+rather than shifting.
 
 ## See also
 

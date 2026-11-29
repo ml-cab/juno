@@ -18,18 +18,17 @@ import jdk.jfr.consumer.RecordingFile;
 import cab.ml.juno.registry.ShardAssignment;
 
 /**
- * Verifies the Tier 19 baseline-measurement JFR spans ({@code juno.RmsNorm},
+ * Verifies the baseline-measurement JFR spans ({@code juno.RmsNorm},
  * {@code juno.Rope}, {@code juno.ResidualAdd}, {@code juno.SwiGlu}) fire with
  * correct {@code windowSize}/{@code startPosition}/{@code dimension} for both
  * the batched-prefill loop ({@link LlamaTransformerHandler#transformerLayerBatch})
  * and single-token decode ({@link LlamaTransformerHandler#transformerLayer}).
  *
  * <p>These events are measurement only — no behavior change — added so the
- * scalar CPU cost of these four ops (believed, per the 2026-09-18 Nsight pass
- * documented in {@code docs/infra-plan/PLAN-Infra-PERF-ANALYSIS.md}, to be part
- * of the per-launch host/FFI overhead that leaves the GPU idle 73-82% of decode
- * wall time) is directly visible before any GPU-kernel work moves them off the
- * CPU. See {@code docs/infra-plan/PLAN-Infra-Tier19.md}.
+ * scalar CPU cost of these four ops (believed, per a 2026-09-18 Nsight pass, to be
+ * part of the per-launch host/FFI overhead that leaves the GPU idle 73-82% of
+ * decode wall time) is directly visible before any GPU-kernel work moves them off
+ * the CPU.
  */
 @DisplayName("LlamaTransformerHandler — elementwise-op JFR spans")
 class LlamaTransformerHandlerElementwiseOpsJfrTest {

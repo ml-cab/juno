@@ -33,6 +33,112 @@ JFR file. These are the primary throughput metrics for performance comparison:
 | `juno.TokenProduced.elapsed_seconds` | Wall-clock span from first to last delivered token |
 | `juno.TokenProduced.tps` | Aggregate tokens per second (`count / elapsed_seconds`) |
 
+It also reports the JVM-side figures a throughput number has to be read against. A short
+measurement window holding one long collection pause reports a drop that looks exactly like a
+code regression; these tell the two apart:
+
+| Field | Description |
+|-------|-------------|
+| `jdk.GCPhasePause.count` / `.max_ms` / `.total_ms` | Collection pauses in the window. Re-run rather than score a result whose `max_ms` is a large fraction of its window |
+| `jdk.ThreadAllocationStatistics.bytes_total` | Bytes allocated across all threads since each thread started (includes model load in a long-lived server) |
+| `jdk.ThreadAllocationStatistics.bytes_in_recording` | Bytes allocated while the recording ran; the figure to compare when a recording covers one request |
+| `jdk.ObjectAllocationSample.count` / `.weight_total_bytes`, `.top_sites.<method>.bytes` | Sampled allocation volume, and where it was allocated (ten sites at most) |
+| `jdk.ExecutionSample.count`, `.top_methods.<method>.samples` | Where CPU time went (ten methods at most) |
+| `jdk.NativeMethodSample.count`, `.top_methods.<method>.samples` | Threads inside a native call (GPU driver calls, socket polls), which execution samples do not see. Idle waits count too, so compare runs by method name |
+| `jdk.JavaMonitorEnter.total_ms` / `jdk.ThreadPark.total_ms` | Time lost to monitor contention and to parking |
+
+### A recording you took yourself
+
+```bash
+java -cp metrics/target/metrics-*.jar cab.ml.juno.metrics.JfrMetricsCli \
+  /path/to/recording.jfr /path/to/metrics.json [model-stem] [model-filename]
+```
+
+`JfrMetricsCli` extracts one named recording to one named file, without the project-root scan and
+without the model being listed in `models.json`. Use it when you control the recording window, for
+example a `jcmd <pid> JFR.start` taken after warming the engine up so that only the request you
+mean to measure is inside it. It fails on a missing or empty recording instead of writing a report
+of zeroes.
+
+## One JFR configuration for every recording
+
+Two throughput measurements are comparable only when both were recorded under the same
+instrumentation overhead. Every recording Juno takes therefore uses one settings file,
+`juno-metrics.jfc`, packaged in the `metrics` module (`metrics/src/main/resources/`) and so in the runnable jar: the `test` command, each forked cluster node, and
+the local, LoRA and cluster-coordinator recordings. It enables every `juno.*` event except the
+device-copy totals below, plus the JVM events tabulated above.
+
+Point a run at a different file with `JUNO_JFR_SETTINGS=/path/to/custom.jfc` (launchers) or
+`-Djuno.jfr.settings=/path/to/custom.jfc` (a bare `java -jar`). If the file cannot be found the
+run falls back to the JDK's default settings and says so.
+
+## Inference event catalog
+
+| Event | Emitted when / what it covers |
+|-------|------------------|
+| `juno.TokenProduced` | Each token delivered to a client (coordinator) |
+| `juno.ForwardPass` | Each forward call of a handler, prefill and decode |
+| `juno.MatVec` | Each matmul call; `windowSize` is the batch width (1 for a single matrix-vector product), so its time splits into prefill and decode |
+| `juno.RmsNorm`, `juno.Rope`, `juno.Attention`, `juno.ResidualAdd`, `juno.SwiGlu` | The operations between matmuls |
+| `juno.WindowStep` | The rest of a prefill window, one event per step per layer: `embed`, `projection`, `bias_add`, `kv_write`, `lm_head`, `device_layer` (one call into the device-resident prefill region) |
+| `juno.ContextShift` | Each context shift: positions before, tokens kept and dropped, duration |
+| `juno.PromptEncode` | Encoding a request's formatted prompt into token ids |
+| `juno.PrefillBatch` | Each prefill window: its width and start position |
+| `juno.ContinuousStep` | Each shared engine step under `--schedule continuous`: running-set size and decode batch |
+| `juno.GrammarConstrained` | A request attached a grammar (JSON modes, tools, GBNF) |
+| `juno.Speculation` | Each speculative draft/verify round: tokens proposed and accepted |
+| `juno.DeviceStaging` | Host-device, device-host and device-device copies, totals per site and phase (off by default) |
+| `juno.WeightDequant` | Weight dequantizations, totals (off by default) |
+| `juno.DeviceCompute` | Device kernel launches and their time, totals per kernel site (off by default) |
+
+The JSON keys follow the event names: `juno.WindowStep.<step>.{count,prefill.total_ms,decode.total_ms}`,
+`juno.MatVec.{prefill,decode}.{count,total_ms}`, and for the device totals
+`juno.DeviceStaging.{H2D,D2H,D2D}[.<phase>].{count,bytes,estimated_total_ms}`,
+`juno.DeviceStaging.site.<site>.<phase>.*`, `juno.WeightDequant.{count,total_ms}` (also per
+`.device`, `.host` and `.format.<F>`), and `juno.DeviceCompute.site.<site>.<phase>.*`.
+
+### Device copy and kernel totals
+
+`juno.MatVec` times a GPU matmul as one span, which hides the copies, dequantization and kernel
+inside it. The three device events break those terms out. They are totals committed per site and
+phase when the recording ends, not one event per copy, and they are off in `juno-metrics.jfc` because
+counting every copy costs a measurable share of a prefill window. Turn them on for a breakdown run
+by layering `juno-metrics-spans.jfc` (next to it in `metrics/src/main/resources/`) over the base
+file on a running engine:
+
+```bash
+jcmd <pid> JFR.start name=spans filename=spans.jfr \
+  settings=metrics/src/main/resources/juno-metrics.jfc \
+  settings=metrics/src/main/resources/juno-metrics-spans.jfc
+```
+
+Asynchronous copies and kernels are timed on the device between two stream events; decode copies
+and launches are counted, not timed. With the events off, every copy and kernel site is the plain
+call.
+
+## JFR durations on a host that rejected the CPU timestamp counter
+
+The JVM stamps events with the CPU's timestamp counter whenever the processor advertises an
+invariant one, even when the kernel has found the counters out of step across cores and switched
+its own clock away from them. On such a host a span that starts on one core and ends on another is
+misread by the difference between their counters, while latencies Juno reports from its own clock
+stay right. Check with:
+
+```bash
+cat /sys/devices/system/clocksource/clocksource0/current_clocksource   # anything but "tsc"
+journalctl -k -b 0 | grep -i "tsc"                                       # "Marking TSC unstable"
+```
+
+If the clocksource is not `tsc`, make the recorder read the operating-system clock for that run:
+
+```bash
+JUNO_JVM_OPTS="-XX:+UnlockExperimentalVMOptions -XX:-UseFastUnorderedTimeStamps" \
+  ./juno local --model-path /path/to/model.gguf --jfr 5m
+```
+
+Each event then costs a few microseconds more. The benchmark harnesses apply this automatically and
+record which clock a run used.
+
 AWS cluster JFR:
 
 ```bash

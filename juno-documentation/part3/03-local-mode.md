@@ -12,6 +12,15 @@ single machine.
 # With OpenAI-compatible REST API on port 8080
 ./juno local --model-path /path/to/model.gguf --api-port 8080
 
+# API server batching up to 8 concurrent requests
+./juno local --model-path /path/to/model.gguf --api-port 8080 --parallel 8
+
+# Model straight from the Hugging Face Hub (cached after the first run)
+./juno local --hf TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF
+
+# Sessions that can be saved and restored over REST
+./juno local --model-path /path/to/model.gguf --api-port 8080 --session-dir ~/juno-sessions
+
 # With a pre-trained LoRA adapter applied at inference
 ./juno local --model-path /path/to/model.gguf --lora-play /path/to/model.lora
 
@@ -40,6 +49,12 @@ juno.bat local
 
 juno.bat local --model-path models\model.gguf --jfr 5m
 ```
+
+Startup prints what was decided for this run, among others: the heap derived from the model file
+(when `--heap` is not given), the CPU kernels in use (`CPU quantized matmul: ...`) and their lane
+width, how many layers went to the GPU and why the upload stopped, and a warning for each flag that
+does not apply to this model or backend. Read these lines first when a run is slower than
+expected; [GPU tuning](#ch-13-6) explains them.
 
 When `--lora-play` is given, the startup banner shows:
 

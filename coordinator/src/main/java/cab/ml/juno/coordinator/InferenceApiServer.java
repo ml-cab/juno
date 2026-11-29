@@ -92,7 +92,7 @@ public final class InferenceApiServer {
 	/**
 	 * @param embeddingsEnabled when {@code false} (default), {@code POST /v1/embeddings}
 	 *                          returns 400 rather than silently degrading — see
-	 *                          {@code --embeddings} in {@code docs/howto.md}
+	 *                          {@code --embeddings} in {@code juno-documentation/part5/05-embeddings-api.md}
 	 * @param defaultPooling    pooling applied when a request omits
 	 *                          {@code x_juno_pooling}
 	 */

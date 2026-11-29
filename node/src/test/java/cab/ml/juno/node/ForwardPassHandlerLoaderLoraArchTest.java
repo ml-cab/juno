@@ -21,8 +21,8 @@ class ForwardPassHandlerLoaderLoraArchTest {
 	}
 
 	@Test
-	@DisplayName("allows Tier 6 dense architectures including phi3 and qwen3")
-	void allows_tier6() {
+	@DisplayName("allows the dense LoRA architectures including phi3 and qwen3")
+	void allows_dense_lora_architectures() {
 		ForwardPassHandlerLoader.requireLoraCompatibleArchitecture("llama");
 		ForwardPassHandlerLoader.requireLoraCompatibleArchitecture("mistral");
 		ForwardPassHandlerLoader.requireLoraCompatibleArchitecture("qwen2");

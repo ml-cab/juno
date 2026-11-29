@@ -38,8 +38,7 @@ import jdk.jfr.StackTrace;
  * around {@code gqa}/{@code gqaInto} added so attention cost (softmax/RoPE/QK^T,
  * scalar CPU regardless of GPU layer offload) is visible separately from
  * {@code juno.MatVec}, in particular the {@code O(seq^2)} cost at long prefill
- * windows (see {@code docs/perf-compare/README.md} — "GPU batched-prefill GEMM
- * bake-off — Tier 17", long-window caveat).
+ * windows.
  */
 class JfrMetricsExtractorAttentionTest {
 

@@ -28,12 +28,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
 /**
- * Tier-5 Gate A: shared K-quant codec conformance.
+ * Shared K-quant codec conformance.
  *
  * <p>Decode goldens are pinned to the same reference-derived Q6_K vectors as
  * {@link GgufReaderTest}. Encoder strategy is {@link GgufKQuantCodec#ENCODER_ID}.
  */
-@DisplayName("GgufKQuantCodec / GgufQuantCodec (Tier-5 Gate A)")
+@DisplayName("GgufKQuantCodec / GgufQuantCodec")
 class GgufKQuantCodecTest {
 
 	@Test
