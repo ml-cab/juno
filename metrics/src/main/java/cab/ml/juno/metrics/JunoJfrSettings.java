@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package cab.ml.juno.player;
+package cab.ml.juno.metrics;
 
 import jdk.jfr.Configuration;
 
@@ -47,21 +47,19 @@ import java.text.ParseException;
  *
  * <p>Resolution order: the {@value #SETTINGS_PROPERTY} system property, then the
  * copy packaged alongside this class, then the working copy under
- * {@code scripts/performance-tests/}. If none resolves, callers fall back to the
+ * {@code juno-test-kit/performance-tests/}. If none resolves, callers fall back to the
  * JDK's stock low-overhead configuration and say so on the console rather than
  * recording under different settings silently — a run that cannot state which
  * settings produced it cannot be published as a comparison.
  *
  * @author Yevhen Soldatov
  */
-final class JunoJfrSettings {
+public final class JunoJfrSettings {
 
 	/** Overrides the packaged configuration with a file of the operator's choosing. */
-	static final String SETTINGS_PROPERTY = "juno.jfr.settings";
+	public static final String SETTINGS_PROPERTY = "juno.jfr.settings";
 
-	static final String RESOURCE_NAME = "juno-perf.jfc";
-
-	private static final Path REPO_COPY = Path.of("scripts", "performance-tests", RESOURCE_NAME);
+	public static final String RESOURCE_NAME = "juno-metrics.jfc";
 
 	/** Name of the JDK configuration used when the Juno one cannot be found. */
 	private static final String FALLBACK = "default";
@@ -75,13 +73,7 @@ final class JunoJfrSettings {
 	 * The configuration for an in-process {@link jdk.jfr.Recording}, falling back to
 	 * the JDK's stock low-overhead configuration if the Juno one cannot be resolved.
 	 */
-	static Configuration configuration() throws IOException, ParseException {
-		Path file = file();
-		if (file != null) {
-			try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-				return Configuration.create(reader);
-			}
-		}
+	public static Configuration configuration() throws IOException, ParseException {
 		try (InputStream in = JunoJfrSettings.class.getResourceAsStream("/" + RESOURCE_NAME)) {
 			if (in != null) {
 				try (Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
@@ -101,10 +93,7 @@ final class JunoJfrSettings {
 	 * the JVM to delete on exit, because a forked node reads it after this method
 	 * returns and for as long as that node runs.
 	 */
-	static Path fileForForkedJvm() {
-		Path onDisk = file();
-		if (onDisk != null)
-			return onDisk;
+	public static Path fileForForkedJvm() {
 		Path cached = materialized;
 		if (cached != null)
 			return cached;
@@ -114,7 +103,7 @@ final class JunoJfrSettings {
 			try (InputStream in = JunoJfrSettings.class.getResourceAsStream("/" + RESOURCE_NAME)) {
 				if (in == null)
 					return null;
-				Path tmp = Files.createTempFile("juno-perf-", ".jfc");
+				Path tmp = Files.createTempFile("juno-metrics-", ".jfc");
 				Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
 				tmp.toFile().deleteOnExit();
 				materialized = tmp;
@@ -126,30 +115,17 @@ final class JunoJfrSettings {
 	}
 
 	/** The name a message should use for whichever settings were actually resolved. */
-	static String describe() {
-		Path onDisk = file();
-		if (onDisk != null)
-			return onDisk.toString();
+	public static String describe() {
 		return JunoJfrSettings.class.getResource("/" + RESOURCE_NAME) != null ? RESOURCE_NAME + " (packaged)"
 				: FALLBACK + " (JDK stock — " + RESOURCE_NAME + " not found)";
 	}
 
 	/** True when the Juno configuration was found, false when a caller must warn. */
-	static boolean resolved() {
-		return file() != null || JunoJfrSettings.class.getResource("/" + RESOURCE_NAME) != null;
+	public static boolean resolved() {
+		return JunoJfrSettings.class.getResource("/" + RESOURCE_NAME) != null;
 	}
 
-	static String fallbackName() {
+	public static String fallbackName() {
 		return FALLBACK;
-	}
-
-	private static Path file() {
-		String override = System.getProperty(SETTINGS_PROPERTY);
-		if (override != null && !override.isBlank()) {
-			Path p = Path.of(override.trim());
-			if (Files.isReadable(p))
-				return p;
-		}
-		return Files.isReadable(REPO_COPY) ? REPO_COPY : null;
 	}
 }

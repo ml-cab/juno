@@ -18,7 +18,7 @@ import cab.ml.juno.node.GgufReader;
 /**
  * Tests {@link VisionConfig#from}'s selection of pixel normalisation
  * constants — the fix for moondream2 (SigLIP) being fed CLIP-normalised
- * pixels. See {@code docs/Vision-I2T.md}, "Known issues / fixes".
+ * pixels. See {@code juno-planning/assets/Vision-I2T.md}, "Known issues / fixes".
  */
 @DisplayName("VisionConfig — CLIP vs SigLIP normalisation defaults")
 class VisionConfigNormalizationTest {
