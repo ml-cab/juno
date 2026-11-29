@@ -240,7 +240,7 @@ SigLIP-family towers (moondream2) ahead of onboarding Phi2 vision.
   project's established "trust the tensor shape, not the metadata field"
   policy from earlier in this branch.
 - Two large reference documents were added under `docs/`
-  (`meta-juno-doc.md`/`.txt`) capturing the full architecture write-up this
+  (`juno-planning/assets/meta-juno-doc.md`/`.txt`) capturing the full architecture write-up this
   branch had been accumulating — bulk documentation, no source-behavior
   change.
 
@@ -350,7 +350,7 @@ added in Session 55, no externally-visible behavior change.
 
 - `LlamaTransformerHandler` and `Phi3TransformerHandler`'s batched-prefill
   methods (added in Session 55) reworked for correctness/clarity following
-  self-review; `docs/batched-prefil.md` (the design doc from Session 55)
+  self-review; `juno-planning/assets/batched-prefil.md` (the design doc from Session 55)
   extended with the implementation notes this pass produced. No new public
   API surface; existing batched-prefill tests continued to apply unchanged.
 
@@ -370,7 +370,7 @@ and implemented here.
   already moved off JavaCPP for its CUDA bindings (see the main project
   history's Panama-FFI session), but leftover mentions were confusing
   enough to warrant a dedicated pass.
-- **Batched prefill**, planned in a new `docs/batched-prefil.md` design doc
+- **Batched prefill**, planned in a new `juno-planning/assets/batched-prefil.md` design doc
   before any source change, then implemented: `GenerationLoop.generate()`/
   `generateBatch()` previously prefilled a prompt with a sequential
   per-position loop, reallocating and copying a growing token-id slice on
@@ -381,7 +381,7 @@ and implemented here.
   gained the batched `sgemm` this all runs on top of. New
   `LoraTrainableHandler` batched path, new `PrefillModeTest`,
   `ConsoleMainPrefillFlagTest`, `CpuMatVecSgemmTest`,
-  `VisionAwareForwardPassHandlerBatchTest`. A `docs/TODO-VectorAPI.md` note
+  `VisionAwareForwardPassHandlerBatchTest`. A `juno-planning/assets/TODO-VectorAPI.md` note
   was also added here, flagging future SIMD work — the same gap Sessions
   65-67 eventually closed.
 
@@ -427,7 +427,7 @@ fixed` — the start of the Vision-I2T branch.
   `LlavaHandlerFactory`, `VisionAwareForwardPassHandler` (wraps a text
   `ForwardPassHandler`, splices patch embeddings into image-token
   positions), and `StubForwardPassHandler` (test double). New
-  `docs/Vision-I2T.md` design doc.
+  `juno-planning/assets/Vision-I2T.md` design doc.
 - New `VisionChatHandler` (`juno-player`) and a `POST /v1/vision/chat`
   route wired into `InferenceApiServer`/`ConsoleMain`.
 - Full unit-test coverage from day one for every new class

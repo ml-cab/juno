@@ -48,7 +48,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  *
  * <p><b>Cache location:</b> {@code ~/.cache/juno/models/<org>_<repo>/<file>}
  * by default (override via the constructor) — deliberately <i>not</i> the
- * repo's {@code models/} directory, which CLAUDE.md reserves for local test
+ * repo's {@code models/} directory, which juno-planning/CLAUDE.md reserves for local test
  * fixtures that must never be written to or committed by tooling. One
  * directory per repo (org and repo name joined with {@code _}) keeps
  * same-named files from different repos from colliding.

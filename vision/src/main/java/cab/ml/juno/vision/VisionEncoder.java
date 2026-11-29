@@ -60,7 +60,7 @@ import cab.ml.juno.node.MatVec;
  *                                architecture; moondream2's patch embeddings were the
  *                                raw, un-normalised final transformer-block residual
  *                                stream (L2 norm up to ~70000) instead of LayerNorm'd
- *                                features. See docs/Vision-I2T.md.
+ *                                features. See juno-planning/assets/Vision-I2T.md.
  *   mm.0.weight / mm.0.bias      [hiddenSize, mm0OutDim] — first projector layer.
  *                                mm0OutDim is read from the tensor's own shape
  *                                (NOT from clip.vision.projection_dim metadata,
@@ -125,7 +125,7 @@ public final class VisionEncoder {
     // TRUE optional, unlike preLn above: absence means skip the operation
     // entirely (not identity-affine LayerNorm, which would still normalise
     // mean/variance). CLIP/LLaVA mmproj files that don't declare v.post_ln
-    // must see zero behavior change. See docs/Vision-I2T.md.
+    // must see zero behavior change. See juno-planning/assets/Vision-I2T.md.
     private final boolean hasPostLn;
     private final float[] postLnWeight;     // [hiddenSize], null when hasPostLn is false
     private final float[] postLnBias;       // [hiddenSize], null when hasPostLn is false
@@ -495,7 +495,7 @@ public final class VisionEncoder {
         // this to the full last_hidden_state before any downstream use; CLIP's
         // reference applies it only to the pooled CLS output, which LLaVA-style
         // callers never touch, so CLIP mmproj files legitimately lack this
-        // tensor and must see no behavior change here. See docs/Vision-I2T.md.
+        // tensor and must see no behavior change here. See juno-planning/assets/Vision-I2T.md.
         if (hasPostLn) {
             for (int i = 0; i < N; i++)
                 seq[i] = layerNorm(seq[i], postLnWeight, postLnBias, cfg.layerNormEps());

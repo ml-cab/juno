@@ -144,7 +144,7 @@ wait
 | `c1` | Conversational (growing KV context) / single session TPS |
 | `c9` | Conversational / 9 concurrent sessions aggregate TPS |
 
-Cell status in `scripts/performance-tests/matrix.tsv` (prefix before `:`):
+Cell status in `juno-test-kit/performance-tests/matrix.tsv` (prefix before `:`):
 
 | Code | Meaning |
 |------|---------|
@@ -153,38 +153,38 @@ Cell status in `scripts/performance-tests/matrix.tsv` (prefix before `:`):
 | `A` | Added: suggested extra cell |
 | `NA` | Not applicable for this row |
 
-HTTP prompts, session counts, and token limits come from [scenarios.yaml](https://github.com/ml-cab/juno/blob/main/scripts/performance-tests/scenarios.yaml).
+HTTP prompts, session counts, and token limits come from [scenarios.yaml](https://github.com/ml-cab/juno-test-kit/blob/main/performance-tests/scenarios.yaml).
 
 ---
 
-## AWS performance runner (`scripts/performance-tests/performance-test.sh`)
+## AWS performance runner (`juno-test-kit/performance-tests/performance-test.sh`)
 
-`scripts/performance-tests/matrix.tsv` is the **single source of truth** for which configurations exist and what has been measured. The runner selects cells directly from that file (no separate queue file). After each successful cell it writes coordinator `juno.TokenProduced.tps` into the matrix and regenerates [juno_test_matrix.html](https://ml.cab/juno_test_matrix.html).
+`juno-test-kit/performance-tests/matrix.tsv` is the **single source of truth** for which configurations exist and what has been measured. The runner selects cells directly from that file (no separate queue file). After each successful cell it writes coordinator `juno.TokenProduced.tps` into the matrix and regenerates [juno_test_matrix.html](https://ml.cab/juno_test_matrix.html).
 
 ### Per-cell lifecycle
 
 Each selected cell (`l1`, `l9`, `c1`, `c9`) runs one full AWS cycle:
 
 1. `juno-deploy.sh setup --detach --no-browser` (exits after coordinator healthy)
-2. HTTP workload via `POST /v1/chat/completions` (from `scripts/performance-tests/scenarios.yaml`)
+2. HTTP workload via `POST /v1/chat/completions` (from `juno-test-kit/performance-tests/scenarios.yaml`)
 3. `juno-deploy.sh finish`: JFR gather + cluster teardown
 4. Metrics JSON → `target/perf/runs/metrics-<row>-<col>.json`
-5. Update `scripts/performance-tests/matrix.tsv` and `docs/juno_test_matrix.html`; open matrix in browser
+5. Update `juno-test-kit/performance-tests/matrix.tsv` and `docs/juno_test_matrix.html`; open matrix in browser
 
 ### Commands
 
 | Command | Description |
 |---------|-------------|
-| `./scripts/performance-tests/performance-test.sh` | Screen worker: run selection in background (`juno-perf` session) |
-| `./scripts/performance-tests/performance-test.sh --foreground` | Same worker, log to terminal |
-| `./scripts/performance-tests/performance-test.sh --attach` | Attach to screen session |
-| `./scripts/performance-tests/performance-test.sh --status` | Screen session + tail `target/perf/nohup.log` |
-| `./scripts/performance-tests/performance-test.sh --list` | Print selected `row_id` + column, then exit |
-| `./scripts/performance-tests/performance-test.sh --parse` | Parse `test-scenario.txt` → matrix + HTML |
+| `./juno-test-kit/performance-tests/performance-test.sh` | Screen worker: run selection in background (`juno-perf` session) |
+| `./juno-test-kit/performance-tests/performance-test.sh --foreground` | Same worker, log to terminal |
+| `./juno-test-kit/performance-tests/performance-test.sh --attach` | Attach to screen session |
+| `./juno-test-kit/performance-tests/performance-test.sh --status` | Screen session + tail `target/perf/nohup.log` |
+| `./juno-test-kit/performance-tests/performance-test.sh --list` | Print selected `row_id` + column, then exit |
+| `./juno-test-kit/performance-tests/performance-test.sh --parse` | Parse `test-scenario.txt` → matrix + HTML |
 
 ### Selection flags
 
-All selection is from `scripts/performance-tests/matrix.tsv` (override path with `--matrix FILE`).
+All selection is from `juno-test-kit/performance-tests/matrix.tsv` (override path with `--matrix FILE`).
 
 | Flag | Description |
 |------|-------------|
@@ -204,7 +204,7 @@ If you set **`--row`**, **`--col`**, or **`--from` / `--to`**, mode defaults to 
 > **Note:** the script's default `--html` output path (`docs/juno_test_matrix.html`) and the
 > default matrix path predate this documentation restructure. The generated report now lives at
 > `docs/assets/juno_test_matrix.html`; update
-> `scripts/performance-tests/performance-test.sh`'s default `--html` value to match, or continue
+> `juno-test-kit/performance-tests/performance-test.sh`'s default `--html` value to match, or continue
 > passing `--html docs/assets/juno_test_matrix.html` explicitly until it is updated.
 
 | Flag | Description |
@@ -221,29 +221,29 @@ If you set **`--row`**, **`--col`**, or **`--from` / `--to`**, mode defaults to 
 
 ```bash
 # Preview: all non-NA cells in the matrix
-./scripts/performance-tests/performance-test.sh --list --all
+./juno-test-kit/performance-tests/performance-test.sh --list --all
 
 # Run every applicable cell (23 rows × up to 4 columns)
-./scripts/performance-tests/performance-test.sh --foreground --all --git perftest
+./juno-test-kit/performance-tests/performance-test.sh --foreground --all --git perftest
 
 # Run only unfinished cells (default mode)
-./scripts/performance-tests/performance-test.sh --foreground --git perftest
+./juno-test-kit/performance-tests/performance-test.sh --foreground --git perftest
 
 # One cell: GPU pipeline long/s1 (row 16)
-./scripts/performance-tests/performance-test.sh --foreground --row 16 --col l1 --git perftest
+./juno-test-kit/performance-tests/performance-test.sh --foreground --row 16 --col l1 --git perftest
 
 # Inclusive row range, all columns per row
-./scripts/performance-tests/performance-test.sh --foreground --from 15 --to 16 --git perftest
+./juno-test-kit/performance-tests/performance-test.sh --foreground --from 15 --to 16 --git perftest
 
 # Same range but only pending/suggested cells
-./scripts/performance-tests/performance-test.sh --foreground --from 15 --to 23 --pending --git perftest
+./juno-test-kit/performance-tests/performance-test.sh --foreground --from 15 --to 23 --pending --git perftest
 
 # One row, one scenario column
-./scripts/performance-tests/performance-test.sh --foreground --row 16 --col l9 --git perftest
+./juno-test-kit/performance-tests/performance-test.sh --foreground --row 16 --col l9 --git perftest
 
 # Background worker (long runs)
-./scripts/performance-tests/performance-test.sh --all --git perftest
-./scripts/performance-tests/performance-test.sh --attach
+./juno-test-kit/performance-tests/performance-test.sh --all --git perftest
+./juno-test-kit/performance-tests/performance-test.sh --attach
 ```
 
 ### Artifacts
@@ -254,7 +254,7 @@ If you set **`--row`**, **`--col`**, or **`--from` / `--to`**, mode defaults to 
 | `target/perf/runs/deploy-<row>-<col>.log` | Deploy + JFR console |
 | `target/perf/runs/http-<row>-<col>/` | Chat completion JSON responses |
 | `target/perf/runs/metrics-<row>-<col>.json` | Merged JFR metrics |
-| `scripts/performance-tests/matrix.tsv` | Updated TPS per cell after each run |
+| `juno-test-kit/performance-tests/matrix.tsv` | Updated TPS per cell after each run |
 
 ---
 
@@ -267,8 +267,8 @@ the `juno.TokenProduced.tps` value and `juno.ForwardPass` p95 decode latency.
 Regenerate the matrix from a captured scenario log (manual / legacy path):
 
 ```bash
-./scripts/performance-tests/performance-test.sh --parse
-# reads test-scenario.txt, writes docs/juno_test_matrix.html and scripts/performance-tests/matrix.tsv
+./juno-test-kit/performance-tests/performance-test.sh --parse
+# reads test-scenario.txt, writes docs/juno_test_matrix.html and juno-test-kit/performance-tests/matrix.tsv
 ```
 
 Automated AWS runs update the matrix and HTML after each cell; `--parse` is only needed when ingesting pasted JFR output into `test-scenario.txt`.

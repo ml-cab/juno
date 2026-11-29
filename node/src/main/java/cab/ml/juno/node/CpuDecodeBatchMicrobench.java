@@ -34,7 +34,7 @@ import java.util.Random;
  * Weight copies are cycled so the bytes touched per round exceed the last-level cache several times over, as in a
  * real decode step. All three run on {@link CpuThreads} at the selected integer width.
  *
- * <p>Run via {@code scripts/performance-tests/cpu-decode-batch-kernels.sh}.
+ * <p>Run via {@code juno-test-kit/performance-tests/cpu-decode-batch-kernels.sh}.
  */
 public final class CpuDecodeBatchMicrobench {
 

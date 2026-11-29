@@ -92,9 +92,9 @@
 			     packaged from there so an in-process recording started from a jar
 			     resolves the same settings a script-launched one does. -->
 			<resource>
-				<directory>${project.basedir}/../scripts/performance-tests</directory>
+				<directory>${project.basedir}/../scripts</directory>
 				<includes>
-					<include>juno-perf.jfc</include>
+					<include>juno-metrics.jfc</include>
 				</includes>
 			</resource>
 		</resources>
