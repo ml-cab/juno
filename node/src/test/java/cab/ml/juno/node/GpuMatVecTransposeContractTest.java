@@ -17,10 +17,10 @@ import static org.assertj.core.api.Assertions.within;
  */
 abstract class GpuMatVecTransposeContractTest {
 
-	/** FP32 target from PLAN-LoRA-Tier4 and existing MatVecBackendContractTest. */
+	/** FP32 target, as in MatVecBackendContractTest. */
 	protected static final float FP32_TOL = 1e-4f;
 
-	/** FP16 mixed path target from PLAN-LoRA-Tier4. */
+	/** FP16 mixed path target. */
 	protected static final float FP16_TOL = 2e-3f;
 
 	protected abstract GpuMatVec impl();

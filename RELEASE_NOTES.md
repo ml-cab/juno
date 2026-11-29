@@ -1,3 +1,71 @@
+# Juno 0.1.2 Release Notes
+
+Juno is a pure-Java distributed LLM inference/fine-tuning engine — GGUF loading, pipeline/tensor parallel across JVM nodes via gRPC, CUDA/ROCm acceleration through the Panama FFI (`java.lang.foreign`), LoRA training built in, and an OpenAI-compatible REST API via Javalin. Requires JDK 25+, Maven 3.9+. Full documentation: [juno-documentation](https://ml.cab/juno-documentation).
+
+**Juno 0.1.2 — the inference engine**
+
+0.1.1 made LoRA fast. 0.1.2 is about inference: image-to-text models, a GPU path where whole layers run on the device, CPU kernels on the Vector API, a serving stack (batching, KV cache options, sessions, structured output, tools, embeddings), and a model loader that refuses what it cannot compute correctly.
+
+### What shipped
+
+**Vision (image-to-text).** LLaVA-1.5/1.6, llava-phi-3-mini and moondream2, two-file and embedded-GGUF, over `POST /v1/vision/chat`. See documentation part 12.
+
+**GPU (CUDA).** Everything below is on by default (`auto`); see GPU tuning (documentation chapter 13.6).
+
+- Partial layer offload: `--gpu-layers auto` places as many layers as fit, keeping room for the forward pass, so a model larger than the card runs.
+- Packed K-quant weights (`--mmq`): Q4_K/Q5_K/Q6_K stay packed on the device, for decode and for prefill.
+- GPU attention (`--gpu-attention`): streaming online-softmax kernel over a device copy of the KV, FP16 or quantized.
+- Device-resident decode (`--gpu-residency`): a whole layer per token runs on the device, for single requests and for batches, on the LLaMA family, Qwen2, Phi-3 and Qwen3.
+- Device-resident prefill windows, with long windows split into bounded launches.
+
+**CPU.** Integer dot-product kernels on 8-bit activations for Q4_K/Q5_K/Q6_K/Q8_0 (decode, cache-blocked prefill, batched decode), one `--threads` worker pool, low per-token allocation. See CPU tuning (documentation chapter 13.7).
+
+**Serving.**
+
+- Static micro-batching (`--parallel`, `--batch-window-ms`) and a continuous schedule with paged KV and chunked prefill (`--schedule continuous`). Batched replies equal single-request replies. See documentation chapter 13.1.
+- KV cache types `f16` (new default), `f32`, `q8_0`, `q4_0` on host and device; paged KV with copy-on-write sharing and idle-page reclaim; prompts shared across requests (`--prefix-cache-tokens`). See documentation chapter 13.2.
+- Context shifting (`--context-shift`, per request) and sliding-window attention from the GGUF. See documentation chapter 13.3.
+- Sessions saved to and restored from disk over REST (`--session-dir`). See documentation chapter 13.4.
+- Speculative decoding (`--spec-type ngram-simple|draft-simple`), output identical to plain decoding. See documentation chapter 13.8.
+
+**API.**
+
+- OpenAI `stop`, `seed`, `presence_penalty`, `min_tokens`; `response_format` `json_object` / `json_schema`; GBNF grammars (`x_juno_grammar`, `--grammar-file`, `--json-schema-file`). See documentation chapter 13.5.
+- Function calling (`tools`, `tool_choice`) on Llama 3, ChatML and Qwen3 templates.
+- `POST /v1/embeddings` (`--embeddings`, `--pooling`). See documentation chapter 5.5.
+- Session endpoints `POST /v1/sessions/{id}/save|restore`, `DELETE /v1/sessions/{id}`.
+
+**Models and loading.**
+
+- GGUF-embedded chat templates (restricted Jinja), `--hf` downloads from the Hugging Face Hub, `gguf-info`. See documentation chapter 3.9.
+- Byte-level BPE pre-tokenizer splits (`tokenizer.ggml.pre`) for Qwen2/Qwen3 and Llama 3.
+- Qwen2/Qwen2.5 and Qwen3 brought to full support, including the GPU paths and LoRA.
+
+**LoRA.** Multi-adapter playback with per-adapter scales (`--lora-play a.lora:0.5,b.lora:1.0`), GGUF-LoRA import (`lora-import`), packed weights under `--lora-play` on CUDA.
+
+**Operations and observability.** Heap derived from the model file; `health` command and `--health` sidecar; node logs (`JUNO_NODE_LOG_DIR`) and loopback-only forked nodes; one JFR settings file for every recording, per-operation and prefill-window spans, device copy and kernel totals, GC and allocation figures in `metrics.json`. The hardware validation kit lives in the [`juno-test-kit`](https://github.com/ml-cab/juno-test-kit) repository.
+
+### Behaviour changes when upgrading from 0.1.1
+
+- **GPU defaults are `auto`.** `--gpu-layers`, `--mmq`, `--gpu-attention` and `--gpu-residency` are on wherever CUDA is present. Greedy output on the GPU can part from the CPU path after some tokens; `--gpu-attention off` restores CPU parity.
+- **Host KV is `f16`** by default (was float32).
+- **`temperature: 0` selects greedy decoding** on every surface.
+- **The heap is derived from the model file** (×1.5 + 2 GiB, 4g..48g) instead of a fixed `4g`.
+- **Unverified architectures and pre-tokenizers are refused at load**, Gemma included. See documentation chapter 1.4.
+- **Replies end at the first chat turn marker** (role headers included); there is no opt-out.
+- **`-Djuno.simd.pool.size` is refused**; use `--threads`.
+- **`x_juno_loras` is refused** (HTTP 400) on every schedule.
+
+### Fixes
+
+Fixed during 0.1.2, each one an incorrect reply or a hang in some configuration: NaN gradients in GPU LoRA training on 8 GB cards; a moondream2 prefill hang; a decode-batch offset error; KV corruption in speculative decoding; reuse of a stale cached prefix in batched requests; a stale device KV copy read after replacement; wrong Phi-3.5 RoPE factors; a GPU attention race and out-of-memory hangs; KV not released after failed requests; unescaped control characters in SSE; Qwen2 KV under LoRA; Windows launcher flag handling.
+
+### Known limitations
+
+Windows runs on the CPU only; ROCm runs the weight matmuls only; the continuous schedule and embeddings are local-mode only; `draft-simple` speculation is slower than plain decoding. The full list is documentation chapter 13.9.
+
+---
+
 # Juno 0.1.1 Release Notes
 
 Juno is a pure-Java distributed LLM inference/fine-tuning engine — GGUF loading, pipeline/tensor parallel across JVM nodes via gRPC, CUDA/ROCm acceleration through the Panama FFI (`java.lang.foreign`), LoRA training built in, and an OpenAI-compatible REST API via Javalin. Requires JDK 25+, Maven 3.9+.

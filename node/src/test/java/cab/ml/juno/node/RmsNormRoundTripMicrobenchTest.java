@@ -115,7 +115,7 @@ class RmsNormRoundTripMicrobenchTest {
 		@DisplayName("a lane slower than CPU scalar scores below 1.0x")
 		void slower_lane_scores_below_one() {
 			// 0.015 / 0.168 = 0.0893x -- the ~11x-slower decode finding, in the units
-			// the tier threshold is written in.
+			// the threshold is written in.
 			assertEquals(0.0893, decodeCell().speedupOverCpu(RmsNormRoundTripMicrobench.LANE_GPU_ROUND_TRIP), 1e-4);
 		}
 

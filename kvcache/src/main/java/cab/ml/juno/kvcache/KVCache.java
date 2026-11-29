@@ -19,7 +19,7 @@ package cab.ml.juno.kvcache;
 import java.util.Optional;
 
 /**
- * Single-tier KV cache contract.
+ * Single-level KV cache contract.
  *
  * Implementations: CpuKVCache — Caffeine, bounded by JVM heap (-Xmx) GpuKVCache
  * — Cuda CudaBuffer, bounded by GPU VRAM
@@ -59,7 +59,7 @@ public interface KVCache {
 	long estimatedSizeBytes();
 
 	/**
-	 * Human-readable tier name for logging e.g. "cpu", "gpu".
+	 * Human-readable level name for logging e.g. "cpu", "gpu".
 	 */
-	String tierName();
+	String levelName();
 }

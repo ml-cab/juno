@@ -7,7 +7,8 @@ Unified stand-alone launchers sit at the project root: `./juno` on Linux/macOS,
 
 > All examples in this reference use `./juno`. Replace with `juno.bat` on Windows and use
 > backslashes for paths (for example `--model-path models\model.gguf`). All flags, environment
-> variables, and subcommands are identical across platforms.
+> variables, and subcommands are identical across platforms; on Windows inference runs on the CPU
+> (see [Windows notes](#ch-6-3)).
 
 | Command | Description |
 |---------|-------------|
@@ -15,7 +16,10 @@ Unified stand-alone launchers sit at the project root: `./juno` on Linux/macOS,
 | `local` | In-process REPL: all transformer shards in one JVM, no forking, no gRPC |
 | `lora` | LoRA fine-tuning REPL: single in-process JVM, adapter persisted to a `.lora` file |
 | `merge` | Bake a trained `.lora` adapter into a new standalone GGUF; no sidecar needed at inference time |
-| `test` | 8 automated real-model smoke checks (6 pipeline + 2 tensor); exits 0 if all pass, 1 if any fail |
+| `lora-import` | Convert a GGUF LoRA adapter into a Juno `.lora` v2 checkpoint usable with `--lora-play`; see [Chapter 3.5](#ch-3-5) |
+| `gguf-info` | Print a GGUF's metadata and tensor layout (name, shape, quantization type) as plain text; see [Chapter 3.9](#ch-3-9) |
+| `health` | Standalone health-monitor HTTP server (no model); see [Chapter 3.10](#ch-3-10) |
+| `test` | 12 automated real-model checks; exits 0 if all pass, 1 if any fail; see [Chapter 3.7](#ch-3-7) |
 
 ## Juno modes topology
 
@@ -107,6 +111,8 @@ flowchart LR
 - [Chapter 3.5 -- LoRA Mode](#ch-3-5)
 - [Chapter 3.6 -- Merge Mode](#ch-3-6)
 - [Chapter 3.7 -- Test Mode](#ch-3-7)
+- [Chapter 3.9 -- Models: Hugging Face, Chat Templates, Inspection](#ch-3-9)
+- [Chapter 3.10 -- Health Monitor](#ch-3-10)
 
 ---
 

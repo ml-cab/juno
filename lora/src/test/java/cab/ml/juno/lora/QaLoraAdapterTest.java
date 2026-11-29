@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
-@DisplayName("QaLoraAdapter (Tier-5 Gate B)")
+@DisplayName("QaLoraAdapter")
 class QaLoraAdapterTest {
 
 	private static final float FD_H = 1e-3f;

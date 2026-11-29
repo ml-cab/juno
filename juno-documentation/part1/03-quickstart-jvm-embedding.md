@@ -14,7 +14,7 @@ Import one POM so every `cab.ml` module shares the same version:
     <dependency>
       <groupId>cab.ml</groupId>
       <artifactId>juno-bom</artifactId>
-      <version>0.1.1</version>
+      <version>0.1.2</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -34,8 +34,8 @@ Import one POM so every `cab.ml` module shares the same version:
 
 After `mvn package`, `juno-player/target/` contains:
 
-- `juno-player-0.1.1.jar`: normal thin classpath artifact for dependents (compose with BOM-managed modules).
-- `juno-player-0.1.1-shaded.jar`: fat jar with `Main-Class: cab.ml.juno.player.ConsoleMain`. The `./juno` launcher selects this shaded jar when present.
+- `juno-player-0.1.2.jar`: normal thin classpath artifact for dependents (compose with BOM-managed modules).
+- `juno-player-0.1.2-shaded.jar`: fat jar with `Main-Class: cab.ml.juno.player.ConsoleMain`. The `./juno` launcher selects this shaded jar when present.
 
 For more, see the [Juno cookbook](https://github.com/ml-cab/juno-cookbook/tree/main).
 
@@ -88,6 +88,25 @@ try (JunoPlayer player = JunoPlayer.builder(Path.of("/path/to/model.gguf"))
     Runtime.getRuntime().addShutdownHook(Thread.ofVirtual().unstarted(api::stop));
 }
 ```
+
+### Builder options
+
+| Builder method | Same as | Notes |
+|---|---|---|
+| `nodeCount(N)` | `--nodes` | In-process shards |
+| `useGpu(bool)` | `--cpu` (inverted) | |
+| `samplingParams(p)` | `--temperature`, `--top-k`, ... | Default for every request the player sends |
+| `loraPlayPath(path)` | `--lora-play` | |
+| `byteOrder(s)` | `--byteOrder` | |
+| `threads(N)` | `--threads` | CPU matmul threads for the whole JVM |
+| `parallel(N)`, `batchWindowMs(M)` | `--parallel`, `--batch-window-ms` | See [Chapter 13.1](#ch-13-1) |
+| `prefillBatch(N)` | `--prefill-batch` | Unset: sized from free VRAM on a GPU, as in local mode |
+| `speculativeDecode(opts)` | `--spec-type` and its flags | See [Chapter 13.8](#ch-13-8) |
+| `contextShift(bool)` | `--context-shift` | See [Chapter 13.3](#ch-13-3) |
+| `sessionDir(path)` | `--session-dir` | Enables `player.sessions().save(id)`, `.restore(id)`, `.delete(id)`; see [Chapter 13.4](#ch-13-4) |
+
+The CPU integer kernels need `--add-modules jdk.incubator.vector` on the embedding JVM's command
+line; without it the float kernels run, with the same results and lower throughput.
 
 ## `Flow.Publisher` from `TokenConsumer` (`PublisherTokenConsumer`)
 
@@ -144,6 +163,12 @@ String openAiText = http.blockingOpenAiChat("tinyllama-1.1b-chat-v1.0.Q4_K_M.ggu
 Flow.Publisher<String> openAiSse = http.streamingOpenAiChat("tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf",
         List.of(ChatMessage.user("Stream")), 32, 0.7f);
 ```
+
+`JunoHttpClient` also carries the session and context-shift extensions:
+`http.withSession(id)` sends `x_juno_session_id` on every chat request,
+`http.withContextShift(true)` sends `x_juno_context_shift`, and `saveSession(id)`,
+`restoreSession(id)` and `deleteSession(id)` call the session endpoints of
+[Chapter 13.4](#ch-13-4).
 
 ## See also
 

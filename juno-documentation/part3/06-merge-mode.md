@@ -16,9 +16,12 @@ adapter needed.
              --lora-path  /adapters/my.lora   \
              --output     /path/to/merged.gguf
 
-# Larger heap for big models (rule of thumb: 2x model file size)
+# Explicit heap (by default it is sized from the model file)
 ./juno merge --model-path /path/to/Mistral-7B.gguf --heap 12g
 ```
+
+An `--output` that names the model file or the `.lora` checkpoint is refused with one line, also
+when it names that file another way (a link, a `./` path, or another letter case on Windows).
 
 **Windows (Command Prompt):**
 

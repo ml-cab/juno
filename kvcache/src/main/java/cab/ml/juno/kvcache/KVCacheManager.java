@@ -20,11 +20,11 @@ import java.util.Optional;
 import java.util.logging.Logger;
 
 /**
- * Unified KV cache facade — orchestrates GPU and CPU tiers.
+ * Unified KV cache facade — orchestrates GPU and CPU levels.
  *
- * Write policy: write-through to both tiers. Read policy: GPU first, fall back
- * to CPU, promote on CPU hit. Eviction: per-tier (Caffeine on CPU, LRU slab on
- * GPU). Cleanup: evict(requestId) removes from both tiers on request
+ * Write policy: write-through to both levels. Read policy: GPU first, fall back
+ * to CPU, promote on CPU hit. Eviction: per-level (Caffeine on CPU, LRU slab on
+ * GPU). Cleanup: evict(requestId) removes from both levels on request
  * completion.
  *
  * Distributed KV: Each node creates its own KVCacheManager with a LayerRange
@@ -39,7 +39,7 @@ import java.util.logging.Logger;
  * allocate paged tensors from shared pools. Static schedule leaves it null
  * (dense {@link DenseKvTensor} path).
  *
- * Thread-safe — each tier implementation is independently thread-safe.
+ * Thread-safe — each level implementation is independently thread-safe.
  */
 public final class KVCacheManager {
 
@@ -89,7 +89,7 @@ public final class KVCacheManager {
 	}
 
 	/**
-	 * Store a KV block. Written to GPU tier first, then CPU tier.
+	 * Store a KV block. Written to GPU level first, then CPU level.
 	 *
 	 * @throws IllegalArgumentException if key.layerIndex() is outside this
 	 *                                  manager's LayerRange. Wrong-range puts are
@@ -107,7 +107,7 @@ public final class KVCacheManager {
 
 	/**
 	 * Retrieve a KV block. Checks GPU first, falls back to CPU. On CPU hit,
-	 * promotes block back to GPU tier.
+	 * promotes block back to GPU level.
 	 */
 	public Optional<KVBlock> get(KVKey key) {
 		// GPU hit — fast path
@@ -127,7 +127,7 @@ public final class KVCacheManager {
 	}
 
 	/**
-	 * Evict all blocks for a completed request from both tiers.
+	 * Evict all blocks for a completed request from both levels.
 	 */
 	public void evict(String requestId) {
 		gpuCache.evict(requestId);

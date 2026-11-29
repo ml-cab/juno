@@ -34,7 +34,7 @@ import jdk.jfr.StackTrace;
 
 /**
  * Synthetic JFR fixtures for {@code juno.Speculation} extraction (ngram-simple
- * speculative decoding, see {@code PLAN-Infra-Tier9.md}).
+ * speculative decoding).
  */
 class JfrMetricsExtractorSpeculationTest {
 

@@ -92,7 +92,7 @@ class PagedKvArenaManagerTest {
 	}
 
 	@Test
-	@DisplayName("evict clears tiers; released tensors free pool pages")
+	@DisplayName("evict clears levels; released tensors free pool pages")
 	void evict_and_release() {
 		PagedKvArena arena = new PagedKvArena(4, 8, KvElementType.F32, KvElementType.F32);
 		KVCacheManager mgr = new KVCacheManager(

@@ -389,7 +389,7 @@ public final class RmsNormRoundTripMicrobench {
 
 	/**
 	 * Renders the per-width lane table. Kept separate from measurement so the
-	 * scoring this tier's decision rests on is testable without a device.
+	 * scoring the decision rests on is testable without a device.
 	 */
 	public static String formatReport(List<Cell> cells, DeviceMemoryDelta memory, String host) {
 		StringBuilder sb = new StringBuilder();

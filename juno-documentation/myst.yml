@@ -32,6 +32,8 @@ project:
         - file: part3/06-merge-mode.md
         - file: part3/07-test-mode.md
         - file: part3/08-diagnostics-and-tracing.md
+        - file: part3/09-models-and-templates.md
+        - file: part3/10-health-monitor.md
     - title: "4. LoRA Fine-Tuning"
       children:
         - file: part4/01-concepts.md
@@ -48,6 +50,7 @@ project:
         - file: part5/02-openai-compatible-api.md
         - file: part5/03-error-handling.md
         - file: part5/04-openapi-spec.md
+        - file: part5/05-embeddings-api.md
     - title: "6. Deployment"
       children:
         - file: part6/01-on-prem-cluster.md
@@ -62,6 +65,7 @@ project:
       children:
         - file: part8/01-build-and-test.md
         - file: part8/02-gpu-tests.md
+        - file: part8/03-hardware-validation-kit.md
     - title: "9. Legal and Compliance"
       children:
         - file: part9/01-license-and-patents.md
@@ -93,6 +97,17 @@ project:
         - file: part12/05-known-issues-and-fixes.md
         - file: part12/06-performance.md
         - file: part12/07-testing.md
+    - title: "13. Serving and Tuning"
+      children:
+        - file: part13/01-schedules-and-batching.md
+        - file: part13/02-kv-cache.md
+        - file: part13/03-context-length.md
+        - file: part13/04-sessions.md
+        - file: part13/05-structured-output-and-tools.md
+        - file: part13/06-gpu-tuning.md
+        - file: part13/07-cpu-tuning.md
+        - file: part13/08-speculative-decoding.md
+        - file: part13/09-known-limitations.md
 site:
   template: book-theme
   options:

@@ -31,13 +31,12 @@ import static org.assertj.core.api.Assertions.within;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * Isolates {@code RmsNormKernel.launch} (Tier 19 Phase A step 2 — see
- * {@code docs/infra-plan/PLAN-Infra-Tier19.md}) from the handler-level
+ * Isolates {@code RmsNormKernel.launch} from the handler-level
  * dispatch built on top of it ({@code CudaRmsNorm} /
  * {@code LlamaTransformerHandlerElementwiseOpsJfrTest}): normalise a known
  * batch of rows on the device, download the result, and compare against
  * {@link LlamaTransformerHandler#rmsNorm} — the same scalar CPU reference the
- * whole tier is trying to offload.
+ * GPU norm offloads.
  *
  * <p>Run: {@code mvn test -Dgroups=gpu -pl node -Dtest=RmsNormKernelParityTest}.
  */

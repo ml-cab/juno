@@ -23,7 +23,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 
 /**
- * CPU-tier KV cache backed by Caffeine (W-TinyLFU eviction).
+ * CPU-level KV cache backed by Caffeine (W-TinyLFU eviction).
  *
  * Bounded by maximum number of blocks (not bytes directly). Use maxBlocks =
  * estimatedHeapBudget / averageBlockSize to size appropriately.
@@ -81,7 +81,7 @@ public final class CpuKVCache implements KVCache {
 	}
 
 	@Override
-	public String tierName() {
+	public String levelName() {
 		return "cpu";
 	}
 }

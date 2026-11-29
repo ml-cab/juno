@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Test;
  * counters JFR's {@code jdk.ThreadAllocationStatistics} reads).
  *
  * <p>The ceiling is half the 20.8 MB per token the pre-fix decode allocated on this
- * model, the CPU tier's allocation threshold. The first tokens warm the JIT and
+ * model, the CPU decode allocation threshold. The first tokens warm the JIT and
  * grow the KV cache's first pages, so they are not counted.
  */
 class CpuDecodeAllocationLiveTest {

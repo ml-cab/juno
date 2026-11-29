@@ -458,7 +458,7 @@ public final class EmbeddedNodeServer {
 			log.info("Node [" + nodeId + "] KVCache scoped to " + range);
 
 			// Wire the adapter so the transformer handler writes through to the
-			// KVCacheManager (GPU + CPU tiers with eviction under budget pressure).
+			// KVCacheManager (GPU + CPU levels with eviction under budget pressure).
 			NodeKVCacheAdapter adapter = new NodeKVCacheAdapter(newKvCache);
 			if (handler instanceof LlamaTransformerHandler lh) {
 				lh.setKvAdapter(adapter);

@@ -1084,7 +1084,7 @@ the CUDA libraries in the environment reading; the launcher's debug lines and re
   no `-Djuno.node.heap` was given, which a tensor-parallel Mistral 7B node outgrew. It now derives the heap
   the way the launchers do (1.5 times the model file plus 2 GB, 4 to 48 GB), so `ModelLiveRunnerIT` runs a
   7B model without extra flags.
-- **Smoke scripts are named for what they check.** `smoke-tier00-consistency.sh` is now
+- **Smoke scripts are named for what they check.** The consistency smoke script is now
   `scripts/performance-tests/smoke-consistency.sh`; its checks are unchanged.
 - **Vision and LoRA unchanged.** Against the same earlier build, moondream2 vision latency read 0.995x and
   decode 1.013x with byte-identical captions, and LoRA train-qa read 1.00x train time and 0.978x playback
@@ -1853,7 +1853,7 @@ the CUDA libraries in the environment reading; the launcher's debug lines and re
   limit), the LoRA optimizer (AdamW with LoRA+ groups, not Adam), the CPU SIMD description, the documented
   `mvn test` module list (now includes `vision` and `metrics`) and the live-IT invocation (`-DMODELS=`), and the
   `docs/agent-arch.txt` sections for architecture dispatch, prefix-cache ownership, tensor parallelism and fault
-  tolerance. Internal planning-tier numbers and planning-file pointers were removed from 33 `src/main` files,
+  tolerance. Internal planning-stage numbers and planning-file pointers were removed from 33 `src/main` files,
   including two exception messages and two CUDA kernel headers.
 - Tests: `StaticBatchPrefixCacheSessionGatingTest`, `ContinuousPrefixCacheGatingTest`,
   `TinyLlamaStaticBatchLiveTest`, `ForwardPassHandlerLoaderArchitectureTest`, plus
@@ -2052,7 +2052,7 @@ the CUDA libraries in the environment reading; the launcher's debug lines and re
   `cluster` mode both print a startup warning when `--embeddings` is passed
   but cannot honor it, rather than ignoring the flag silently.
 - §2 regression: `compare-llama-cpp.sh --models tinyllama --cpu --vector 0
-  --no-jfr`, failures=0 — a regression spot-check per the API-only-tier
+  --no-jfr`, failures=0 — a regression spot-check per the API-only
   carve-out (no MatVec/forward/KV/vision path touched); not a published
   multi-model bake-off.
 - Vision + `--embeddings` combination is an unverified follow-up (documented,
@@ -2070,7 +2070,7 @@ the CUDA libraries in the environment reading; the launcher's debug lines and re
   (`{% %}`) without explicit `{%-`/`-%}` dashes left stray blank lines that
   compounded every turn, degrading generation by turn 3-4. Fixed by
   implementing Jinja2's own `trim_blocks`/`lstrip_blocks` **defaults** (the
-  behavior HF's `apply_chat_template` and llama.cpp's renderer both assume) —
+  behavior HF's `apply_chat_template` and other common renderers assume) —
   most real-world templates rely on this default rather than writing dashes
   themselves. New exact-match regression test
   (`default_trim_blocks_and_lstrip_blocks_apply_without_explicit_dashes`)
@@ -2094,7 +2094,7 @@ the CUDA libraries in the environment reading; the launcher's debug lines and re
   follow-up.
 - §2 CPU regression spot-check `target/perf-compare/20260914T181535Z/`
   (`--cpu --vector 0 --models tinyllama`, failures=0) — not a published
-  multi-model bake-off; this tier touches no MatVec/forward/KV path.
+  multi-model bake-off; this change touches no MatVec/forward/KV path.
 
 ---
 
@@ -2159,9 +2159,9 @@ the CUDA libraries in the environment reading; the launcher's debug lines and re
 - Docs / OpenAPI updated; `logit_bias` and `user` remain ignored with honesty.
 - §2 CPU regression [`docs/perf-compare/20260911T221215Z/`](docs/perf-compare/20260911T221215Z/)
   failures=0 (GPU driver unavailable this run). Smoke
-  [`target/tier2-smoke/20260911T223000Z/`](target/tier2-smoke/20260911T223000Z/):
+  run 20260911T223000Z:
   seed match, stop truncates, `presence_penalty` 200, `response_format` 400.
-- Next Infra: constrained decoding / grammar (Tier 3 plan).
+- Next: constrained decoding / grammar.
 
 ---
 
@@ -2178,7 +2178,7 @@ the CUDA libraries in the environment reading; the launcher's debug lines and re
   `ContinuousMixedStepPolicy` (decode preferred when step slots full).
 - §2 [`20260911T204900Z`](docs/perf-compare/20260911T204900Z/) failures=0;
   LoRA [`20260911T205447Z-lora`](docs/perf-compare/20260911T205447Z-lora/) **ok**
-  (train 1.00×, playback 0.86×). Smoke [`target/tier16-smoke/20260911T205500Z/`](target/tier16-smoke/20260911T205500Z/).
+  (train 1.00×, playback 0.86×). Smoke run 20260911T205500Z.
 
 ---
 
@@ -2193,8 +2193,8 @@ the CUDA libraries in the environment reading; the launcher's debug lines and re
 - §2 regression [`20260911T195008Z`](docs/perf-compare/20260911T195008Z/) + LoRA
   [`20260911T195711Z-lora`](docs/perf-compare/20260911T195711Z-lora/) **ok** (train 0.98×,
   wall play 0.88×). Health exposes prefix counters; JFR extracts ContinuousStep.
-- `compare-schedule.sh`; §6 smoke [`target/tier15-smoke/20260911T200500Z/`](target/tier15-smoke/20260911T200500Z/).
-  Next Infra: mixed chunked prefill ([`PLAN-Infra-Tier16.md`](docs/infra-plan/PLAN-Infra-Tier16.md)).
+- `compare-schedule.sh`; §6 smoke run 20260911T200500Z.
+  Next: mixed chunked prefill.
 
 ---
 
@@ -2224,10 +2224,10 @@ the CUDA libraries in the environment reading; the launcher's debug lines and re
 - Gather-tax microbench **PASS** (4.61% at batch 8 / ctx 8k after F16 page-bulk gather);
   `MAX_SEQ_LEN` → 32768; report [`20260910T214300Z-gather-tax.md`](docs/perf-compare/20260910T214300Z-gather-tax.md).
 - CLI: `--schedule` / `--kv-page-size` in ConsoleMain + `run.sh` / `run.bat`; cluster `-D` forward;
-  howto/README; smoke [`target/tier14-smoke/20260910T220100Z/`](target/tier14-smoke/20260910T220100Z/).
+  howto/README; smoke run 20260910T220100Z.
 - §2 bake-off [`20260910T222026Z`](docs/perf-compare/20260910T222026Z/) failures=0;
   LoRA [`20260910T221031Z-lora`](docs/perf-compare/20260910T221031Z-lora/) **ok** (wall play 0.88×).
-  Next Infra: Tier 15 continuous scheduler.
+  Next: continuous scheduler.
 
 ---
 
@@ -2246,13 +2246,13 @@ the CUDA libraries in the environment reading; the launcher's debug lines and re
 
 ## Status 
 
-**Session 71** — Tier 13B VRAM-fit ship + shared-activation Phase 1
+**Session 71** — `--mmq` VRAM-fit ship + shared-activation Phase 1
 
 - Amend Phase B exit: `--mmq` ships as **VRAM-fit** (default off); ≥1.3× tg vs FP16-resident
   deferred to a tile Q4 kernel follow-on (bake-off showed MMQ slower when both fit).
 - Add `MatVec.sgemvSameX` (CUDA/ROCm): one activation H2D + coalesced sync for Q/K/V and
   gate/up; wire into `LlamaTransformerHandler` decode; parity `SgemvSameXParityTest`.
-- Docs: `PLAN-Infra-Tier13.md`, ROADMAP, `performance.md`, `howto.md`.
+- Docs: `performance.md`, `howto.md`.
 
 ---
 
@@ -2304,8 +2304,8 @@ the CUDA libraries in the environment reading; the launcher's debug lines and re
 - Add startup diagnostics (SIMD width, pool parallelism) in ConsoleMain.
 - Unit tests: VectorQuantKernelsTest, SimdThreadPoolTest.
 - Measured ~30% prefill reduction on moondream2-q5_k CPU inference; gap to
-  llama.cpp remains, mainly Q4_K/Q5_K dequant still scalar and activations
-  still float32 (llama.cpp int8-quantizes activations, see docs/agent-arch.txt).
+  the reference engine remains, mainly Q4_K/Q5_K dequant still scalar and activations
+  still float32 (the reference engine int8-quantizes activations).
 
 ---
 
@@ -2330,7 +2330,7 @@ comparison — only the fixed 741-token prefill window is apples-to-apples.
 
 **Conclusion for the record:** a real, measured 30% prefill reduction,
 isolated to the two call sites that route through `VectorQuantKernels.dot`;
-output stayed coherent both runs; still ~3.4x off the llama.cpp ~30-36s
+output stayed coherent both runs; still ~3.4x off the reference engine's ~30-36s
 reference on the same hardware, because only the dot-product accumulate loop
 is vectorized so far, not the Q5_K/Q4_K/Q8_0 dequantization bit-unpacking.
 That remains the next lever, same as flagged in Session 64/63.
@@ -2410,11 +2410,11 @@ was Session 66.
 ## Status
 
 **Session 64** — closed every architectural/scheduling gap between Juno's
-vision-chat prefill and llama.cpp's on the same laptop/model/quant, down to
+vision-chat prefill and the reference engine's on the same laptop/model/quant, down to
 one remaining, well-quantified problem: the CPU dequant/matmul kernels are
 scalar Java, not SIMD. Benchmark: `POST /v1/vision/chat`, fixed 741-token
 window (729 image patches + 11 text), `moondream2-q5_k.llamafile`, `./juno
-local`, Intel i5-1240P, GPU off both sides. llama.cpp reference on the same
+local`, Intel i5-1240P, GPU off both sides. Reference engine on the same
 box: ~30s to first token, ~36s total.
 
 **Fixed this session:**
@@ -2467,7 +2467,7 @@ box: ~30s to first token, ~36s total.
 `woProj+ffn+residuals` 106.2s (59.6%). **96.8% of remaining prefill time is
 inside the batched Q5_K dequant/dot-product kernel.** FLOP sanity check on
 just QKV: ~447 GFLOP in 66.3s ⇒ ~0.5 GFLOP/s per thread, squarely scalar-Java
-territory against llama.cpp's hand-vectorized 10-20+ GFLOP/s per core — the
+territory against the reference engine's hand-vectorized 10-20+ GFLOP/s per core — the
 gap fully explains the observed ~6x wall-clock difference.
 
 Confirmed as *not* a bug: thread pool sizing (`ForkJoinPool.commonPool()` is
@@ -2811,9 +2811,9 @@ build.sh provides a one-command build (./build.sh); README.md documents prerequi
 
 ## Status
 
-**Session 49** — LoRA Tier 11 (complete): `--lora-microbatch` CLI/env + VRAM OOM auto-fallback.
+**Session 49** — LoRA (complete): `--lora-microbatch` CLI/env + VRAM OOM auto-fallback.
 
-### LoRA microbatch CLI and VRAM ladder (Tier 11)
+### LoRA microbatch CLI and VRAM ladder
 
 - `LoraMicrobatch` — `--lora-microbatch N` / `LORA_MICROBATCH` (default 8, range 1..128);
   applies `juno.lora.microbatch` before resident upload (no `JAVA_TOOL_OPTIONS` required).
@@ -2827,9 +2827,9 @@ build.sh provides a one-command build (./build.sh); README.md documents prerequi
 
 ## Status
 
-**Session 48** — LoRA Tier 9 (complete): microbatch GEMM + published GPU speed gates.
+**Session 48** — LoRA (complete): microbatch GEMM + published GPU speed gates.
 
-### LoRA GPU microbatch and product gates (Tier 9)
+### LoRA GPU microbatch and product gates
 
 - `GpuBlasOps` / `DeviceActivationBatch` — FP32 `cublasSgemm_v2` / `rocblas_sgemm` microbatch
   for frozen forward and transpose; CPU oracle `CpuFrozenBatchOps`.
@@ -2845,9 +2845,9 @@ build.sh provides a one-command build (./build.sh); README.md documents prerequi
 
 ## Status
 
-**Session 47** — LoRA Tier 10 (complete): multi-arch GPU residency + production gates.
+**Session 47** — LoRA (complete): multi-arch GPU residency + production gates.
 
-### LoRA multi-arch GPU residency (Tier 10)
+### LoRA multi-arch GPU residency
 
 - `LoraResidentWeights` — shared upload / close / VRAM-OOM fallback / matVec+transpose routing.
 - `LoraTrainableHandler` refactored onto the helper (LLaMA-family / Qwen2 unchanged behavior).
@@ -2857,16 +2857,16 @@ build.sh provides a one-command build (./build.sh); README.md documents prerequi
 - `EosOutputFilter` — hold back / strip turn-end markers (`</s>`, `<|end|>`, `<|im_end|>`, …) so
   `/train-qa` completions never stream into REPL or `GenerationResult` text (all LoRA chat templates).
 - DoRA: correctness-complete, **not** production-perf-gated (prefer LoRA/rsLoRA for large all-linear jobs).
-- Tier 7 JFR metrics marked **complete** (programmatic `--jfr`, mode identity, extractor, docs).
-- Tier 5 held-out research / quality matrix remains **deferred**; exact K-quant QA-LoRA merge unsupported.
+- LoRA JFR metrics marked **complete** (programmatic `--jfr`, mode identity, extractor, docs).
+- QA-LoRA held-out research / quality matrix remains **deferred**; exact K-quant QA-LoRA merge unsupported.
 
 ---
 
 ## Status
 
-**Session 46** — LoRA Tier 9 (start → completed in Session 48): `--lora-train-device` productization.
+**Session 46** — LoRA GPU training (start, completed in Session 48): `--lora-train-device` productization.
 
-### LoRA GPU train-device (Tier 9)
+### LoRA GPU train-device
 
 - `--lora-train-device auto|gpu|cpu` / `LORA_TRAIN_DEVICE` (default **auto**).
 - `LoraTrainDevice` — MatVec selection; `gpu` fails closed without CUDA/ROCm; `cpu` forces `CpuMatVec`.
@@ -2879,9 +2879,9 @@ build.sh provides a one-command build (./build.sh); README.md documents prerequi
 
 ## Status
 
-**Session 45** — LoRA Tier 8: train-file scheduling and corpus caps.
+**Session 45** — LoRA: train-file scheduling and corpus caps.
 
-### LoRA train-file scheduling (Tier 8)
+### LoRA train-file scheduling
 
 - `--lora-chunk-tokens` / `LORA_CHUNK_TOKENS` (default **32**; recommend **128** for large `/train-file`).
 - `--lora-max-train-tokens` / `LORA_MAX_TRAIN_TOKENS` (`0` = unlimited): seeded whole-chunk subsample of supervised prediction tokens.
@@ -2901,9 +2901,9 @@ build.sh provides a one-command build (./build.sh); README.md documents prerequi
 
 ## Status
 
-**Session 43** — LoRA Tier 6: multi-architecture training (CPU oracle).
+**Session 43** — LoRA: multi-architecture training (CPU oracle).
 
-### LoRA multi-architecture (Tier 6)
+### LoRA multi-architecture
 
 - `LoraTrainingHandler` / `LoraTrainingHandlerFactory` — explicit allowlist by `general.architecture`.
 - `LoraModelLayout` / `LoraProjectionBinding` — logical keys → physical GGUF tensors (Phi fused slices).
@@ -2929,9 +2929,9 @@ build.sh provides a one-command build (./build.sh); README.md documents prerequi
 
 ## Status
 
-**Session 41** — LoRA Tier 7 (complete): JFR metrics for all adapter modes and operations.
+**Session 41** — LoRA (complete): JFR metrics for all adapter modes and operations.
 
-### LoRA JFR metrics (Tier 7)
+### LoRA JFR metrics
 
 - Programmatic LoRA `--jfr` lifecycle matches local mode (`jdk.jfr.Recording` + auto-extract `target/metrics/metrics.json` on exit). Launchers pass `--jfr` as an app arg (no `-XX:StartFlightRecording` for LoRA).
 - `LoraMetricsIdentity` — CLI vocabulary tags (`lora` / `rslora` / `dora` / `qa-lora`) on train, validation, merge, norm-refresh, playback, and checkpoint events.
@@ -2942,14 +2942,14 @@ build.sh provides a one-command build (./build.sh); README.md documents prerequi
 
 ## Status
 
-**Session 40** — LoRA Tier 5 (complete implementation): QA-LoRA + merge policies.
+**Session 40** — LoRA (complete implementation): QA-LoRA + merge policies.
 
-### LoRA QA-LoRA and quantized merge (Tier 5)
+### LoRA QA-LoRA and quantized merge
 
 - Gate A codecs retained: `QuantizationLayout`, `GgufQuantCodec` / `GgufKQuantCodec` (`juno-kquant-v1`), `QuantizedMergeMetrics`.
 - `QaLoraAdapter` — sum-pool grouped A (`rank×groupCount`) + B; dense-expansion oracle and finite-difference tests.
 - `AdapterAlgorithm`, `MergeCapability` (`SIDECAR_ONLY` / `F32_PRESERVE` / `SOURCE_TYPE_PROJECTED`; `EXACT_AFFINE` rejected for K-quants).
-- Checkpoint v2: QA entries store `groupWidth` before A, Tier-5 extension blob (algorithm, pooling, ggml type, encoder id, merge policy); v1 export rejected for QA-LoRA.
+- Checkpoint v2: QA entries store `groupWidth` before A, QA-LoRA extension blob (algorithm, pooling, ggml type, encoder id, merge policy); v1 export rejected for QA-LoRA.
 - `QaLoraInitializer` — group width from actual tensor GGML type (Q4_K/Q5_K→32, Q6_K→16); fingerprints verified on load.
 - Training/playback: `LoraTrainableHandler`, Adam, gradients, CLI `--lora-mode qa-lora`, `--lora-group-width`, `--lora-merge`.
 - `LoraMerge` — F32 preserve (default) and explicit `SOURCE_TYPE_PROJECTED` requantization with per-tensor metrics; zero-delta copies raw bytes; never silent exact→projected fallback.
@@ -2959,12 +2959,12 @@ build.sh provides a one-command build (./build.sh); README.md documents prerequi
 
 ## Status
 
-**Session 39** — LoRA Tier 5 (Gate A start): shared GGUF K-quant codec layer.
+**Session 39** — LoRA (start): shared GGUF K-quant codec layer.
 
-### LoRA QA-LoRA / quantized merge foundations (Tier 5 Gate A)
+### LoRA QA-LoRA / quantized merge foundations
 
 - `QuantizationLayout` — Q4_K / Q5_K / Q6_K geometry (block/sub-block width, affine vs symmetric).
-- `GgufKQuantCodec` / `GgufQuantCodec` — versioned encoder id `juno-kquant-v1`; decode matches llama.cpp goldens; encode moved out of `LoraMerge`.
+- `GgufKQuantCodec` / `GgufQuantCodec` — versioned encoder id `juno-kquant-v1`; decode matches reference goldens; encode moved out of `LoraMerge`.
 - `QuantizedMergeMetrics` — RMSE, max error, delta-retention helpers for projected merge.
 - `GgufReader` and `LlamaTransformerHandler.dequantize` delegate K-quant decode to the shared codec; fused matVec paths unchanged for performance.
 - No-op path: `copyRawUnchanged` — decode/re-encode must not be used for byte-identical preservation.
@@ -2975,9 +2975,9 @@ build.sh provides a one-command build (./build.sh); README.md documents prerequi
 
 ## Status
 
-**Session 38** — LoRA Tier 4 (start): resident transpose primitives and baseline instrumentation.
+**Session 38** — LoRA (start): resident transpose primitives and baseline instrumentation.
 
-### LoRA GPU training foundations (Tier 4)
+### LoRA GPU training foundations
 
 - Vendor-neutral `GpuBindings.opNoTranspose()` (CUDA `CUBLAS_OP_N=0`, ROCm `rocblas_operation_none=111`).
 - `GpuMatVec.sgemvTranspose` for resident FP32/FP16 `W^T * g` (same row-major buffer as forward `OP_T`).
@@ -2994,9 +2994,9 @@ build.sh provides a one-command build (./build.sh); README.md documents prerequi
 
 ## Status
 
-**Session 37** — LoRA Tier 3 (phase 1–2): rsLoRA, Kaiming, checkpoint v2, DoRA.
+**Session 37** — LoRA (phase 1–2): rsLoRA, Kaiming, checkpoint v2, DoRA.
 
-### LoRA advanced adapters (Tier 3)
+### LoRA advanced adapters
 
 - Explicit adapter metadata: `LoraAdapterConfig` with `LoraScaling`, `LoraInitialization`, `LoraMode`.
 - rsLoRA scale `alpha/√rank`; PEFT-compatible Kaiming-uniform A init (legacy-normal retained for compatibility overloads).
@@ -3005,15 +3005,15 @@ build.sh provides a one-command build (./build.sh); README.md documents prerequi
 - `DoraInitializer` builds magnitudes/fingerprints from GGUF dequant; merge applies LoRA/rsLoRA/DoRA formulas to F32.
 - CLI/env: `--lora-mode`, `--lora-scaling`, `--lora-init` (`LORA_MODE`, `LORA_SCALING`, `LORA_INIT`).
 - DoRA norm-refresh is correctness-complete but **not** production-perf-gated; prefer standard
-  LoRA/rsLoRA for large all-linear jobs until a measured refresh budget exists (Tier 10).
+  LoRA/rsLoRA for large all-linear jobs until a measured refresh budget exists.
 
 ---
 
 ## Status
 
-**Session 36** — LoRA Tier 2: schedules, AdamW, dropout, validation, and LoRA+.
+**Session 36** — LoRA: schedules, AdamW, dropout, validation, and LoRA+.
 
-### LoRA training quality (Tier 2)
+### LoRA training quality
 
 - Warmup/cosine and constant learning-rate schedules (`--lora-lr-schedule`, `--lora-warmup-steps`, `--lora-min-lr`).
 - True A-only decoupled AdamW (`--lora-weight-decay`); moments see raw gradients only. Numerical trajectories change vs coupled L2; checkpoints remain compatible.
@@ -3027,9 +3027,9 @@ build.sh provides a one-command build (./build.sh); README.md documents prerequi
 
 ## Status
 
-**Session 35** — LoRA Tier 1: projection coverage, token-weighted accumulation, and clipping.
+**Session 35** — LoRA: projection coverage, token-weighted accumulation, and clipping.
 
-### LoRA correctness foundation (Tier 1)
+### LoRA correctness foundation
 
 - Configurable projection targets: `qv` (default), `all` / `all-linear`, or comma-separated keys (`wq,wk,wv,wo,wgate,wup,wdown`).
 - Complete forward/backward for all seven dense linear projections, including current-position K and inverse-RoPE on Q and K.
@@ -3591,11 +3591,11 @@ All modules built SUCCESS on JDK 25: `api`, `registry` (11 classes), `tokenizer`
 
 ## 12. Technology Summary
 
-Java 25, multi-module Maven build. GPU compute via `org.bytedeco` CUDA bindings (cudart + cuBLAS); distributed state and leader election via Hazelcast (`CP FencedLock`); node-to-node data plane over gRPC/Protobuf; RDMA networking via jVerbs; concurrency via Java 25 virtual threads and `CompletableFuture`; REST API served by Javalin (deliberately not Spring Boot), spec generated from OpenAPI 3.0; KV cache is two-tier (GPU VRAM, then Caffeine on JVM heap, no disk tier); circuit breaking via Resilience4j; metrics via Micrometer/Prometheus behind the JDK's built-in `HttpServer`; tokenizer via DJL SentencePiece JNI (with a pure-Java `GgufTokenizer` fallback); weights in GGUF format; sampler is pure Java with zero external dependencies.
+Java 25, multi-module Maven build. GPU compute via `org.bytedeco` CUDA bindings (cudart + cuBLAS); distributed state and leader election via Hazelcast (`CP FencedLock`); node-to-node data plane over gRPC/Protobuf; RDMA networking via jVerbs; concurrency via Java 25 virtual threads and `CompletableFuture`; REST API served by Javalin (deliberately not Spring Boot), spec generated from OpenAPI 3.0; KV cache has two levels (GPU VRAM, then Caffeine on JVM heap, no disk level); circuit breaking via Resilience4j; metrics via Micrometer/Prometheus behind the JDK's built-in `HttpServer`; tokenizer via DJL SentencePiece JNI (with a pure-Java `GgufTokenizer` fallback); weights in GGUF format; sampler is pure Java with zero external dependencies.
 
 ## 11. Full Configuration Reference
 
-Original YAML configuration skeleton covering `cluster` (seed nodes, backup count), `coordinator` (ports, queue depth, batch size, preemption strategy), `scheduler` (max wait, priority weights), `node` (gRPC port, VRAM headroom), `kv-cache` (GPU/CPU tier capacity and eviction policy — no disk tier), `health` (probe interval, VRAM warning/critical thresholds, circuit breaker parameters), and `sampling` (default and named profiles: `deterministic`, `creative`). Current authoritative flag/config reference lives in the CLI Reference part of `juno-documentation`.
+Original YAML configuration skeleton covering `cluster` (seed nodes, backup count), `coordinator` (ports, queue depth, batch size, preemption strategy), `scheduler` (max wait, priority weights), `node` (gRPC port, VRAM headroom), `kv-cache` (GPU/CPU cache capacity and eviction policy — no disk level), `health` (probe interval, VRAM warning/critical thresholds, circuit breaker parameters), and `sampling` (default and named profiles: `deterministic`, `creative`). Current authoritative flag/config reference lives in the CLI Reference part of `juno-documentation`.
 
 ## 10. Full Token Generation Data Flow
 
@@ -3619,7 +3619,7 @@ Deliberately not Spring Boot — too heavy for the target footprint. REST is ser
 
 ## 6. KV Cache — Revised Design
 
-The original three-tier design (GPU + off-heap + disk) was simplified to two tiers, RAM only, no disk IO ever: GPU VRAM (hot, active sequences) and JVM heap via Caffeine (warm sequences, W-TinyLFU eviction). The off-heap and disk-backed candidates (OHC, Ehcache 3, Chronicle Map) were all dropped for the same reason: dead or JAXB-transitive-dependency-poisoned Maven artifacts that don't build cleanly on JDK 25. The prefix cache (a trie, checked before every forward pass) is unchanged — its purpose is to let concurrent clients sharing a system prompt pay for that prefix's compute once.
+The original three-level design (GPU + off-heap + disk) was simplified to two levels, RAM only, no disk IO ever: GPU VRAM (hot, active sequences) and JVM heap via Caffeine (warm sequences, W-TinyLFU eviction). The off-heap and disk-backed candidates (OHC, Ehcache 3, Chronicle Map) were all dropped for the same reason: dead or JAXB-transitive-dependency-poisoned Maven artifacts that don't build cleanly on JDK 25. The prefix cache (a trie, checked before every forward pass) is unchanged — its purpose is to let concurrent clients sharing a system prompt pay for that prefix's compute once.
 
 ## 5. System Architecture
 

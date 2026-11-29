@@ -6,15 +6,21 @@
 | Module | Role |
 |---|---|
 | `juno-bom` | Maven BOM, aligned versions for all `cab.ml` artifacts |
-| `api` | OpenAPI spec, protobuf/gRPC API |
-| `registry` | Shard planning, model registry |
-| `coordinator` | Scheduler, generation loop, REST |
-| `node` | Transformer handlers, GGUF, GPU matmul (CUDA + ROCm via Panama FFI) |
-| `vision` | CLIP/SigLIP encoder, image patch embedding, vision-aware forward pass decorator, see [Part 12](#ch-12-1) |
-| `lora` | Adapter tensors, optimizer |
-| `tokenizer`, `sampler`, `kvcache`, `health`, `metrics` | Shared infrastructure |
-| `juno-player` | CLI REPL and cluster harness |
-| `juno-node`, `juno-master` | Shaded deploy jars |
+| `api` | OpenAPI spec, protobuf/gRPC contracts |
+| `registry` | Shard planning, model registry, `ModelIdResolver` (model-id resolution shared by the REST handlers) |
+| `coordinator` | `RequestScheduler`, `GenerationLoop`, REST (`InferenceApiServer`, OpenAI and embeddings handlers, session endpoints); `ContinuousBatchEngine` for the `continuous` schedule; `ServeSchedulePolicy` (cluster launches fall back to `static`); constrained decoding (`GrammarSession`, `JsonSchemaToGbnf`, tool-call grammars); speculative decoding |
+| `node` | `GgufReader`, `ModelFileGate`, transformer handlers, `MatVec` backends (`CpuMatVec`, `CudaMatVec`, `RocmMatVec`), CPU integer kernels and the `--threads` worker pool, GPU FFI (`GpuBindings`), CUDA kernels and device-resident regions, LoRA training handlers |
+| `kvcache` | Dense KV (`static` schedule), paged KV with shared pages and idle-page reclaim (`continuous`), row codecs (`f16`, `f32`, `q8_0`, `q4_0`), `KVCacheManager` |
+| `lora` | Adapter tensors, `.lora` checkpoint format, AdamW with LoRA+ groups, multi-adapter playback merge (no GGUF, no CUDA) |
+| `vision` | CLIP/SigLIP encoder, image patch embedding, vision-aware forward pass decorator; see [Part 12](#ch-12-1) |
+| `tokenizer` | GGUF tokenizers (SentencePiece, byte-level BPE with pre-tokenizer splits), chat templates including the GGUF-embedded template engine |
+| `sampler` | Sampling parameters and samplers: temperature, top-k, top-p, penalties, seed, grammar masks |
+| `health`, `metrics` | Health monitor; JFR events and the metrics extractor |
+| `juno-player` | CLI (`ConsoleMain`), cluster harness, `lora-import`, `gguf-info`, merge, the `JunoPlayer` / `LoraTrainer` / `JunoHttpClient` facades |
+| `juno-master`, `juno-node` | Shaded deploy jars (standalone coordinator and node executables) |
+
+The hardware validation kit is a separate repository, `juno-test-kit`; see
+[Chapter 8.3](#ch-8-3). Nothing in this repository depends on it.
 
 ## Module dependencies
 
@@ -22,23 +28,23 @@
 juno-master (fat jar)
     +-- juno-player
     |     +-- vision
-    |           +-- node
-    |           +-- registry
-    |           +-- tokenizer
+    |     +-- coordinator
+    |     +-- health, metrics
     +-- coordinator
+    |     +-- node
+    |     +-- kvcache, sampler, tokenizer, registry, api
     +-- node
-    |     +-- lora
-    |     +-- kvcache
-    |     +-- tokenizer
-    |     +-- sampler
-    |     +-- registry
-    |     +-- api
-    +-- health
-    +-- metrics
+          +-- lora
+          +-- kvcache
+          +-- registry, health, api
 
 juno-node (fat jar)
+    +-- coordinator
     +-- node
     +-- health
+
+vision
+    +-- node, registry, tokenizer
 ```
 
 All modules share a common parent POM (`cab.ml:juno`) that manages dependency versions,

@@ -91,6 +91,13 @@ Never set `JAVA_TOOL_OPTIONS=-Djuno.lora.microbatch=1`. Use the CLI flag instead
 
 JFR `trainDevice` records the resolved label (`cpu` / `cuda` / `rocm`).
 
+**Inference flags that training ignores.** Training keeps its frozen weights as FP16/FP32
+(`--mmq` is ignored), runs attention on the CPU (`--gpu-attention` is ignored), keeps a float KV
+for the teacher-forced forward pass whatever `--cache-type-k/-v` say, and has no running-set
+engine (`--schedule continuous` is a no-op). The REPL prints a warning for each one given. CPU
+training always runs its frozen forward over the float-activation kernels, because the backward
+pass differentiates that exact product.
+
 **Measured gates** (NVIDIA GeForce GTX 1080, CUDA 12 / Panama FFI, TinyLlama Q4_K_M, qv,
 rank 8, seq 64, microbatch 8):
 

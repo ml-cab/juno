@@ -1,36 +1,53 @@
 (ch-1-4)=
 # 1.4. Supported Models
 
-Juno loads GGUF files with LLaMA-compatible architectures. Supported quantizations: F32, F16,
-BF16, Q8_0, Q4_0, Q2_K, Q3_K, Q4_K, Q5_K, Q6_K.
+Juno loads GGUF files (and llamafiles, which wrap a GGUF). Supported weight quantizations: F32,
+F16, BF16, Q8_0, Q4_0, Q2_K, Q3_K, Q4_K, Q5_K, Q6_K.
 
 ## Architecture support matrix
 
-| Model family | Chat template key | Handler | Status |
-|---|---|---|---|
-| LLaMA 3 | `llama3` | `LlamaTransformerHandler` | Supported |
-| Mistral | `mistral` | `LlamaTransformerHandler` | Supported |
-| TinyLlama / Zephyr | `tinyllama` | `LlamaTransformerHandler` | Supported |
-| Phi-3 / Phi-3.5 | `phi3` | `Phi3TransformerHandler` | Supported |
-| Gemma | `gemma` | `LlamaTransformerHandler` | Under development |
-| Qwen 2 / 2.5 | `chatml` | `LlamaTransformerHandler` (+ QKV bias) | Under development |
-| Qwen3 (dense) | `chatml` | `Qwen3TransformerHandler` | Under development |
-| Qwen3-MoE | `chatml` | `Qwen3MoeTransformerHandler` | Under development |
-| Qwen3.5 | `chatml` (partial) | Not yet implemented (hybrid DeltaNet architecture) | Under development |
+Every model file is checked before anything is loaded. Its `general.architecture` must name a
+verified handler, and a byte-level BPE vocabulary must declare a pre-tokenizer Juno implements (see
+[Chapter 3.9](#ch-3-9)). A file that fails either check is refused with one `ERROR:` line and exit
+status 1, in local, cluster and LoRA modes alike; cluster mode refuses before it starts any node.
+Juno does not load a file whose layers it would compute wrongly.
 
-"Under development" means template and handler groundwork exists for some paths, but
-end-to-end validation is still in progress. LoRA training and `--lora-play` inference are not
-available for architectures marked under development. See
-[Handler routing](#ch-2-3) for how dispatch works internally.
+| Model family | `general.architecture` | Handler | CPU | CUDA GPU | LoRA train / play |
+|---|---|---|---|---|---|
+| LLaMA 2 / 3, TinyLlama, Mistral | `llama`, `mistral`, `tinyllama` | `LlamaTransformerHandler` | Yes | Full: packed weights, GPU attention, device-resident decode and prefill | Yes |
+| Qwen 2 / 2.5 | `qwen2`, `qwen2.5` | `LlamaTransformerHandler` (+ Q/K/V bias, split-half RoPE) | Yes | Full | Yes |
+| Phi-3 / Phi-3.5 | `phi3` | `Phi3TransformerHandler` | Yes | Full | Yes |
+| Qwen3 (dense) | `qwen3` | `Qwen3TransformerHandler` | Yes | Full; a file with YaRN-scaled RoPE rotates on the host | Yes |
+| Qwen3-MoE | `qwen3moe` | `Qwen3MoeTransformerHandler` | Yes | No: every matmul and attention run on the CPU on any backend | No |
+| Phi-2 | `phi2` | `Phi2TransformerHandler` | Yes | No: CPU on any backend (moondream2's text backbone) | No |
+| Gemma, Qwen3.5, anything else | | | **Refused at load** | | |
 
-## Example heap sizing
+A GPU launch of a model whose handler stays on the CPU prints a startup warning saying so.
+"Full" CUDA support is what [GPU acceleration](#ch-2-4) describes; the AMD (ROCm) backend runs the
+weight matmuls on the GPU and attention on the CPU for the same families.
 
-| Model | Approximate size | Suggested `--heap` |
-|---|---|---|
-| TinyLlama Q4_K_M | ~637 MB | `2g` |
-| Phi-3.5-mini Q4_K_M | ~2.2 GB | `4g` |
-| Mistral-7B Q4_K_M | ~4.1 GB | `8g` |
-| Llama-3.1-70B Q4_K_M | distributed across nodes | see [Distributed inference](#ch-2-2) |
+**Context length.** A request's prompt plus generated tokens can reach 32,768 positions. A Phi-3
+file that carries both `rope_factors_short` and `rope_factors_long` (Phi-3.5-mini, the Phi-3 128k
+variants) is limited to its original training context, 4,096 tokens on Phi-3.5-mini; a sequence
+reaching the limit fails with an error naming it, unless context shifting is on. Sliding-window
+attention is applied exactly where the file declares it. See [Context length](#ch-13-3).
+
+**Vision models** are covered in [Part 12](#ch-12-1): LLaVA-1.5/1.6 and llava-phi-3-mini run on
+the LLaMA and Phi-3 handlers above, moondream2 on Phi-2.
+
+## Heap sizing
+
+Juno reads GGUF tensors onto the Java heap, so a model only opens if it fits in `-Xmx`. Every
+command that loads a model sizes the heap from the model file unless you choose a value: file
+size x1.5 plus 2 GiB, clamped to 4g..48g. The launcher prints what it picked:
+
+```
+heap=30g derived from model size (override with --heap SIZE or HEAP=SIZE)
+```
+
+An explicit `--heap` or the `HEAP` environment variable always wins. The formula does not consult
+how much memory the host has. When the model is fetched with `--hf` there is no file to measure at
+launch and the heap falls back to `4g`; pass `--heap` for a large repository model.
 
 ## See also
 

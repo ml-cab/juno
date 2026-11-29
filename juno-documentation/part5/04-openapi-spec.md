@@ -1,7 +1,8 @@
 (ch-5-4)=
 # 5.4. OpenAPI Spec
 
-The full OpenAPI 3.0 specification for the OpenAI-compatible surface is checked into the repo at
+The full OpenAPI 3.0 specification for the OpenAI-compatible surface (chat completions, models,
+embeddings, and the session endpoints) is checked into the repo at
 [`api/src/main/resources/juno-api.yaml`](https://github.com/ml-cab/juno/blob/main/api/src/main/resources/juno-api.yaml).
 
 Use it to:
@@ -21,4 +22,4 @@ health/console routes) are not part of this OpenAPI document. See
 
 ---
 
-[<- 5.3 Error Handling](#ch-5-3) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [6.1 On-Prem Cluster ->](#ch-6-1)
+[<- 5.3 Error Handling](#ch-5-3) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [5.5 Embeddings API ->](#ch-5-5)

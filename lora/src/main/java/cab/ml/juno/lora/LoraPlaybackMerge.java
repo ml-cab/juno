@@ -46,7 +46,7 @@ import java.util.Objects;
  * their grouped/magnitude-adjusted math correctly needs its own derivation,
  * so a set containing either fails closed rather than silently dropping the
  * scale or magnitude term. Use a single plain adapter file at scale 1.0 for
- * those checkpoints until a follow-up tier adds support.
+ * those checkpoints until support for them is added.
  */
 public final class LoraPlaybackMerge {
 

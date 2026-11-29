@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 class LoraTrainingHandlerFactoryTest {
 
 	@Test
-	@DisplayName("accepts Tier 6 dense architectures")
+	@DisplayName("accepts the dense LoRA architectures")
 	void acceptsSupported() {
 		assertThat(LoraTrainingHandlerFactory.isSupported("llama")).isTrue();
 		assertThat(LoraTrainingHandlerFactory.isSupported("mistral")).isTrue();

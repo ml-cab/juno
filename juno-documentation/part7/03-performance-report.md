@@ -1,25 +1,45 @@
 (ch-7-3)=
 # 7.3. Performance Report
 
-The primary Juno performance artifact is the interactive HTML matrix
-[juno_test_matrix.html](https://ml.cab/juno_test_matrix.html) (model, CPU vs GPU scenarios, throughput
-and latency data). Open it from a checkout in a browser; refresh or regenerate the file when
-harness inputs or hardware baselines change.
+This documentation does not quote throughput figures. A figure is only meaningful together with
+the host, the model, the settings and the clocks it was taken under, and those belong next to the
+run itself, not in prose that outlives it.
 
-Measurements tie back to JFR custom events, especially `juno.TokenProduced`, `juno.MatVec`, and
-`juno.ForwardPass`. Extract `.jfr` snapshots with the metrics module as described in
-[JFR and metrics](#ch-7-1). Cluster runs produce one file per JVM; the launcher
-prints a per-file summary on exit. For combined percentile math across JVMs, use
-`MetricsMain.extractToJsonMerged()` programmatically.
+## Where the measurements are
 
-For the methodology behind these numbers, baseline hardware, and how to reproduce them, see
-[Performance methodology](#ch-7-2).
+- **Benchmark runs.** Every published run, with its host description, settings, per-repetition
+  results, GPU clock samples and JFR extracts, is a directory under `docs/perf-compare/` in the
+  public [`juno-test-kit`](https://github.com/ml-cab/juno-test-kit) repository. Each directory has
+  an `INDEX.md` that states what was measured and how.
+- **AWS matrix.** The 0.1.x baseline on AWS hardware is the interactive table
+  [juno_test_matrix.html](https://ml.cab/juno_test_matrix.html).
+- **Your hardware.** The hardware validation kit ([Chapter 8.3](#ch-8-3)) takes the same readings
+  on your machine.
+
+Every run follows the rules in [Performance methodology](#ch-7-2). Read a figure with its run's
+`host.json` and in-window GPU clock beside it, and compare figures only within one host.
+
+## What to expect from the settings
+
+These are directions, not numbers, and each is measured in the runs above:
+
+- **GPU defaults.** On CUDA, the `auto` defaults (layer residency, packed weights, GPU attention,
+  the decode region) are the fast configuration; turning one off is for comparison or
+  troubleshooting. See [GPU tuning](#ch-13-6).
+- **Concurrent clients.** `--parallel 8` raises aggregate throughput over `--parallel 1` in local
+  mode, on the CPU and on the GPU, at lower mean latency. In a cluster it does not; keep `1`.
+- **Quantized KV.** `q8_0` keys and values hold more sessions in the same memory with little
+  quality cost; see [KV cache](#ch-13-2).
+- **Speculative decoding.** `ngram-simple` helps on repetitive output and falls back to plain decoding on free-form text;
+  `draft-simple` is currently slower than plain decoding. See [Chapter 13.8](#ch-13-8).
+- **CPU kernels.** The integer kernels are the fast CPU path and give the same results at any
+  `--threads` count; the float kernels are a fallback. See [CPU tuning](#ch-13-7).
 
 ## See also
 
 - [Chapter 7.2 -- Performance Methodology](#ch-7-2)
 - [Chapter 7.1 -- JFR and Metrics](#ch-7-1)
-- [Chapter 2.4 -- GPU Acceleration](#ch-2-4)
+- [Chapter 13.6 -- GPU Tuning](#ch-13-6)
 
 ---
 

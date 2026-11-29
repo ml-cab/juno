@@ -46,8 +46,8 @@ import java.text.ParseException;
  * file for that case.
  *
  * <p>Resolution order: the {@value #SETTINGS_PROPERTY} system property, then the
- * copy packaged alongside this class, then the working copy under
- * {@code juno-test-kit/performance-tests/}. If none resolves, callers fall back to the
+ * working copy under {@code metrics/src/main/resources/} (a run from the project
+ * root), then the copy packaged alongside this class. If none resolves, callers fall back to the
  * JDK's stock low-overhead configuration and say so on the console rather than
  * recording under different settings silently — a run that cannot state which
  * settings produced it cannot be published as a comparison.
@@ -60,6 +60,8 @@ public final class JunoJfrSettings {
 	public static final String SETTINGS_PROPERTY = "juno.jfr.settings";
 
 	public static final String RESOURCE_NAME = "juno-metrics.jfc";
+
+	private static final Path REPO_COPY = Path.of("metrics", "src", "main", "resources", RESOURCE_NAME);
 
 	/** Name of the JDK configuration used when the Juno one cannot be found. */
 	private static final String FALLBACK = "default";
@@ -74,6 +76,12 @@ public final class JunoJfrSettings {
 	 * the JDK's stock low-overhead configuration if the Juno one cannot be resolved.
 	 */
 	public static Configuration configuration() throws IOException, ParseException {
+		Path file = file();
+		if (file != null) {
+			try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+				return Configuration.create(reader);
+			}
+		}
 		try (InputStream in = JunoJfrSettings.class.getResourceAsStream("/" + RESOURCE_NAME)) {
 			if (in != null) {
 				try (Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
@@ -94,6 +102,9 @@ public final class JunoJfrSettings {
 	 * returns and for as long as that node runs.
 	 */
 	public static Path fileForForkedJvm() {
+		Path onDisk = file();
+		if (onDisk != null)
+			return onDisk;
 		Path cached = materialized;
 		if (cached != null)
 			return cached;
@@ -116,16 +127,29 @@ public final class JunoJfrSettings {
 
 	/** The name a message should use for whichever settings were actually resolved. */
 	public static String describe() {
+		Path onDisk = file();
+		if (onDisk != null)
+			return onDisk.toString();
 		return JunoJfrSettings.class.getResource("/" + RESOURCE_NAME) != null ? RESOURCE_NAME + " (packaged)"
 				: FALLBACK + " (JDK stock — " + RESOURCE_NAME + " not found)";
 	}
 
 	/** True when the Juno configuration was found, false when a caller must warn. */
 	public static boolean resolved() {
-		return JunoJfrSettings.class.getResource("/" + RESOURCE_NAME) != null;
+		return file() != null || JunoJfrSettings.class.getResource("/" + RESOURCE_NAME) != null;
 	}
 
 	public static String fallbackName() {
 		return FALLBACK;
+	}
+
+	private static Path file() {
+		String override = System.getProperty(SETTINGS_PROPERTY);
+		if (override != null && !override.isBlank()) {
+			Path p = Path.of(override.trim());
+			if (Files.isReadable(p))
+				return p;
+		}
+		return Files.isReadable(REPO_COPY) ? REPO_COPY : null;
 	}
 }

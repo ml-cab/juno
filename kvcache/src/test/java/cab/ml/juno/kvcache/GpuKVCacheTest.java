@@ -50,7 +50,7 @@ class GpuKVCacheTest {
 	}
 
 	@Test
-	void tier_name_is_gpu() {
-		assertThat(cache.tierName()).isEqualTo("gpu");
+	void level_name_is_gpu() {
+		assertThat(cache.levelName()).isEqualTo("gpu");
 	}
 }

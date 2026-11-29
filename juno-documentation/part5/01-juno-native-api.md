@@ -15,7 +15,38 @@ performance are identical regardless of which surface a client uses.
 | `GET` | `/v1/models` | `OpenAiChatHandler.handleListModels` |
 | `GET` | `/v1/models/{modelId}` | `OpenAiChatHandler.handleGetModel` |
 | `DELETE` | `/v1/models/{modelId}` | `handleUnloadModel` |
-| `GET` | `/v1/cluster/health` | `handleClusterHealth`: per-node health rollup |
+| `GET` | `/v1/cluster/health` | `handleClusterHealth`: per-node health rollup, plus the KV counters below |
+
+`POST /v1/inference` and `/v1/inference/stream` take `contextShift: true|false` to override
+`--context-shift` for one request ([Chapter 13.3](#ch-13-3)). Each SSE event of
+`/v1/inference/stream` is a JSON object `{"token":"...","isComplete":false}` until the terminal
+event; control characters in a token are escaped, so every event is one valid `data:` line.
+
+## Sessions
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `POST` | `/v1/sessions/{id}/save` | Write the session's KV under `--session-dir` |
+| `POST` | `/v1/sessions/{id}/restore` | Replace the session's KV with the saved one |
+| `DELETE` | `/v1/sessions/{id}` | Free the session's KV in memory on every stage |
+
+Each answers `{"session_id", "tokens", "bytes", "elapsed_ms"}`. See [Sessions](#ch-13-4) for the
+rules and status codes.
+
+## Embeddings
+
+`POST /v1/embeddings` (OpenAI-compatible, enabled with `--embeddings`); see
+[Chapter 5.5](#ch-5-5).
+
+## Cluster health counters
+
+Besides the per-node rollup, `/v1/cluster/health` reports:
+
+| Field | Meaning |
+|---|---|
+| `sharedPrefixHits`, `sharedPrefixTokens` | Requests that started from a kept prompt, and the positions they skipped |
+| `sharedPrefixHeldTokens`, `sharedPrefixBudget` | Positions kept now, and the budget (`--prefix-cache-tokens`) |
+| `kvPagesLive`, `kvPagesIdle`, `kvPagesReclaimed`, `kvPageBytes` | Paged KV under `continuous`: pages in use, idle pages, pages returned to the heap since startup, heap held by live and idle pages (all `0` under `static`) |
 
 ## Health and console
 

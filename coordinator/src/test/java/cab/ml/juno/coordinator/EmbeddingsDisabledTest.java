@@ -30,8 +30,8 @@ import cab.ml.juno.tokenizer.SimpleTokenizer;
 /**
  * {@code POST /v1/embeddings} is opt-in: a server started without
  * {@code --embeddings} (the {@link InferenceApiServer} 3/4-arg constructors,
- * used by every caller before this tier) must fail closed with a clear 400
- * rather than silently no-op or 404 — see ROADMAP Execution rule 6.
+ * used by every caller before embeddings existed) must fail closed with a clear 400
+ * rather than silently no-op or 404.
  */
 class EmbeddingsDisabledTest {
 

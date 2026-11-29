@@ -104,7 +104,7 @@ and metadata rather than assumed, per the debugging history in [Chapter 12.5](#c
   sequence before any downstream use. `VisionEncoder` loads `v.post_ln.weight`/`v.post_ln.bias`
   as a genuinely optional pair, absent means the step is skipped entirely, not run with an
   identity weight, since CLIP files must see zero behavior change.
-- **GELU variant.** `clip.use_gelu` (llama.cpp's own flag) distinguishes standard (tanh-approx)
+- **GELU variant.** `clip.use_gelu` (a GGUF mmproj metadata flag) distinguishes standard (tanh-approx)
   GELU from `quick_gelu` (`x * sigmoid(1.702x)`, OpenAI CLIP's original activation).
   `VisionConfig.useGelu` reads this per file, defaulting to `true` for files that omit the key.
 

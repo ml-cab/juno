@@ -348,7 +348,7 @@ public interface ForwardPassHandler {
 	 * {@code requestId} — e.g. the in-process working arrays a transformer
 	 * handler grows during prefill/decode (distinct from
 	 * {@link cab.ml.juno.kvcache.KVCacheManager}'s cross-node/session-restore
-	 * tier, which the coordinator evicts separately).
+	 * level, which the coordinator evicts separately).
 	 *
 	 * <p><b>Correctness-preserving default</b>: no-op. A handler with no
 	 * per-request state (e.g. a stub used in tests) does not need to override

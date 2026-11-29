@@ -37,7 +37,7 @@ import jdk.jfr.StackTrace;
 /**
  * Synthetic JFR fixtures for the four scalar-CPU elementwise-op events
  * ({@code juno.RmsNorm}/{@code Rope}/{@code ResidualAdd}/{@code SwiGlu}) added
- * as the Tier 19 baseline measurement — a JFR span around {@code rmsNorm}/
+ * as a baseline measurement — a JFR span around {@code rmsNorm}/
  * {@code rope}/residual-add/{@code silu(gate)*up} so their scalar CPU cost is
  * visible in the same {@code count}/{@code prefill}/{@code decode}/
  * {@code total_ms}/{@code p95_ms} shape as {@code juno.Attention}, before any

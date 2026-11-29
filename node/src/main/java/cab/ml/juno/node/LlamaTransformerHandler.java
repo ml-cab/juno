@@ -202,7 +202,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 
 	// ── KV cache adapter (optional — null = dev/stub mode, no eviction) ──────
 	// When non-null, every completed forward pass flushes key/value data into
-	// the KVCacheManager (GPU + CPU tiers). Eviction under real memory pressure
+	// the KVCacheManager (GPU + CPU levels). Eviction under real memory pressure
 	// is handled by the manager; local float[][] entries survive only as a
 	// hot-path shortcut for the current request.
 	private volatile NodeKVCacheAdapter kvAdapter;
@@ -1074,7 +1074,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 
 	/**
 	 * Evict all KV state for the given request from the local in-process map
-	 * <em>and</em> from the {@link NodeKVCacheAdapter}'s GPU/CPU tiers (if wired).
+	 * <em>and</em> from the {@link NodeKVCacheAdapter}'s GPU/CPU levels (if wired).
 	 *
 	 * <p>Call this when a request or session completes so VRAM and heap are freed.
 	 * Safe to call even if no KV data was ever stored for this request.

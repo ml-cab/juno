@@ -65,7 +65,7 @@ through the ordinary transformer stack together, exactly as described in
 - [12.5](#ch-12-5) Known Issues and Fixes -- the debugging history for both supported encoder
   families, including what is verified and what is still open.
 - [12.6](#ch-12-6) Performance -- why a vision request is prefill-heavy, what batched prefill
-  changed, and what is still a design plan rather than shipped code.
+  changed, and which CPU and GPU paths a vision request takes.
 - [12.7](#ch-12-7) Testing -- running the vision module's test suite.
 
 ## See also

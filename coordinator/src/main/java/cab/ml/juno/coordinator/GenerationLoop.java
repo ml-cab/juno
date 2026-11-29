@@ -680,7 +680,7 @@ public final class GenerationLoop {
 			// Stateless request — clean up the pipeline KV immediately.
 			// No cachePrefix call: there is no stable key for a future request to match.
 			// kvCache.evict() only clears KVCacheManager's cross-node/session-restore
-			// tier; pipeline.evict() releases each handler's own in-process working
+			// level; pipeline.evict() releases each handler's own in-process working
 			// KV arrays for this requestId — without it they leak for the life of
 			// the process (see ForwardPassHandler.evict javadoc). The shared pool keeps its
 			// own copy of the prompt first.
@@ -752,7 +752,7 @@ public final class GenerationLoop {
 	/**
 	 * Release all KV resources held for a conversation session.
 	 *
-	 * Evicts KV blocks from both GPU and CPU cache tiers and removes the
+	 * Evicts KV blocks from both GPU and CPU cache levels and removes the
 	 * prefix-trie entry so a later session that begins with the same tokens does
 	 * not get a stale hit pointing at freed KV blocks.
 	 *

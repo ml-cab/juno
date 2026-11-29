@@ -37,7 +37,7 @@ class KVCacheManagerTest {
 	}
 
 	@Test
-	void evict_clears_both_tiers() {
+	void evict_clears_both_levels() {
 		KVCacheManager mgr = manager();
 		mgr.put(new KVKey("req-3", 0), block("req-3", 0));
 		mgr.put(new KVKey("req-3", 1), block("req-3", 1));

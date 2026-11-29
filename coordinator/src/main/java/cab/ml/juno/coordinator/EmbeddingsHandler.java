@@ -45,7 +45,7 @@ import io.javalin.http.Context;
  * it to one vector per input with {@link EmbeddingPooling}. Runs directly on the
  * Javalin request's own virtual thread (see {@link InferenceApiServer} class doc)
  * — v1 does not share the chat completions queue-depth limit or 429 semantics;
- * see {@code docs/howto.md}.
+ * see {@code juno-documentation/part5/05-embeddings-api.md}.
  *
  * <p>Disabled by default. Requires the server to be started with
  * {@code --embeddings}; distributed pipelines (cluster / tensor-parallel /

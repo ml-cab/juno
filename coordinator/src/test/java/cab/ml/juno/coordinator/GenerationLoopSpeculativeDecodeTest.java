@@ -24,8 +24,7 @@ import cab.ml.juno.tokenizer.SimpleTokenizer;
  * as plain decoding for the same underlying "target model" — speculation may
  * change how many {@link InferencePipeline#forward}/{@link InferencePipeline#verifyDraft}
  * calls happen and in what groupings, but never which tokens get emitted
- * (PLAN-Infra-Tier9.md exit gate 1: "greedy + speculation == greedy without
- * speculation").
+ * (greedy + speculation == greedy without speculation).
  */
 class GenerationLoopSpeculativeDecodeTest {
 

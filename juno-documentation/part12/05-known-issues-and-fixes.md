@@ -30,8 +30,8 @@ confidence.
 
 **Symptom:** the vision pipeline ran end to end (patch injection, prefill, decode all completed
 without exception), but `/v1/vision/chat` returned word-salad, real English words in implausible
-order, no coherent description. llama.cpp against the same GGUF and photo produced a correct,
-coherent caption.
+order, no coherent description. A reference implementation run against the same GGUF and photo
+produced a correct, coherent caption.
 
 **Root cause:** `Phi2TransformerHandler` rotated Q/K with adjacent-pair RoPE (`(x[2i],
 x[2i+1])`, the LLaMA/original-rope convention), but Phi-2's GGUF tensor layout requires GPT-NeoX
@@ -57,8 +57,8 @@ every model. moondream2's encoder is SigLIP, trained with `image_mean=image_std=
 Every pixel handed to the encoder was on the wrong scale, so patch embeddings were computed from
 systematically mis-normalised input.
 
-**Fix:** `VisionConfig` gained `imageMean`/`imageStd`, resolved with the same priority order
-llama.cpp's own `clip.cpp` uses: prefer the GGUF's own `clip.vision.image_mean` /
+**Fix:** `VisionConfig` gained `imageMean`/`imageStd`, resolved with the usual priority order
+for GGUF vision encoders: prefer the GGUF's own `clip.vision.image_mean` /
 `clip.vision.image_std` metadata when declared, else default by encoder family via CLS-token
 detection. `ImagePatchEmbedder` normalises with the resolved per-model values. Tests:
 `GgufReaderMetaFloatArrayTest`, `VisionConfigNormalizationTest`.
@@ -74,7 +74,7 @@ usable information.
 CLIP/LLaVA, CLIP's `post_layernorm` applies only to the pooled CLS output, which LLaVA-style
 callers never touch. It is not correct for SigLIP: HF's `SiglipVisionTransformer.forward`
 applies `post_layernorm` to the full `last_hidden_state`, every patch, before any downstream use
-(confirmed against llama.cpp's own moondream-support PR, ggml-org/llama.cpp#6899). Without it,
+(confirmed against the upstream GGUF moondream support). Without it,
 patch vectors handed to the projector were the raw final-transformer-block residual stream,
 unbounded in magnitude, starving the model of usable visual signal.
 
@@ -139,7 +139,7 @@ Confirmed fixed: rerunning the same request produced fluent, on-topic English fo
 
 With text tokens fixed, output was fluent English describing the wrong scene. LLaVA-1.5's real
 `mm_projector_type` is `mlp2x_gelu`: `mm.0` then GELU then `mm.2`, a second linear layer;
-llama.cpp mmproj files name it `mm.2` because `mm.1` is the implicit, weight-less GELU. The code
+GGUF mmproj files name it `mm.2` because `mm.1` is the implicit, weight-less GELU. The code
 originally applied only `mm.0`, a shape-valid but semantically arbitrary half of the learned
 projector.
 
@@ -241,6 +241,16 @@ Three unrelated bugs surfaced while manually exercising the fixes in this chapte
 - **Any model-name mismatch was a hard 503**, even with exactly one model loaded and the mismatch
   being an obvious typo. Fixed by the shared `ModelIdResolver` and its `FallbackPolicy`
   described in [Chapter 12.3](#ch-12-3).
+
+### FIXED: moondream2 prefill hung on a slow Q5_K vector path
+
+**Symptom:** a moondream2 (Q5_K) vision request stalled in prefill for minutes on the CPU.
+**Cause:** an early Vector API implementation of the Q5_K dot product, used on the vision prefill
+path, was far slower than the scalar loop it replaced for that format. **Fix:** the path was
+removed, and a vision-safe policy now decides which CPU kernels a vision request may use. The CPU
+integer kernels that later became the default for every quantized matmul (see
+[CPU tuning](#ch-13-7)) cover vision prefill too, and the vision encoder runs on the same
+`--threads` pool.
 
 ## Tracing method for future vision hangs
 

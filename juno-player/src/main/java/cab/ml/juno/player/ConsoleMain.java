@@ -422,7 +422,7 @@ public final class ConsoleMain {
 			if (specCheck.specType() == cab.ml.juno.coordinator.SpeculativeDecodeOptions.SpecType.DRAFT_SIMPLE
 					&& (loraMode || clusterLaunch)) {
 				System.err.println("ERROR: --spec-type draft-simple is local-mode only — not yet supported for "
-						+ "--lora-play, LoRA train, or cluster/tensor-parallel mode (see docs/howto.md)");
+						+ "--lora-play, LoRA train, or cluster/tensor-parallel mode (documentation chapter 13.8)");
 				System.exit(1);
 			}
 		} catch (IllegalArgumentException e) {
@@ -438,7 +438,7 @@ public final class ConsoleMain {
 					: System.getenv(cab.ml.juno.coordinator.ContextShiftOptions.PROPERTY);
 			if (cab.ml.juno.coordinator.ContextShiftOptions.parse(shiftSpec) && clusterLaunch) {
 				System.err.println("ERROR: --context-shift is local-mode only: the cluster pipelines cannot shift a"
-						+ " request's KV cache (see docs/howto.md)");
+						+ " request's KV cache (documentation chapter 13.3)");
 				System.exit(1);
 			}
 		} catch (IllegalArgumentException e) {
@@ -1177,7 +1177,7 @@ public final class ConsoleMain {
 		System.out.println("                             an in-request ngram cache; draft-simple drafts from a");
 		System.out.println("                             second --model-draft GGUF; both verify against this");
 		System.out.println("                             model before emitting (--local only; no effect on");
-		System.out.println("                             --parallel static batching, see docs/howto.md)");
+		System.out.println("                             --parallel static batching, documentation chapter 13.8)");
 		System.out.println("  --spec-ngram-n N           Ngram order for the draft cache (default: 3;");
 		System.out.println("                             ngram-simple only) — env JUNO_SPEC_NGRAM_N");
 		System.out.println("  --spec-ngram-m N           Max tokens drafted per verify round (default: 4;");
@@ -1221,8 +1221,8 @@ public final class ConsoleMain {
 		System.out.println("  --kv-page-size N           Tokens per KV page when schedule=continuous (default: 16)");
 		System.out.println("                             env JUNO_KV_PAGE_SIZE; ignored under static (dense)");
 		System.out.println("  --prefix-cache-tokens N    Prompt positions of finished requests kept, so a request whose");
-		System.out.println("                             prompt starts the same way skips computing that part (default:");
-		System.out.println("                             the model's context length; 0 = off). Local mode; a cluster or");
+		System.out.println("                             prompt starts the same way skips computing that part (default: a");
+		System.out.println("                             quarter of the heap, at most one context; 0 = off). Local mode; a cluster or");
 		System.out.println("                             --lora-play refuses a value above 0. env JUNO_PREFIX_CACHE_TOKENS");
 		System.out.println("  --session-dir PATH         Directory for explicit session saves and restores over REST");
 		System.out.println("                             (POST /v1/sessions/{id}/save and /restore); without it both");

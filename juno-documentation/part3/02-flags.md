@@ -1,36 +1,92 @@
 (ch-3-2)=
 # 3.2. Flags
 
-## Global flags
+Every flag below is also listed by `./juno --help`. Most have an environment variable of the same
+meaning (column **Env**); an explicit flag wins over the variable. The **Commands** column uses
+`cluster`, `local` and `lora` for the three running modes. Rows that need more than a line link to
+the chapter that explains them.
+
+## Model and runtime
+
+| Flag | Default | Commands | Env | Description |
+|------|---------|----------|-----|-------------|
+| `--model-path PATH` | (none) | all | `MODEL_PATH` | GGUF or llamafile to load. Required unless `--hf` is given |
+| `--hf REPO[:QUANT]` | (none) | cluster, local, lora | `JUNO_HF` | Resolve a Hugging Face Hub repository to a cached local GGUF and use it as the model. `QUANT` defaults to `Q4_K_M` when present. With `--model-path`, both must name the same file. See [Chapter 3.9](#ch-3-9) |
+| `--mmproj-path PATH` | (none) | local | `MMPROJ_PATH` | Separate mmproj GGUF holding the vision encoder. See [Chapter 12.2](#ch-12-2) |
+| `--heap SIZE` | derived | all | `HEAP` | JVM heap per JVM, for example `8g`. Unset: model file size x1.5 + 2 GiB, clamped to 4g..48g (4g with `--hf`). See [Chapter 1.4](#ch-1-4) |
+| `--nodes N` | `3` | local | `NODES` | Number of in-process shards |
+| `--pType pipeline\|tensor` | `pipeline` | cluster, test | `PTYPE` | Parallelism type. See [Chapter 2.2](#ch-2-2) |
+| `--dtype FLOAT32\|FLOAT16\|INT8` | `FLOAT16` | cluster, local | `DTYPE` | Activation wire format between nodes |
+| `--byteOrder BE\|LE` | `BE` | cluster | `BYTE_ORDER` | Activation byte order; must match across all JVMs (propagated by the launchers) |
+| `--threads N` | all processors | cluster, local, lora | `JUNO_THREADS` | CPU matmul threads per JVM; cluster nodes default to an even share of the cores. A value that is not a positive integer is refused. See [Chapter 13.7](#ch-13-7) |
+| `--cpu` | (off) | cluster, local | `JUNO_USE_GPU=false` | Force CPU inference. Does not enable LoRA mode |
+| `--verbose` / `-v` | (off) | cluster, local, lora | | Full logging; the LoRA default is a progress bar |
+| `--jfr DURATION` | (none) | cluster, local, lora | | Java Flight Recording, for example `30s`, `5m`. See [Chapter 7.1](#ch-7-1) |
+
+## Sampling and output
+
+| Flag | Default | Commands | Env | Description |
+|------|---------|----------|-----|-------------|
+| `--max-tokens N` | `200` | cluster, local, lora | `MAX_TOKENS` | Maximum tokens per response |
+| `--temperature F` | `0.7` | all | `TEMPERATURE` | Sampling temperature; `0` selects greedy decoding |
+| `--top-k N` | `50` | all | `TOP_K` | Top-K cutoff (`0` = disabled) |
+| `--top-p F` | `0.9` | all | `TOP_P` | Nucleus cutoff (`0` = disabled) |
+| `--grammar-file PATH` | (none) | cluster, local | `JUNO_GRAMMAR_FILE` | GBNF grammar constraining every reply (REPL and API) unless a request sets its own. Exclusive with `--json-schema-file`. See [Chapter 13.5](#ch-13-5) |
+| `--json-schema-file PATH` | (none) | cluster, local | `JUNO_JSON_SCHEMA_FILE` | JSON Schema (supported subset) compiled to a grammar; unsupported keywords stop startup. See [Chapter 13.5](#ch-13-5) |
+| `--spec-type none\|ngram-simple\|draft-simple` | `none` | local | `JUNO_SPEC_TYPE` | Speculative decoding. Output is identical to `none`. See [Chapter 13.8](#ch-13-8) |
+| `--spec-ngram-n N` | `3` | local | `JUNO_SPEC_NGRAM_N` | Ngram order of the draft cache (`ngram-simple`) |
+| `--spec-ngram-m N` | `4` | local | `JUNO_SPEC_NGRAM_M` | Tokens drafted per verify round |
+| `--model-draft PATH` | (none) | local | `JUNO_MODEL_DRAFT` | Draft model for `draft-simple`; must share the target's vocabulary |
+
+## GPU
+
+| Flag | Default | Commands | Env | Description |
+|------|---------|----------|-----|-------------|
+| `--gpu-layers N\|all\|auto` | `auto` | cluster, local | `JUNO_GPU_LAYERS` | Transformer layers resident on the GPU. `auto` uploads as many as fit while keeping memory free for the forward pass; `all` forces every layer (may run out of memory); `0` keeps every layer on the CPU |
+| `--mmq on\|off\|auto` | `auto` | cluster, local | `JUNO_MMQ` | Keep Q4_K/Q5_K/Q6_K weights packed on the device (CUDA). `off` expands them to FP16 |
+| `--gpu-attention on\|off\|auto` | `auto` | cluster, local | `JUNO_GPU_ATTENTION` | Attention on the GPU over a device copy of the KV (CUDA). `off` is the CPU-parity baseline |
+| `--gpu-residency on\|off\|auto` | `auto` | cluster, local | `JUNO_GPU_RESIDENCY` | Run whole decode layers on the device (CUDA, packed weights). `off` keeps the op-at-a-time path |
+| `--prefill single\|batched` | `batched` | cluster, local, lora | | `batched` runs windowed prefill; `single` is the per-token loop, kept for comparison |
+| `--prefill-batch N` | sized to the prompt on a GPU with `static`; `32` otherwise | cluster, local | `JUNO_PREFILL_BATCH` | Maximum prompt tokens per prefill window. See [Chapter 13.1](#ch-13-1) |
+
+All four GPU switches are explained, with what each one does on each model family, in
+[GPU tuning](#ch-13-6).
+
+## Serving, batching and KV cache
+
+| Flag | Default | Commands | Env | Description |
+|------|---------|----------|-----|-------------|
+| `--api-port N` | (none) | cluster, local, lora | `API_PORT` | Start the REST API on port N alongside the REPL. See [Part 5](#ch-5-1) |
+| `--embeddings` | (off) | cluster, local | | Enable `POST /v1/embeddings`. See [Chapter 5.5](#ch-5-5) |
+| `--pooling mean\|cls\|last` | `mean` | cluster, local | | Default pooling for `/v1/embeddings` |
+| `--schedule static\|continuous` | `static` | cluster, local | `JUNO_SCHEDULE` | Serving schedule; cluster launches fall back to `static`. See [Chapter 13.1](#ch-13-1) |
+| `--parallel N` | `1` | cluster, local | `JUNO_PARALLEL` | Static micro-batch size; under `continuous`, the running-set cap (8 when N is 1) |
+| `--batch-window-ms M` | `50` when N > 1 | cluster, local | `JUNO_BATCH_WINDOW_MS` | How long a static batch waits for company after its first request |
+| `--cache-type-k f16\|f32\|q8_0\|q4_0` | `f16` | cluster, local, lora | `JUNO_CACHE_TYPE_K` | Element type of the K cache. See [Chapter 13.2](#ch-13-2) |
+| `--cache-type-v f16\|f32\|q8_0\|q4_0` | `f16` | cluster, local, lora | `JUNO_CACHE_TYPE_V` | Element type of the V cache |
+| `--kv-page-size N` | `16` | cluster, local | `JUNO_KV_PAGE_SIZE` | Tokens per KV page under `continuous`; ignored under `static` |
+| `--prefix-cache-tokens N` | a quarter of the heap, at most one context | local | `JUNO_PREFIX_CACHE_TOKENS` | Prompt positions of finished requests kept for reuse by later prompts that start the same way; `0` turns sharing off |
+| `--session-dir PATH` | (none) | cluster, local | `JUNO_SESSION_DIR` | Directory for explicit session saves and restores over REST. See [Chapter 13.4](#ch-13-4) |
+| `--context-shift on\|off` | `off` | local | `JUNO_CONTEXT_SHIFT` | Continue a request that fills the context by dropping its oldest tokens. Cluster launches refuse `on`. See [Chapter 13.3](#ch-13-3) |
+| `--health` | (off) | cluster, local, lora | | Start the health-monitor sidecar in this JVM. See [Chapter 3.10](#ch-3-10) |
+| `--health-port N` | `8081` | cluster, local, lora | `HEALTH_PORT` | Sidecar port, and the port cluster nodes report to |
+
+## LoRA
 
 | Flag | Default | Commands | Description |
 |------|---------|----------|-------------|
-| `--model-path PATH` | (none) | all | Path to GGUF file (required) |
-| `--mmproj-path PATH` | (none) | local | Path to a separate mmproj GGUF holding the CLIP/SigLIP vision encoder. Required for `/v1/vision/chat` to be registered on real two-file LLaVA/Qwen-VL/SmolVLM releases; not needed for embedded-GGUF llamafiles such as moondream2. Environment override: `MMPROJ_PATH`. See [Chapter 12.2](#ch-12-2). |
-| `--prefill single\|batched` | `batched` | cluster, local, lora | Prefill strategy: `batched` runs a windowed GEMM prefill; `single` is the original sequential per-token loop, kept as an escape hatch. See [Chapter 12.6](#ch-12-6). |
-| `--dtype FLOAT32\|FLOAT16\|INT8` | `FLOAT16` | cluster, local | Activation wire format |
-| `--byteOrder BE\|LE` | `BE` | cluster | Activation byte order. Must match across all JVMs; propagated automatically by `ClusterHarness` and `juno-deploy.sh`. |
-| `--max-tokens N` | `200` | cluster, local, lora | Maximum tokens per response. Same default as the REST API and `SamplingParams.defaults()`. |
-| `--temperature F` | `0.7` | all | Sampling temperature (0.0 = deterministic) |
-| `--top-k N` | `50` | all | Top-K sampling cutoff (0 = disabled) |
-| `--top-p F` | `0.9` | all | Nucleus sampling cutoff (0 = disabled). Same default as the REST API and `SamplingParams.defaults()`. |
-| `--heap SIZE` | `4g` | all | JVM heap per node, for example `4g`, `8g` |
-| `--nodes N` | `3` | local | Number of in-process shards |
-| `--pType pipeline\|tensor` | `pipeline` | cluster, test | Parallelism type |
-| `--jfr DURATION` | (none) | cluster, local, lora | Java Flight Recording, for example `30s`, `5m` |
-| `--verbose` / `-v` | (none) | cluster, local, lora | Full logging; LoRA default is a progress bar |
-| `--cpu` | (none) | cluster, local | Force CPU inference: sets `JUNO_USE_GPU=false`. Does not enable LoRA mode. |
-| `--lora-play PATH` | (none) | cluster, local | Apply a pre-trained `.lora` adapter at inference (read-only, no training). In cluster mode the file is forwarded as `-Djuno.lora.play.path` to every forked node JVM. |
-| `--api-port N` | (none) | cluster, local | Start the OpenAI-compatible REST API server on port N alongside the REPL. Exposes `POST /v1/chat/completions`, `GET /v1/models`, `GET /v1/models/{model}`. Environment override: `API_PORT`. |
+| `--lora-play PATH[:SCALE][,PATH[:SCALE]...]` | (none) | cluster, local | Apply one or more trained `.lora` adapters at inference (read-only); a bare path has scale `1.0`. Env `LORA_PLAY_PATH`. See [Chapter 4.4](#ch-4-4) |
 
-## LoRA-specific flags (`lora` command only)
+`lora` command only:
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--lora-path PATH` | `<model>.lora` | Adapter checkpoint (auto-loaded if it exists) |
 | `--lora-rank N` | `8` | Low-rank bottleneck dimension |
 | `--lora-alpha F` | equal to rank | Declared alpha (standard scale = alpha/rank; rsLoRA = alpha/sqrt(rank)) |
-| `--lora-mode` | `lora` | `lora` or `dora` |
+| `--lora-mode` | `lora` | `lora`, `dora` or `qa-lora` |
+| `--lora-group-width N` | `0` (auto) | QA-LoRA group width; auto is 32 for Q4_K/Q5_K and 16 for Q6_K |
+| `--lora-merge M` | | Merge policy: `f32-preserve`, `source-type-projected` or `sidecar-only`. See [Chapter 4.5](#ch-4-5) |
 | `--lora-scaling` | `standard` | `standard` or `rslora` |
 | `--lora-init` | `kaiming-uniform` | `kaiming-uniform` or `legacy-normal` |
 | `--lora-lr F` | `1e-4` | Peak / base AdamW learning rate |
@@ -55,6 +111,11 @@
 | `--lora-validation-min-delta F` | `0` | Minimum validation improvement to reset patience |
 | `--lora-chunk-tokens N` | `32` | Truncated-BPTT window size; use `128` for large `/train-file` runs |
 | `--lora-max-train-tokens N` | `0` | Cap on supervised prediction tokens per train (`0` is unlimited); seeded whole-chunk subsample |
+| `--lora-train-device auto\|gpu\|cpu` | `auto` | Training device; `gpu` fails closed when no GPU is available |
+| `--lora-microbatch N` | `8` | Frozen GEMM width 1..128 on the GPU; `1` = FP16 sequential |
+
+Training ignores `--mmq` and `--gpu-attention`, and keeps float KV whatever `--cache-type-k/-v`
+say; the REPL prints a warning for each. See [Chapter 4.3](#ch-4-3).
 
 ## `merge`-specific flags
 
@@ -62,39 +123,62 @@
 |------|---------|-------------|
 | `--model-path PATH` | (none) | Source GGUF or llamafile (required) |
 | `--lora-path PATH` | `<model>.lora` | Trained adapter checkpoint |
-| `--output PATH` | `<model>-merged.gguf` | Output file (always plain GGUF, even if source is a llamafile) |
-| `--heap SIZE` | `4g` | JVM heap; use at least 2x the model file size |
+| `--output PATH` | `<model>-merged.gguf` | Output file (always plain GGUF). An output that names the model file or the checkpoint, however it is spelled, is refused |
+| `--heap SIZE` | derived | JVM heap, sized from the model file when not given |
 
-## Environment variable overrides
+`lora-import` takes `--gguf PATH`, `--out PATH` and an optional `--alpha F`; `gguf-info` takes
+`--model-path` and `--mmproj-path` (or the same as positional arguments); `health` takes the flags
+in [Chapter 3.10](#ch-3-10).
 
-`MODEL_PATH`, `JUNO_USE_GPU`, `PTYPE`, `DTYPE`, `BYTE_ORDER`, `MAX_TOKENS`, `TEMPERATURE`,
-`TOP_K`, `TOP_P`, `HEAP`, `NODES`, `JAVA_HOME`, `LORA_PATH`, `LORA_RANK`, `LORA_ALPHA`,
-`LORA_LR`, `LORA_MAX_ITERS`, `LORA_LOSS_TARGET_TEXT`, `LORA_LOSS_TARGET_QA`, `LORA_STEPS`
-(alias), `LORA_PLAY_PATH`, `LORA_TARGETS`, `LORA_GRADIENT_ACCUMULATION`, `LORA_MAX_GRAD_NORM`,
-`LORA_CHUNK_TOKENS`, `LORA_MAX_TRAIN_TOKENS`, `LORA_TRAIN_DEVICE`, `LORA_MICROBATCH`,
-`API_PORT`.
+## Environment variables
+
+Besides the per-flag variables in the tables above:
+
+| Variable | Effect |
+|---|---|
+| `JAVA_HOME` | JDK used by the launchers |
+| `LORA_PATH`, `LORA_RANK`, `LORA_ALPHA`, `LORA_LR`, `LORA_MAX_ITERS`, `LORA_LOSS_TARGET_TEXT`, `LORA_LOSS_TARGET_QA`, `LORA_STEPS`, `LORA_TARGETS`, `LORA_GRADIENT_ACCUMULATION`, `LORA_MAX_GRAD_NORM`, `LORA_CHUNK_TOKENS`, `LORA_MAX_TRAIN_TOKENS`, `LORA_TRAIN_DEVICE`, `LORA_MICROBATCH` | The `lora` flags of the same name |
+| `JUNO_NODE_LOG_DIR` | Folder where each forked cluster node appends its standard error (`node-1.log`, ...) and a crashing JVM writes its error file. See [Chapter 3.4](#ch-3-4) |
+| `JUNO_JFR_SETTINGS` | JFR settings file for every recording, in place of the bundled one. See [Chapter 7.1](#ch-7-1) |
+| `JUNO_JVM_OPTS` | Extra JVM options the launchers pass through |
+| `HEALTH_STALE_MS`, `HEALTH_WARN`, `HEALTH_CRITICAL` | Settings of the `health` command |
+| `JUNO_PREFILL_REGION=off` | Keep every prefill window on the op-at-a-time GPU path, for comparison; forwarded to cluster nodes |
+| `JUNO_BATCH_DECODE_REGION=off` | Keep batched decode on the host-driven path, for comparison; forwarded to cluster nodes |
+
+## System properties
+
+Passed as `-Dname=value` (through `JUNO_JVM_OPTS` with the launchers):
+
+| Property | Effect |
+|---|---|
+| `juno.gpu.backend=cuda\|rocm\|auto` | GPU vendor selection (default `auto`: CUDA, then ROCm) |
+| `juno.gpu.device=N` | GPU device index (default `0`; the older `juno.cuda.device` is still read) |
+| `juno.threads=N` | Same as `--threads` for an embedding application |
+| `juno.cpu.integerKernels=false` | Use the float-activation CPU kernels instead of the integer kernels |
+| `juno.cpu.integerWidth=auto\|128\|256` | Lane width of the CPU integer kernels; `auto` selects 128 |
+| `juno.kv.reclaimPeriodMs=MS` | Idle KV page reclaim period under `continuous` (default one minute; `0` turns reclaim off) |
+| `juno.jfr.settings=PATH` | Same as `JUNO_JFR_SETTINGS` for a bare `java -jar` run |
+| `node.bind=ADDRESS` | Interface a standalone node listens on (default: every interface) |
+
+`juno.simd.pool.size` is no longer read; a run that sets it stops with an error naming
+`--threads`. An invalid value of any property above stops startup with an error naming it.
 
 ## GPU backend selection for LoRA
 
-For the `lora` command and `ForwardPassHandlerLoader.selectLoraBackend()`, an unset
-`JUNO_USE_GPU` means Juno tries GPU (CUDA first, then ROCm) when available. Set
-`JUNO_USE_GPU=false` or pass `--cpu` to force CPU under `--lora-train-device=auto` (the
-default). Use `--lora-train-device=gpu` to fail closed when CUDA/ROCm is unavailable, or
-`--lora-train-device=cpu` to force CPU MatVec for LoRA regardless of `--gpu`.
+For the `lora` command, an unset `JUNO_USE_GPU` means Juno tries the GPU (CUDA first, then ROCm)
+when available. Set `JUNO_USE_GPU=false` or pass `--cpu` to force the CPU under
+`--lora-train-device=auto` (the default). Use `--lora-train-device=gpu` to fail closed when no GPU
+is available, or `--lora-train-device=cpu` to force the CPU.
 
-With GPU LoRA, the default `--lora-microbatch 8` (`LORA_MICROBATCH`) uses FP32 resident GEMM
-for frozen linears; set `1` for sequential GEMV / FP16 residency, or let VRAM out-of-memory
-auto-retry drop to 1. Phi-3.5 on roughly 8 GB cards should use `--lora-microbatch 1` rather than
-`JAVA_TOOL_OPTIONS=-Djuno.lora.microbatch=1`.
-
-Cluster and `local` modes use `selectBackend()`, where unset defaults to CPU for safety.
-Override the vendor with `-Djuno.gpu.backend=cuda|rocm|auto` (default: `auto`).
+With GPU LoRA, the default `--lora-microbatch 8` uses FP32 resident GEMM for frozen linears; set
+`1` for sequential GEMV with FP16 residency, or let the out-of-memory retry drop to 1. Phi-3.5 on
+an 8 GB card should use `--lora-microbatch 1` rather than `JAVA_TOOL_OPTIONS=-Djuno.lora.microbatch=1`.
 
 ## See also
 
 - [Chapter 3.1 -- Commands](#ch-3-1)
+- [Chapter 13.6 -- GPU Tuning](#ch-13-6)
 - [Chapter 3.5 -- LoRA Mode](#ch-3-5)
-- [Chapter 2.4 -- GPU Acceleration](#ch-2-4)
 
 ---
 

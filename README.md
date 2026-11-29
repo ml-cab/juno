@@ -26,135 +26,38 @@ Features:
 - [Supported Models](https://ml.cab/juno-documentation/supported-models/) and quantizations
 - [Performance reports](https://ml.cab/juno_test_matrix.html)
 
-## 1.1 What's new?
+## 1.1 What's new in 0.1.2
 
-### Hardware validation kit
+- **Vision (image-to-text):** LLaVA-1.5/1.6, llava-phi-3-mini and moondream2 over `POST /v1/vision/chat`.
+  See [Part 12](juno-documentation/part12/01-overview.md) of the documentation.
+- **GPU (CUDA):** partial layer offload that fits large models on small cards, packed K-quant weights,
+  GPU attention, and whole decode layers and prefill windows running on the device. All on by default.
+  See [GPU Tuning](https://ml.cab/juno-documentation/gpu-tuning/).
+- **CPU:** integer dot-product kernels on the JDK Vector API for Q4_K/Q5_K/Q6_K/Q8_0, with one
+  `--threads` worker pool. See [CPU Tuning](https://ml.cab/juno-documentation/cpu-tuning/).
+- **Serving:** static batching (`--parallel`) and a continuous schedule with paged KV
+  ([Schedules and Batching](https://ml.cab/juno-documentation/schedules-and-batching/)); KV types `f16`/`f32`/`q8_0`/`q4_0` and prompts
+  shared across requests ([KV Cache](https://ml.cab/juno-documentation/kv-cache/)); context shifting and sliding-window attention
+  ([Context Length](https://ml.cab/juno-documentation/context-length/)); sessions saved and restored over REST
+  ([Sessions](https://ml.cab/juno-documentation/sessions/)); speculative decoding ([Speculative Decoding](https://ml.cab/juno-documentation/speculative-decoding/)).
+- **API:** `stop`, `seed`, `presence_penalty`, `min_tokens`; JSON mode, JSON Schema and GBNF grammars;
+  function calling ([Structured Output and Tools](https://ml.cab/juno-documentation/structured-output-and-tools/)); `POST /v1/embeddings`
+  ([Embeddings API](https://ml.cab/juno-documentation/embeddings-api/)).
+- **Models:** GGUF-embedded chat templates, `--hf` downloads from the Hugging Face Hub, `gguf-info`,
+  pre-tokenizer splits; Qwen2/Qwen2.5 and Qwen3 fully supported; unverified architectures refused at load
+  ([Supported Models](https://ml.cab/juno-documentation/supported-models/)).
+- **LoRA:** several adapters at once with scales, and GGUF-LoRA import.
+- **Hardware validation kit:** one command runs Juno's checks and readings on your machine and packs one
+  results zip; see the [`juno-test-kit`](https://github.com/ml-cab/juno-test-kit) repository.
 
-- `./juno-kit.sh` (`juno-kit.bat` on Windows) builds Juno, detects what the machine can run, runs Juno's
-  correctness checks and performance readings across every feature surface, and packs the results, scrubbed of
-  personal data, into one zip to send back. It needs only JDK 25+ and Maven 3.9+, and uploads nothing. Suites from
-  `quick` (TinyLlama, about 40 minutes) to `all`; `--plan` shows the time and downloads first. See
-  `juno-kit/README.md`.
-
-### Faster CPU inference
-
-- CPU matmuls over Q4_K, Q5_K, Q6_K and Q8_0 weights run integer dot products on an 8-bit activation, with a
-  cache-blocked matmul for prompt processing: about 2.5x faster generation and 3x to 5x faster prompt processing on
-  the CPU, at the same output quality. `--threads N` (`JUNO_THREADS`) sets how many threads CPU matmuls use. See
-  `docs/howto.md`.
-
-### Embeddings API
-
-- `POST /v1/embeddings` (OpenAI wire-compatible), opt-in via `--embeddings`;
-  `--pooling mean|cls|last` (default `mean`) reduces the per-position hidden
-  state to one vector. Batch string input, deterministic output. Local /
-  single-shard only — `cluster` mode fails closed with HTTP 400. See
-  `docs/howto.md`.
-
-### Constrained decoding
-
-- GBNF and a documented JSON Schema subset mask illegal tokens before
-  sampling. OpenAI `response_format` `json_object` / `json_schema`, optional
-  `x_juno_grammar`, CLI `--grammar-file` / `--json-schema-file`. See
-  `docs/howto.md` and `docs/grammars/`.
-
-### Function calling
-
-- OpenAI `tools` / `tool_choice` on `POST /v1/chat/completions` (Llama 3,
-  ChatML, Qwen3 templates). Parsed `message.tool_calls`; client executes.
-  See `docs/howto.md`.
-
-### Continuous batching
-
-- `--schedule continuous` (`JUNO_SCHEDULE`): local / in-process running-set
-  batching so overlapping requests (including SSE) share engine steps. Long
-  prompts advance in `--prefill-batch` chunks mixed with decode; decode wins
-  when the step is full. Default remains `static`. Cluster launchers
-  auto-fallback to `static`. Bake-offs:
-  `docs/perf-compare/20260911T194430Z-continuous/`,
-  `docs/perf-compare/20260911T204721Z-mixed-prefill/`. See `docs/howto.md`.
-
-### Block KV / dual path
-
-- Dense KV under `static`; paged KV (`--kv-page-size`) under `continuous`.
-  See `docs/howto.md`.
-- Shared prompts (`--prefix-cache-tokens`, local mode, default a quarter of
-  the heap and at most one context): finished requests' prompts are kept as KV,
-  and a later request whose prompt starts the same way (one system prompt across
-  many clients) starts from it instead of computing it, on both schedules (paged
-  pages shared and copied on first write; dense rows copied). Unchanged replies
-  on the CPU; on a GPU, unchanged with `--prefill-batch 1`. Requests with an
-  image, `--lora-play` and cluster nodes are never shared.
-- Paged KV pages left idle for a whole period give their memory back to the heap
-  from a background thread (`-Djuno.kv.reclaimPeriodMs`, default one minute);
-  pages in use or held by a session or a kept prompt are never moved.
-- Host KV stored as IEEE halves (`f16`, the default), float32 (`f32`), `q8_0`
-  or `q4_0` (`--cache-type-k` / `--cache-type-v`; `q8_0` and `q4_0` about 1.9x
-  and 3.6x smaller than `f16`); CPU attention reads the stored rows in place. For
-  a 4-bit cache, `q8_0` keys with `q4_0` values keep the quality; 4-bit keys lose
-  it on some models and print a startup warning. GPU attention's device copy of
-  the KV is stored in the same types (FP16 for `f16` and `f32`), read in place by
-  the attention kernel. Each request's dense KV grows to its prompt plus
-  `max_tokens` and no further, on every stage of a cluster too.
-- Sessions saved and restored explicitly over REST (`--session-dir`;
-  `POST /v1/sessions/{id}/save`, `.../restore`, `DELETE /v1/sessions/{id}`): a
-  session's KV written to disk and read back in a later process, so its next turn
-  prefills only what is new. Checked against the model, adapter, cache types and
-  layers before it is used; a cluster's nodes keep their own layers' files.
-
-### Context shifting
-
-- `--context-shift on` (`JUNO_CONTEXT_SHIFT`, default `off`), or per request
-  `x_juno_context_shift` / `contextShift`: a request that fills the context
-  drops the oldest half of the tokens after its system prompt and continues
-  instead of failing. Kept keys are rotated to their new positions, on the CPU
-  and in the GPU's KV copy. Local mode, every handler family, both schedules,
-  `--lora-play`; cluster mode refuses it. See `docs/howto.md`.
-
-### Sliding-window attention
-
-- Applied where the model file declares it (`<arch>.attention.sliding_window`
-  and `sliding_window_pattern`, uniform or per-layer), with no flag; a file
-  that declares none is unchanged. CPU and GPU attention, both schedules,
-  every handler family, LoRA play and training, cluster shards. Malformed
-  window keys are refused at load. Validated on a model trained with a
-  window (Phi-3-mini-4k, 2,047 tokens). See `docs/howto.md`.
-
-### Speculative decoding
-
-- `--spec-type none|ngram-simple|draft-simple` (`JUNO_SPEC_TYPE`, default
-  `none`): drafts up to `--spec-ngram-m` tokens per round, verifies the whole
-  draft window against the target model in one batched pass, and emits the
-  target model's own prediction at the first mismatch. Output is byte-for-byte
-  identical to `none` regardless of draft accuracy. `ngram-simple` drafts from
-  an in-request ngram cache (prompt + generated tokens, no second model, no
-  static corpus); `draft-simple` drafts from a second, smaller GGUF given via
-  `--model-draft` (must share the target's vocabulary). `--local` single-request
-  decoding only for now. See `docs/howto.md`.
-
-### GPU prefill
-
-- On CUDA, a prefill window runs each transformer layer on the device: norms,
-  matmuls, SwiGLU, residual adds, and on the LLaMA family and Qwen2 also RoPE
-  and attention, with the activations kept on the GPU between them. The logits
-  are bit-identical to the host window path. `-DJUNO_PREFILL_REGION=off`
-  compares against it. See `docs/howto.md`.
-
-### Vision (image-to-text)
-
-- `POST /v1/vision/chat` (blocking + SSE), registered automatically on
-  `./juno local --api-port N` when the loaded model is a LLaVA-family model
-- Requires `--mmproj-path PATH` pointing at the model's separate mmproj GGUF
-  (real GGUF releases never merge the CLIP encoder into the base LLM file)
-- `"model"` in the request body can be omitted — `--local` mode only ever
-  loads one model, so it resolves unambiguously without it
-- See [juno-documentation, Part 12: Vision (Image-to-Text)](juno-documentation/part12/01-overview.md)
+Upgrading from 0.1.1 changes some defaults; see the [Release Notes](https://ml.cab/juno-documentation/release-notes/). What Juno does
+not do yet is listed in [Known Limitations](https://ml.cab/juno-documentation/known-limitations/).
 
 ## 2. How to use
 
 ### 2.1 JVM Integration
 
-Add the BOM from Maven Central at version `0.1.1`:
+Add the BOM from Maven Central at version `0.1.2`:
 
 ```xml
 <dependencyManagement>
@@ -162,7 +65,7 @@ Add the BOM from Maven Central at version `0.1.1`:
     <dependency>
       <groupId>cab.ml</groupId>
       <artifactId>juno-bom</artifactId>
-      <version>0.1.1</version>
+      <version>0.1.2</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -263,10 +166,11 @@ and [6.2 AWS Deployment](https://ml.cab/juno-documentation/aws-deployment/).
 | `coordinator` | Scheduler, generation loop, REST |
 | `node` | Transformer handlers, GGUF, GPU matmul (CUDA + ROCm via Panama FFI) |
 | `lora` | Adapter tensors, optimizer |
-| `tokenizer`, `sampler`, `kvcache`, `health`, `metrics` | Shared infrastructure |
+| `vision` | Image-to-text: CLIP/SigLIP encoder and the vision request path |
+| `kvcache` | Dense and paged KV, KV codecs |
+| `tokenizer`, `sampler`, `health`, `metrics` | Shared infrastructure |
 | `juno-player` | CLI REPL and cluster harness |
 | `juno-node`, `juno-master` | Shaded deploy jars |
-| `juno-kit` | Hardware validation kit: one command runs Juno's checks and readings and packs one results zip (not deployed) |
 
 Architecture and design decisions: [Part 2. Architecture](https://ml.cab/juno-documentation/overview/).
 Full module map: [2.6 Module Map](https://ml.cab/juno-documentation/module-map/).
@@ -282,6 +186,8 @@ Full documentation reference: **[ml.cab/juno-documentation](https://ml.cab/juno-
 | Quickstart: JVM | [1.3 Quickstart: JVM Embedding](https://ml.cab/juno-documentation/quickstart-jvm-embedding/) |
 | Supported models | [1.4 Supported Models](https://ml.cab/juno-documentation/supported-models/) |
 | CLI flags | [3.2 Flags](https://ml.cab/juno-documentation/flags/) |
+| Serving and tuning | [Part 13](https://ml.cab/juno-documentation/schedules-and-batching/) |
+| Known limitations | [13.9 Known Limitations](https://ml.cab/juno-documentation/known-limitations/) |
 | LoRA training | [4.3 Training Guide](https://ml.cab/juno-documentation/training-guide/) |
 | REST API | [5.2 OpenAI-Compatible API](https://ml.cab/juno-documentation/openai-compatible-api/) |
 | On-prem cluster | [6.1 On-Prem Cluster](https://ml.cab/juno-documentation/on-prem-cluster/) |
@@ -298,10 +204,11 @@ Full documentation reference: **[ml.cab/juno-documentation](https://ml.cab/juno-
 
 ## Requirements
 
-JDK 25+, Maven 3.9+. GPU nodes: CUDA 12.x + NVIDIA driver or ROCm 6+ + AMD driver. CPU-only
+JDK 25+, Maven 3.9+. GPU nodes (Linux): CUDA 12.x + NVIDIA driver or ROCm 6+ + AMD driver. CPU-only
 inference requires neither.
 
-Windows: `juno.bat` at the project root requires JDK 25+ on `PATH` or `JAVA_HOME` set. See
+Windows: `juno.bat` at the project root requires JDK 25+ on `PATH` or `JAVA_HOME` set; on Windows
+Juno runs on the CPU. See
 [6.3 Windows](https://ml.cab/juno-documentation/windows/).
 
 Full requirements: [1.1 Requirements](https://ml.cab/juno-documentation/requirements/).

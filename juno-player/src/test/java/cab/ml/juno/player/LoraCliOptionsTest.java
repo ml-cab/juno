@@ -13,8 +13,8 @@ import cab.ml.juno.lora.LoraLearningRateSchedule;
 class LoraCliOptionsTest {
 
 	@Test
-	@DisplayName("parses Tier-1 LoRA flags")
-	void parses_tier1_flags() {
+	@DisplayName("parses core LoRA flags")
+	void parses_core_flags() {
 		LoraCliOptions o = new LoraCliOptions();
 		String[] args = { "--lora-targets", "all", "--lora-gradient-accumulation", "4", "--lora-max-grad-norm",
 				"0.5" };
@@ -58,8 +58,8 @@ class LoraCliOptionsTest {
 	}
 
 	@Test
-	@DisplayName("parses Tier-2 schedule and LoRA+ flags")
-	void parses_tier2_flags() {
+	@DisplayName("parses schedule and LoRA+ flags")
+	void parses_schedule_flags() {
 		LoraCliOptions o = new LoraCliOptions();
 		String[] args = { "--lora-lr-schedule", "cosine", "--lora-warmup-steps", "10", "--lora-min-lr", "1e-6",
 				"--lora-weight-decay", "0.05", "--lora-plus-ratio", "4", "--lora-dropout", "0.1", "--lora-seed", "7",
@@ -84,8 +84,8 @@ class LoraCliOptionsTest {
 	}
 
 	@Test
-	@DisplayName("parses Tier-8 chunk and corpus-cap flags")
-	void parses_tier8_flags() {
+	@DisplayName("parses chunk and corpus-cap flags")
+	void parses_chunk_flags() {
 		LoraCliOptions o = new LoraCliOptions();
 		String[] args = { "--lora-chunk-tokens", "128", "--lora-max-train-tokens", "2048" };
 		for (int i = 0; i < args.length;) {
@@ -101,8 +101,8 @@ class LoraCliOptionsTest {
 	}
 
 	@Test
-	@DisplayName("rejects invalid Tier-8 chunk and corpus-cap values")
-	void rejects_bad_tier8_bounds() {
+	@DisplayName("rejects invalid chunk and corpus-cap values")
+	void rejects_bad_chunk_bounds() {
 		LoraCliOptions o = new LoraCliOptions();
 		assertThatThrownBy(() -> o.applyFlag(new String[] { "--lora-chunk-tokens", "0" }, 0))
 				.isInstanceOf(IllegalArgumentException.class);
@@ -113,8 +113,8 @@ class LoraCliOptionsTest {
 	}
 
 	@Test
-	@DisplayName("parses Tier-9 train-device flag")
-	void parses_tier9_train_device() {
+	@DisplayName("parses train-device flag")
+	void parses_train_device() {
 		LoraCliOptions o = new LoraCliOptions();
 		assertThat(o.trainDevice).isEqualTo("auto");
 		int n = o.applyFlag(new String[] { "--lora-train-device", "cpu" }, 0);
@@ -126,8 +126,8 @@ class LoraCliOptionsTest {
 	}
 
 	@Test
-	@DisplayName("parses Tier-11 microbatch flag")
-	void parses_tier11_microbatch() {
+	@DisplayName("parses microbatch flag")
+	void parses_microbatch() {
 		LoraCliOptions o = new LoraCliOptions();
 		assertThat(o.microbatch).isEqualTo(8);
 		int n = o.applyFlag(new String[] { "--lora-microbatch", "1" }, 0);
@@ -141,8 +141,8 @@ class LoraCliOptionsTest {
 	}
 
 	@Test
-	@DisplayName("Tier-8 defaults are 32 chunk and unlimited tokens")
-	void tier8_defaults() {
+	@DisplayName("chunk defaults are 32 tokens and an unlimited corpus")
+	void chunk_defaults() {
 		LoraCliOptions o = new LoraCliOptions();
 		LoraTrainingConfig c = o.toTrainingConfig();
 		assertThat(c.chunkTokens()).isEqualTo(32);

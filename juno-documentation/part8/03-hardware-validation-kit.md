@@ -1,0 +1,60 @@
+(ch-8-3)=
+# 8.3. Hardware Validation Kit
+
+The hardware validation kit runs Juno's checks and readings on a machine other than a developer's,
+with one command on Windows, Linux or macOS, and returns one zip of results. It is meant for
+volunteers with hardware the maintainers lack: another CPU vector width, an AMD GPU, Windows,
+macOS, arm64. It lives in its own public repository,
+[`juno-test-kit`](https://github.com/ml-cab/juno-test-kit), whose README is the tester's guide.
+
+The tester needs JDK 25+ and Maven 3.9+ and nothing else: the launcher is a Java source file the
+JDK runs before anything is built. It checks the JDK, Maven, free disk and network, builds Juno and
+the kit, detects the machine (OS, CPU and its feature flags, the JVM's vector widths, RAM, GPUs and
+Juno's own CUDA and ROCm probe), and lists each probe as runnable or not, with the reason.
+
+```bash
+./juno-kit.sh                          # asks what to run (juno-kit.bat on Windows)
+./juno-kit.sh --suite quick --yes      # TinyLlama only, no questions
+./juno-kit.sh --plan --suite all       # what would run, the time, the downloads; writes nothing
+./juno-kit.sh --list                   # every probe and model, with what this machine can run
+./juno-kit.sh --budget 2h --suite all  # the highest-priority probes that fit in two hours
+./juno-kit.sh resume juno-kit-results/<run dir>   # continue an interrupted run
+./juno-kit.sh pack juno-kit-results/<run dir>     # zip a run, finished or not
+# -> juno-kit-results/juno-kit-results-<os>-<arch>-<UTC>.zip
+```
+
+| Suite | Contents | Downloads |
+|---|---|---|
+| `quick` | TinyLlama 1.1B: environment, live checks, consistency, grammar, long prompt, CPU hot path, quality, throughput readings, GPU residency and packed K-quant, the launcher | 637 MiB |
+| `cpu` | Every CPU probe on six models: unit tests, live checks per family, tools, context policy, schedules, LoRA train, play and merge, vision | about 12 GiB |
+| `gpu` | The same surfaces on the GPU, and the `gpu` and `rocm` unit-test groups | about 12 GiB |
+| `all` | `cpu` and `gpu` | about 12 GiB |
+| `custom` | `--probes id,...` | as needed |
+
+`--plan` prints the expected time for the machine it runs on before anything starts.
+
+## What a run does
+
+Each probe is a check (pass or fail) or a reading (median, minimum and maximum of its
+repetitions), run in a fresh JVM with Juno's runtime flags and a timeout. A failure, crash or
+timeout is recorded with its log and the run continues; a checkpoint after every probe lets
+`resume` skip what finished. A reading whose repetitions spread by more than 15% of the median, or
+one taken while other processes used the CPU or GPU, is re-run up to twice and then marked
+`NOISY` rather than scored. A reading is only ever compared with another reading of the same run
+(two kernel widths, a flag on and off), never with another machine's throughput.
+
+Models come from Hugging Face at pinned commits and are verified by SHA-256. The zip holds a
+manifest (kit version, Juno commit, suites, hardware), a result and a log per probe, the unit-test
+reports, a summary and an HTML report. In every packed file the user name, home directory, host
+name and IP and MAC addresses are replaced with placeholders; JFR recordings are not packed;
+nothing is uploaded. Send the zip as the kit's README describes.
+
+## See also
+
+- [Chapter 8.1 -- Build and Test](#ch-8-1)
+- [Chapter 8.2 -- GPU Tests](#ch-8-2)
+- [Chapter 7.2 -- Performance Methodology](#ch-7-2)
+
+---
+
+[<- 8.2 GPU Tests](#ch-8-2) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [9.1 License and Patents ->](#ch-9-1)

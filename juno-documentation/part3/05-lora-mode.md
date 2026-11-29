@@ -73,11 +73,19 @@ the CLI's own `--help`) into a Juno `.lora` v2 checkpoint usable with `--lora-pl
 ```bash
 ./juno lora-import --gguf /path/to/hub-adapter.gguf --out /adapters/hub-adapter.lora
 ./juno local --model-path /path/to/model.gguf --lora-play /adapters/hub-adapter.lora
+
+# Override alpha instead of trusting the file's adapter.lora.alpha metadata (or its absence)
+./juno lora-import --gguf /path/to/hub-adapter.gguf --out /adapters/hub-adapter.lora --alpha 16
 ```
 
+The importer expects the common tensor naming, `blk.<layer>.<proj>.weight.lora_a` and
+`.lora_b` over the standard GGML projection names. It is tested against files written to
+that convention by Juno's own tests; it has not yet been checked against a file written by a
+third-party converter.
+
 This is a format converter, not a training path — Juno's own adapters are still trained with
-`juno lora` as described above. Unrecognized tensor names or a rank/shape mismatch between an
-adapter's two halves fail the import closed with a clear message.
+`juno lora` as described above. Unrecognized tensor names, an unsupported projection, a missing half, or a rank/shape mismatch
+between an adapter's two halves fail the import closed with a clear message.
 
 ## Profiling a slow training step
 

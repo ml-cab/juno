@@ -64,6 +64,42 @@ juno.bat --model-path models\model.gguf --lora-play adapters\model.lora
 juno.bat --model-path models\model.gguf --max-tokens 512 --temperature 0.3
 ```
 
+## Nodes
+
+The forked nodes listen on the loopback address only (ports 19092 to 19094), so a desktop firewall
+has nothing to ask about. When the cluster stops it closes each node's standard input and the node
+exits through its shutdown hooks (its gRPC server drains and, with `--jfr`, its recording is
+written); a node still running 10 s later is ended. A node started on its own (`juno-node`) listens
+on every interface unless `-Dnode.bind=<address>` names one.
+
+A node's own output is discarded unless `--verbose` is given. To keep what a failing node leaves
+without the full log, set `JUNO_NODE_LOG_DIR` to a folder: each node appends its standard error to
+`<folder>/node-1.log` (and so on), after a line naming the node, its port and the time, and a JVM
+that crashes writes its error file there. Whether or not the folder is set, the coordinator logs a
+warning for any node that had already exited when the cluster stopped, with its process ID and exit
+code.
+
+```bash
+JUNO_NODE_LOG_DIR=/tmp/juno-nodes ./juno --pType tensor --model-path /path/to/model.gguf
+```
+
+## What a cluster does differently
+
+A cluster runs every request through the nodes over gRPC, one token per call. Some features need
+state or calls the nodes do not have; each one either falls back with a startup warning or is
+refused with an error, never ignored:
+
+| Feature | In a cluster |
+|---|---|
+| `--schedule continuous` | Falls back to `static` (startup warning) |
+| `--parallel` above 1 | Accepted; each node decodes a batch one request at a time, so batching adds no throughput (startup note). Keep `1` |
+| `--context-shift on`, `x_juno_context_shift` | Refused (startup error, HTTP 400) |
+| `--embeddings` | Accepted; every `/v1/embeddings` request answers HTTP 400 |
+| `--spec-type draft-simple` | Refused at startup; `ngram-simple` runs, without a speed benefit |
+| `--prefix-cache-tokens` above 0 | Refused; prompts are not shared across requests on remote nodes |
+| `x_juno_loras` | Refused (HTTP 400), as on every surface |
+| `--session-dir` | Supported: each node saves its own layers; see [Sessions](#ch-13-4) |
+
 When `--lora-play` is given, `ClusterHarness.withLoraPlay(path)` injects
 `-Djuno.lora.play.path=PATH` into every forked node JVM. Each node loads the adapter before
 building its `ForwardPassHandler`.

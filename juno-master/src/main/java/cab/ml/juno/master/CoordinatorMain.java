@@ -94,7 +94,7 @@ public final class CoordinatorMain {
 
 	private static final Logger log = Logger.getLogger(CoordinatorMain.class.getName());
 
-	// KV cache budget: 512 MB GPU tier, 8 GB CPU tier
+	// KV cache budget: 512 MB GPU level, 8 GB CPU level
 	private static final long GPU_KV_BYTES = 512L * 1024 * 1024;
 	private static final int CPU_KV_BLOCKS = 8192;
 	private static final int MAX_QUEUE_DEFAULT = 1000;

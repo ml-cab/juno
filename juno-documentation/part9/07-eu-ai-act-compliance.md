@@ -28,13 +28,13 @@ This distinction matters: **most obligations fall on whoever operates Juno in pr
 
 ---
 
-## 2. Risk Tier of a Juno-Served AI System
+## 2. Risk Level of a Juno-Served AI System
 
-The Act uses a four-tier risk model. The applicable tier depends entirely on the **use case** the deployed system is put to, not on the inference infrastructure.
+The Act uses a four-level risk model. The applicable level depends entirely on the **use case** the deployed system is put to, not on the inference infrastructure.
 
-**Tier 1: Prohibited practices (Article 5):** None of Juno's built-in capabilities constitute prohibited practices. Juno has no subliminal manipulation, no social scoring, no biometric identification, no real-time public-space surveillance. Juno is content-agnostic infrastructure; whether a deployed model produces prohibited outputs is the operator's responsibility.
+**Level 1: Prohibited practices (Article 5):** None of Juno's built-in capabilities constitute prohibited practices. Juno has no subliminal manipulation, no social scoring, no biometric identification, no real-time public-space surveillance. Juno is content-agnostic infrastructure; whether a deployed model produces prohibited outputs is the operator's responsibility.
 
-**Tier 2: High-risk AI systems (Annex III):** If Juno is used to serve a model in any of the following domains, the deployment is high-risk and the full Chapter III obligations apply:
+**Level 2: High-risk AI systems (Annex III):** If Juno is used to serve a model in any of the following domains, the deployment is high-risk and the full Chapter III obligations apply:
 
 - Biometric identification or categorisation
 - Management of critical infrastructure
@@ -45,9 +45,9 @@ The Act uses a four-tier risk model. The applicable tier depends entirely on the
 - Migration and asylum
 - Administration of justice
 
-**Tier 3: Limited-risk AI systems (Article 50):** A Juno deployment serving a general-purpose chat or text generation function: the primary documented use case: is at minimum a limited-risk AI system. The sole mandatory obligation at this tier is **transparency**: users must be informed they are interacting with an AI system, unless it is obvious from context.
+**Level 3: Limited-risk AI systems (Article 50):** A Juno deployment serving a general-purpose chat or text generation function: the primary documented use case: is at minimum a limited-risk AI system. The sole mandatory obligation at this level is **transparency**: users must be informed they are interacting with an AI system, unless it is obvious from context.
 
-**Tier 4: Minimal risk:** Pure internal developer tooling with no end-user interaction (e.g. using the `juno local` REPL privately for development) falls here with no mandatory obligations.
+**Level 4: Minimal risk:** Pure internal developer tooling with no end-user interaction (e.g. using the `juno local` REPL privately for development) falls here with no mandatory obligations.
 
 ---
 
@@ -178,7 +178,7 @@ The analysis below evaluates the current Juno codebase against the obligations t
 
 ## 4. Summary Table
 
-| EU AI Act requirement | Article | Risk tier | Current status | Gap severity |
+| EU AI Act requirement | Article | Risk level | Current status | Gap severity |
 |---|---|---|---|---|
 | User transparency / AI disclosure | 50 | Limited+ | Implemented (`AiDisclosure`, API + console + REPL); native SSE stream still open | LOW (was CRITICAL) |
 | Automatic logging / audit trail | 12 | High | Performance metrics only | HIGH |

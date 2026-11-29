@@ -28,6 +28,17 @@ DoRA cache generation so inference drops trained magnitude coefficients. This is
 behavior. If training a new fact on a DoRA adapter, always `/reset` before retraining to avoid
 stale magnitudes.
 
+**`x_juno_loras` returns HTTP 400.** Per-request adapter selection is not supported on any
+schedule. Load adapters process-wide with `--lora-play`, which accepts several files with scales.
+
+**The model's own chat template is ignored in `lora` mode.** This is deliberate: training and
+`--lora-play` use the named template so formatting matches between them. See
+[Chapter 3.9](#ch-3-9).
+
+**A sliding-window model trains differently past its window.** Keys outside a windowed layer's
+window get no gradient, exactly as they get no attention at inference. See
+[Chapter 13.3](#ch-13-3).
+
 ## See also
 
 - [Chapter 3.8 -- Diagnostics and Tracing](#ch-3-8)

@@ -1,13 +1,14 @@
 (ch-6-3)=
 # 6.3. Windows Notes
 
-Juno runs on Windows with the same functionality as Linux/macOS, with the differences below.
+Juno runs on Windows with the differences below.
 
 ## Launcher
 
 `juno.bat` at the project root delegates to `scripts\run.bat`. Requires JDK 25+ on `PATH` or
 `JAVA_HOME` set. All flags, environment variable overrides, and subcommands documented across
 this site are identical across platforms; only the launcher name and path separators change.
+`run.bat` derives the heap from the model file as the Linux launcher does.
 
 ## Path and syntax differences
 
@@ -18,13 +19,15 @@ this site are identical across platforms; only the launcher name and path separa
   (Command Prompt) rather than `VAR=value ./command`.
 
 Every code example in this documentation that shows a `./juno ...` command has a Windows
-equivalent using `juno.bat` with these substitutions; see the [CLI reference](#ch-3-1) pages for side-by-side examples.
+equivalent using `juno.bat` with these substitutions; see the [CLI reference](#ch-3-1) pages for
+side-by-side examples.
 
 ## GPU support
 
-CUDA GPU acceleration is supported on Windows (NVIDIA only). ROCm is Linux-only, so AMD GPU
-acceleration and the AMD GPU test suite are not available on Windows. CPU-only inference works
-identically on both platforms.
+On Windows, Juno runs on the CPU. The CUDA backend loads the Linux library names only, so it does
+not find the CUDA runtime on Windows, and ROCm is Linux-only; the GPU flags of
+[Chapter 3.2](#ch-3-2) have no effect there. CUDA support for Windows is planned. CPU inference,
+LoRA training on the CPU, merge, the REST API and vision work as on Linux.
 
 ## See also
 
