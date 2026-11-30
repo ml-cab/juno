@@ -16,7 +16,7 @@ the chapter that explains them.
 | `--heap SIZE` | derived | all | `HEAP` | JVM heap per JVM, for example `8g`. Unset: model file size x1.5 + 2 GiB, clamped to 4g..48g (4g with `--hf`). See [Chapter 1.4](#ch-1-4) |
 | `--nodes N` | `3` | local | `NODES` | Number of in-process shards |
 | `--pType pipeline\|tensor` | `pipeline` | cluster, test | `PTYPE` | Parallelism type. See [Chapter 2.2](#ch-2-2) |
-| `--dtype FLOAT32\|FLOAT16\|INT8` | `FLOAT16` | cluster, local | `DTYPE` | Activation wire format between nodes |
+| `--dtype FLOAT32\|FLOAT16\|INT8` | `FLOAT16` | cluster, local | `DTYPE` | Activation wire format between nodes. The launchers also accept the shorthands `--float32`, `--float16` (or `--fp16`) and `--int8` |
 | `--byteOrder BE\|LE` | `BE` | cluster | `BYTE_ORDER` | Activation byte order; must match across all JVMs (propagated by the launchers) |
 | `--threads N` | all processors | cluster, local, lora | `JUNO_THREADS` | CPU matmul threads per JVM; cluster nodes default to an even share of the cores. A value that is not a positive integer is refused. See [Chapter 13.7](#ch-13-7) |
 | `--cpu` | (off) | cluster, local | `JUNO_USE_GPU=false` | Force CPU inference. Does not enable LoRA mode |
