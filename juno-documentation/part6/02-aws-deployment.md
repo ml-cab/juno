@@ -46,6 +46,12 @@ quota increase the `setup` command will fail with `InsufficientInstanceCapacity`
 `VcpuLimitExceeded` errors at launch time. Request the increase before running `setup`; approval
 usually takes a few minutes to a few hours.
 
+An account on the AWS free plan cannot launch GPU instances at all, whatever its quotas: a
+`setup` on such an account fails at launch. Upgrade the account to the paid plan first (Billing
+and Cost Management console, "Upgrade plan"); remaining free-plan credits still apply to the
+bill. GPU instances are billed per hour while running: `stop` the cluster between runs and
+`teardown` when done.
+
 For Nvidia hardware `g4dn.xlarge`:
 
 ```
@@ -58,7 +64,7 @@ For Radeon hardware `g4ad.2xlarge`:
 aws service-quotas request-service-quota-increase   --service-code ec2   --quota-code L-1216C47A   --desired-value 60   --region eu-north-1
 ```
 
-The responce is like:
+The response looks like:
 
 ```
 {

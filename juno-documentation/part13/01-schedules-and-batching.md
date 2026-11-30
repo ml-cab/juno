@@ -69,6 +69,9 @@ A prompt is processed in windows of up to `--prefill-batch` tokens.
   other requests' time to first token low; on a cluster the nodes prefill one token per call.
 - An explicit `N` overrides the default on any surface; `1` gives per-token windows.
   `--prefill single` replaces windowed prefill with the original per-token loop, for comparison.
+- Under `continuous`, `-Djuno.continuous.mixedPrefill=false` (or `0`) prefills each prompt whole
+  when it is admitted, instead of in chunks mixed with other requests' decode steps. It is kept for
+  comparison; the startup log says when it is in effect.
 
 ## See also
 
