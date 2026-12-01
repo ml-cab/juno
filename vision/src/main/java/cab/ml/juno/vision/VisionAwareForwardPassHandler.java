@@ -96,6 +96,9 @@ public final class VisionAwareForwardPassHandler implements ForwardPassHandler {
      */
     private final java.util.Set<String> requestsWithImages = ConcurrentHashMap.newKeySet();
 
+    /** Where each prefill window of a request starts in its image; see {@link ImageTokenCursor}. */
+    private final ImageTokenCursor cursor = new ImageTokenCursor();
+
     /**
      * @param textHandler           underlying text-only forward-pass handler
      * @param imageTokenId          special token ID used to mark image positions;
@@ -141,6 +144,7 @@ public final class VisionAwareForwardPassHandler implements ForwardPassHandler {
             throw new IllegalArgumentException("requestId must not be blank");
         if (patchVectors == null || patchVectors.length == 0)
             throw new IllegalArgumentException("patchVectors must not be empty");
+        cursor.clear(requestId);
         patchEmbeddings.put(requestId, patchVectors);
         requestsWithImages.add(requestId);
     }
@@ -151,6 +155,7 @@ public final class VisionAwareForwardPassHandler implements ForwardPassHandler {
      */
     public void releaseVisionEmbeddings(String requestId) {
         patchEmbeddings.remove(requestId);
+        cursor.clear(requestId);
     }
 
     // ── ForwardPassHandler ────────────────────────────────────────────────
@@ -159,6 +164,12 @@ public final class VisionAwareForwardPassHandler implements ForwardPassHandler {
      * Batched prefill: build the initial activation matrix for the whole window
      * with vision patch vectors spliced in for image-token positions, then delegate
      * the full batch to the wrapped handler in one call.
+     *
+     * <p>A prompt longer than {@code --prefill-batch} arrives as several windows of
+     * the same request, in position order. Patch numbering continues across them
+     * ({@link ImageTokenCursor}): an image token takes the patch whose index is the
+     * number of image tokens before it in the whole prompt, the same patch a single
+     * window or the per-token {@link #forward} path gives it.
      *
      * <p>Building the activation matrix is O(windowSize * hiddenDim) — negligible
      * next to the transformer matmuls that follow. The key benefit is that the
@@ -189,7 +200,10 @@ public final class VisionAwareForwardPassHandler implements ForwardPassHandler {
                 + " patchesAvailable=" + patches.length
                 + " imageTokenId=" + imageTokenId
                 + " tokenIdsNull=" + (tokenIds == null));
-        float[] flatActivations = buildWindowActivationsWithVision(tokenIds, patches, W);
+        int firstPatch = cursor.imagesBefore(request.requestId(), request.startPosition());
+        float[] flatActivations = buildWindowActivationsWithVision(tokenIds, patches, W, firstPatch);
+        cursor.windowDone(request.requestId(), request.startPosition() + W,
+                firstPatch + countImageTokens(tokenIds, W));
 
         BatchForwardRequest activationsReq = BatchForwardRequest.withActivations(
                 request.requestId(), flatActivations, W, request.startPosition());
@@ -214,14 +228,17 @@ public final class VisionAwareForwardPassHandler implements ForwardPassHandler {
      * 2026-07-12 this used a zero vector for every text token, which silently
      * fed the model 600+ meaningless positions and produced incoherent output
      * even once the image itself was correctly seen.)
+     *
+     * @param firstPatch the patch index of the window's first image token: the
+     *                   number of image tokens before the window in the prompt
      */
-    private float[] buildWindowActivationsWithVision(int[] tokenIds, float[][] patches, int W) {
+    private float[] buildWindowActivationsWithVision(int[] tokenIds, float[][] patches, int W, int firstPatch) {
         if (tokenIds == null) {
             // Should not happen: forwardBatch guards against null tokenIds
             throw new IllegalStateException("buildWindowActivationsWithVision called with null tokenIds");
         }
         float[] flat = new float[W * hiddenDim];
-        int patchIdx  = 0;
+        int patchIdx  = firstPatch;
         int imgCount  = 0;
         int textCount = 0;
         for (int b = 0; b < W; b++) {
@@ -249,8 +266,17 @@ public final class VisionAwareForwardPassHandler implements ForwardPassHandler {
                 + " textTokens=" + textCount
                 + " totalWindow=" + W
                 + " patchesAvailable=" + patches.length
-                + " patchesConsumed=" + patchIdx);
+                + " firstPatch=" + firstPatch
+                + " nextPatch=" + patchIdx);
         return flat;
+    }
+
+    private int countImageTokens(int[] tokenIds, int W) {
+        int n = 0;
+        for (int b = 0; b < W; b++)
+            if (tokenIds[b] == imageTokenId)
+                n++;
+        return n;
     }
 
     @Override
@@ -357,6 +383,7 @@ public final class VisionAwareForwardPassHandler implements ForwardPassHandler {
     @Override
     public void evict(String requestId) {
         requestsWithImages.remove(requestId);
+        cursor.clear(requestId);
         textHandler.evict(requestId);
     }
 
@@ -407,6 +434,7 @@ public final class VisionAwareForwardPassHandler implements ForwardPassHandler {
     @Override
     public long restoreKv(String requestId, KvSessionStamp stamp, java.nio.file.Path file) throws java.io.IOException {
         requestsWithImages.remove(requestId); // the restored KV is text only
+        cursor.clear(requestId);
         return textHandler.restoreKv(requestId, stamp, file);
     }
 

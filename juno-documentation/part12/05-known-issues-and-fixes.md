@@ -252,6 +252,25 @@ integer kernels that later became the default for every quantized matmul (see
 [CPU tuning](#ch-13-7)) cover vision prefill too, and the vision encoder runs on the same
 `--threads` pool.
 
+### FIXED: windowed prefill fed every window the image's first patches
+
+**Symptom:** with batched prefill (the default), a vision request described only the image's
+top-left corner. A photo of a man biting an apple against a blue backdrop was captioned as "a blue
+background with the words blue and green". The same request with `--prefill single`, or with
+`--prefill-batch` at least as long as the prompt, gave a correct caption. The result did not depend
+on the CPU's vector width.
+**Cause:** batched prefill runs a long prompt in windows of `--prefill-batch` tokens (32 by
+default). The vision handler numbered image patches from 0 in every window, so each window that
+held image positions received the image's first patches again; with moondream2's 729 patches, the
+model saw only the top-left strip of the image.
+**Fix:** patch numbering continues across a request's windows: an image position receives the
+patch whose index is the number of image positions before it in the whole prompt, whatever the
+window size and on both schedules. A window that does not start where an earlier window of the
+same request ended fails the request instead of splicing patches it cannot place. A unit test
+checks that 32-, 7- and 1-token windows splice exactly what one window does, and the hardware
+validation kit's `vision.content.moondream2` probe checks that a fixed photo's caption names the
+child and the fruit at the centre of the picture, at `--prefill-batch` 32 and 1024.
+
 ## Tracing method for future vision hangs
 
 This environment's JRE ships the `jdk.jfr` module but no `jfr` CLI tool. A single-file-source
