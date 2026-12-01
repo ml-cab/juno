@@ -1,5 +1,22 @@
 ## Status 
 
+**Session 154** - Vision requests see the whole image again under windowed prefill
+
+- **Fixed.** Since batched prefill began running long prompts in `--prefill-batch` windows (32 tokens by default),
+  the vision handler numbered image patches from 0 in every window, so every window that held image positions
+  received the image's first patches again: moondream2 saw only the top-left strip of a photo and described that
+  (a man biting an apple against a blue backdrop came back as "a blue background"). Patch numbering now continues
+  across a request's windows, giving each image position the patch it receives in a single window, on both
+  schedules. A window that does not start where an earlier window of the same request ended fails the request
+  rather than splice patches it cannot place. `--prefill single`, and a `--prefill-batch` at least as long as the
+  prompt, were never affected; the CPU's vector width played no part.
+- **Tests.** A vision unit test checks that 32-, 7- and 1-token windows splice exactly the activations of one window
+  over the whole prompt; it fails against the previous numbering. The hardware validation kit gains
+  `vision.content.moondream2` (in the `cpu` and `all` suites): a fixed photo of a family at a kitchen counter,
+  captioned at `--prefill-batch` 32 and 1024, must be described as showing a child and fruit; with the previous
+  numbering the 32-token run described only the shelves behind them. The existing vision probe prefills one token
+  at a time and could not see this.
+
 **Session 153** - A twelfth live check, prompts shared across requests; corrected docs
 
 - **Checks.** `./juno test` and the real-model integration test run a twelfth check, prompts shared across requests:
