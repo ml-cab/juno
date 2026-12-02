@@ -2,7 +2,10 @@
 # 6.2. AWS Deployment
 
 `juno-deploy.sh` is the unified cluster lifecycle script for AWS. It handles bootstrap, start,
-stop, teardown, and status for a full Juno cluster on EC2.
+stop, teardown, and status for a full Juno cluster on EC2. It lives with `launcher.sh` and `make-ami.sh`
+in the public [`juno-test-kit`](https://github.com/ml-cab/juno-test-kit) repository under `scripts/aws/`;
+clone it beside your `juno` checkout and run the commands below from that folder (`JUNO_ROOT` points
+the scripts at another `juno` checkout).
 
 ```mermaid
 stateDiagram-v2
@@ -129,7 +132,7 @@ you > /train-qa What is my name? A: Dima
 you > /save
 
 # Deploy to AWS with adapter
-cd scripts/aws
+cd ../juno-test-kit/scripts/aws
 ./launcher.sh juno-deploy.sh setup \
   --instance-type m7i-flex.large \
   --model-url https://huggingface.co/.../tinyllama-1.1b-chat-v1.0-q4_k_m.gguf \

@@ -5,7 +5,8 @@ Run `juno-master` as the coordinator and `juno-node` on each worker, connected b
 or your own process manager). Parallelism modes and byte-order flags match the local cluster
 harness behavior described in [Cluster mode](#ch-3-4); topology and
 components are in [Distributed inference](#ch-2-2). The AWS
-automation under `scripts/aws/` is optional cloud packaging of the same two roles; see
+automation under `scripts/aws/` of the public [`juno-test-kit`](https://github.com/ml-cab/juno-test-kit)
+repository is optional cloud packaging of the same two roles; see
 [AWS deployment](#ch-6-2) if you want that instead of managing hosts directly.
 
 ## Roles

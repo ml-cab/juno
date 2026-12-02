@@ -159,7 +159,7 @@ and [4.5 Merging Adapters](https://ml.cab/juno-documentation/merging-adapters/).
 ```
 
 Across hosts, run `juno-master` as the coordinator and `juno-node` on each worker over gRPC. AWS
-automation scripts are provided under `scripts/aws/`.
+automation scripts are provided in the [`juno-test-kit`](https://github.com/ml-cab/juno-test-kit) repository under `scripts/aws/`.
 
 See [3.4 Cluster Mode](https://ml.cab/juno-documentation/cluster-mode/),
 [6.1 On-Prem Cluster](https://ml.cab/juno-documentation/on-prem-cluster/)

@@ -40,7 +40,7 @@ import java.util.stream.IntStream;
  * <li>{@code d-int-gemm}: {@link CpuIntegerGemm}, the cache-blocked Vector API
  * integer matmul.</li>
  * </ul>
- * Run via {@code juno-test-kit/performance-tests/cpu-prefill-kernel-variants.sh}.
+ * Run via {@code juno-test-kit/scripts/performance-tests/cpu-prefill-kernel-variants.sh}.
  */
 public final class CpuPrefillKernelVariantMicrobench {
 
