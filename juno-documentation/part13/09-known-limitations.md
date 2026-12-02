@@ -70,6 +70,16 @@ applies; nothing here is silently ignored. Chapters that describe the feature li
   ([Chapter 3.5](#ch-3-5)).
 - **DoRA norm refresh** has no performance gate.
 
+## Clusters
+
+- **Tensor parallelism does not slice weights.** With `--pType tensor` every node loads and runs
+  the whole model and the coordinator sums the N complete logit vectors: N times the memory and
+  compute of one node, no speedup, and sampling sharper than a single node's at temperatures above
+  zero ([Chapter 2.2](#ch-2-2)). The launch and `juno-master` print a warning saying so. Use
+  `--pType pipeline` to split a model.
+- **A lost node fails the request.** There is no retry or failover between nodes, and cluster
+  membership is fixed at launch.
+
 ## Vision
 
 - Vision is served in `local` mode only; see [Part 12](#ch-12-1) for its own list.

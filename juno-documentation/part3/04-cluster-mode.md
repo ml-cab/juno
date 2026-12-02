@@ -9,8 +9,10 @@ internally.
 
 - **`pipeline`** (default): contiguous layer blocks, serial activation flow node-1 to node-2 to
   node-3.
-- **`tensor`**: every node holds all layers but only a horizontal weight slice; the coordinator
-  broadcasts tokens to all nodes in parallel and reduces partial logit vectors (AllReduce).
+- **`tensor`**: the coordinator broadcasts tokens to all nodes in parallel and sums the logit
+  vectors they return. Weight slicing is not implemented: every node loads and runs the whole
+  model, so this mode costs N times the memory and compute of one node and gives no speedup.
+  The launch prints a warning saying so. See [Distributed inference](#ch-2-2).
 
 ```bash
 # Pipeline-parallel (default)

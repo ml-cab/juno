@@ -1,6 +1,6 @@
 # Juno 0.1.2 Release Notes
 
-Juno is a pure-Java distributed LLM inference/fine-tuning engine — GGUF loading, pipeline/tensor parallel across JVM nodes via gRPC, CUDA/ROCm acceleration through the Panama FFI (`java.lang.foreign`), LoRA training built in, and an OpenAI-compatible REST API via Javalin. Requires JDK 25+, Maven 3.9+. Full documentation: [juno-documentation](https://ml.cab/juno-documentation).
+Juno is a pure-Java distributed LLM inference/fine-tuning engine — GGUF loading, pipeline/tensor parallel across JVM nodes via gRPC, CUDA/ROCm acceleration through the Panama FFI (`java.lang.foreign`), LoRA training built in, and an OpenAI-compatible REST API via Javalin. Requires JDK 25+, Maven 3.8+. Full documentation: [juno-documentation](https://ml.cab/juno-documentation).
 
 **Juno 0.1.2 — the inference engine**
 

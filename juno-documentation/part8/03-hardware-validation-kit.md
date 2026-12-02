@@ -7,7 +7,7 @@ volunteers with hardware the maintainers lack: another CPU vector width, an AMD 
 macOS, arm64. It lives in its own public repository,
 [`juno-test-kit`](https://github.com/ml-cab/juno-test-kit), whose README is the tester's guide.
 
-The tester needs JDK 25+ and Maven 3.9+ and nothing else: the launcher is a Java source file the
+The tester needs JDK 25+ and Maven 3.8+ and nothing else: the launcher is a Java source file the
 JDK runs before anything is built. It checks the JDK, Maven, free disk and network, builds Juno and
 the kit, detects the machine (OS, CPU and its feature flags, the JVM's vector widths, RAM, GPUs and
 Juno's own CUDA and ROCm probe), and lists each probe as runnable or not, with the reason.

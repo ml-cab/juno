@@ -5,7 +5,7 @@
 Distributed LLM inference and fine-tuning. Pure Java. No Python, no GIL, no Spring.
 
 [![Java 25+](https://img.shields.io/badge/Java-25%2B-007396?logo=openjdk&logoColor=white)](https://openjdk.org/)
-[![Maven](https://img.shields.io/badge/Build-Maven%203.9%2B-C71A36?logo=apachemaven&logoColor=white)](https://maven.apache.org/)
+[![Maven](https://img.shields.io/badge/Build-Maven%203.8%2B-C71A36?logo=apachemaven&logoColor=white)](https://maven.apache.org/)
 [![CUDA](https://img.shields.io/badge/GPU-CUDA%2012.x-76B900?logo=nvidia&logoColor=white)](https://developer.nvidia.com/cuda-toolkit)
 [![ROCm](https://img.shields.io/badge/GPU-ROCm%206%2B-ED1C24?logo=amd&logoColor=white)](https://rocm.docs.amd.com/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue)](LICENSE)
@@ -17,19 +17,20 @@ acceleration via Panama FFI. No Python runtime, no sidecar processes.
 
 Features:
 
-- [Distributed Inference](https://ml.cab/juno-documentation/distributed-inference/): pipeline and tensor parallelism over gRPC
+- [Distributed Inference](https://ml.cab/juno-documentation/distributed-inference/): pipeline parallelism over gRPC (a tensor-parallel mode exists but does not slice weights yet)
 - [GPU Acceleration](https://ml.cab/juno-documentation/gpu-acceleration/): CUDA 12.x + cuBLAS, ROCm 6+ + rocBLAS
 - [LoRA Fine-Tuning](https://ml.cab/juno-documentation/concepts/): GPU training, DoRA, GGUF merge
 - [OpenAI-Compatible API](https://ml.cab/juno-documentation/openai-compatible-api/) and Juno-native REST API
 - [Programmatic API](https://ml.cab/juno-documentation/programmatic-api/): via JVM facade: `JunoPlayer`, `LoraTrainer`, `JunoHttpClient`
 - Observability: [JFR events](https://ml.cab/juno-documentation/jfr-and-metrics/), per-node health dash-board
 - [Supported Models](https://ml.cab/juno-documentation/supported-models/) and quantizations
-- [Performance reports](https://ml.cab/juno_test_matrix.html)
+- [Vision (image-to-text)](https://ml.cab/juno-documentation/overview-1/): LLaVA-1.5/1.6, llava-phi-3-mini, moondream2
+- [Hardware validation kit](https://github.com/ml-cab/juno-test-kit): Juno's checks and readings on your machine, and the published runs
 
 ## 1.1 What's new in 0.1.2
 
 - **Vision (image-to-text):** LLaVA-1.5/1.6, llava-phi-3-mini and moondream2 over `POST /v1/vision/chat`.
-  See [Part 12](juno-documentation/part12/01-overview.md) of the documentation.
+  See [12.1 Vision Overview](https://ml.cab/juno-documentation/overview-1/).
 - **GPU (CUDA):** partial layer offload that fits large models on small cards, packed K-quant weights,
   GPU attention, and whole decode layers and prefill windows running on the device. All on by default.
   See [GPU Tuning](https://ml.cab/juno-documentation/gpu-tuning/).
@@ -95,37 +96,37 @@ git clone https://github.com/ml-cab/juno.git && cd juno
 mvn clean package -DskipTests
 ```
 
-Download a `.gguf` or `.llamafile` then run the interactive `console`:
+Run the interactive console. `--hf` downloads a GGUF from the Hugging Face Hub into
+`~/.cache/juno/models/`; an interrupted download resumes, and a cached file is reused on the next run.
 
 Linux / macOS:
-
-```
-./juno local --model-path models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf
-```
-
-or Windows:
-
-```
-juno.bat local --model-path models\tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf
-```
-
-Or skip the manual download — `--hf` resolves a Hugging Face Hub repo to a local GGUF (cached
-under `~/.cache/juno/models`, resume + reuse on re-run, no Python dependency):
 
 ```
 ./juno local --hf TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF:Q4_K_M
 ```
 
-REST alongside the REPL via setting `api-port`
+or Windows:
 
 ```
-./juno local --model-path models/... --api-port 8080
+juno.bat local --hf TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF:Q4_K_M
 ```
 
-LoRA training is a separate mode with various artificial options :
+A local `.gguf` or `.llamafile` is loaded with `--model-path` instead:
 
 ```
-./juno lora --model-path models/...
+./juno local --model-path models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf
+```
+
+REST API beside the console, on the port given by `--api-port`:
+
+```
+./juno local --hf TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF:Q4_K_M --api-port 8080
+```
+
+LoRA training is a separate console mode:
+
+```
+./juno lora --hf TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF:Q4_K_M
 ```
 
 Merge a trained adapter into a stand-alone GGUF:
@@ -138,22 +139,30 @@ Import a GGUF LoRA adapter into Juno's `.lora` format, or play back one or more 
 
 ```
 ./juno lora-import --gguf adapter.gguf --out adapter.lora
-./juno local --model-path models/... --lora-play adapter.lora:0.5,other.lora:1.0
+./juno local --hf TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF:Q4_K_M --lora-play adapter.lora:0.5,other.lora:1.0
 ```
 
 ![Juno local console running TinyLlama-1.1B, with CPU and memory usage shown alongside](assets/juno-local-demo.gif)
 
 See [1.2 Quickstart: Local](https://ml.cab/juno-documentation/quickstart-local/),
+[3.9 Models: Hugging Face, Chat Templates, Inspection](https://ml.cab/juno-documentation/models-and-templates/),
 [Part 3. CLI Reference](https://ml.cab/juno-documentation/commands/),
 [4.3 Training Guide](https://ml.cab/juno-documentation/training-guide/),
 and [4.5 Merging Adapters](https://ml.cab/juno-documentation/merging-adapters/).
 
 ### 2.3 On-prem and cloud orchestration
 
-Run `juno-master` as the coordinator and `juno-node` on each worker over gRPC. AWS automation
-scripts are provided under `scripts/aws/`.
+`./juno cluster` forks node JVMs on one host and connects them over gRPC:
 
-See [6.1 On-Prem Cluster](https://ml.cab/juno-documentation/on-prem-cluster/)
+```
+./juno cluster --hf TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF:Q4_K_M
+```
+
+Across hosts, run `juno-master` as the coordinator and `juno-node` on each worker over gRPC. AWS
+automation scripts are provided under `scripts/aws/`.
+
+See [3.4 Cluster Mode](https://ml.cab/juno-documentation/cluster-mode/),
+[6.1 On-Prem Cluster](https://ml.cab/juno-documentation/on-prem-cluster/)
 and [6.2 AWS Deployment](https://ml.cab/juno-documentation/aws-deployment/).
 
 ## 3. Modules
@@ -182,17 +191,19 @@ Full documentation reference: **[ml.cab/juno-documentation](https://ml.cab/juno-
 | Topic | Page |
 |---|---|
 | Requirements | [1.1 Requirements](https://ml.cab/juno-documentation/requirements/) |
-| Quickstart: Local | [1.2 Quickstart: Local](https://ml.cab/juno-documentation/quickstart-local/) |
+| Quickstart: Local | [1.2 Quickstart: Local Player](https://ml.cab/juno-documentation/quickstart-local/) |
 | Quickstart: JVM | [1.3 Quickstart: JVM Embedding](https://ml.cab/juno-documentation/quickstart-jvm-embedding/) |
 | Supported models | [1.4 Supported Models](https://ml.cab/juno-documentation/supported-models/) |
+| Architecture | [2.1 Overview](https://ml.cab/juno-documentation/overview/) |
 | CLI flags | [3.2 Flags](https://ml.cab/juno-documentation/flags/) |
 | Serving and tuning | [Part 13](https://ml.cab/juno-documentation/schedules-and-batching/) |
 | Known limitations | [13.9 Known Limitations](https://ml.cab/juno-documentation/known-limitations/) |
 | LoRA training | [4.3 Training Guide](https://ml.cab/juno-documentation/training-guide/) |
 | REST API | [5.2 OpenAI-Compatible API](https://ml.cab/juno-documentation/openai-compatible-api/) |
+| Vision | [12.1 Overview](https://ml.cab/juno-documentation/overview-1/) |
 | On-prem cluster | [6.1 On-Prem Cluster](https://ml.cab/juno-documentation/on-prem-cluster/) |
 | AWS deployment | [6.2 AWS Deployment](https://ml.cab/juno-documentation/aws-deployment/) |
-| Windows | [6.3 Windows](https://ml.cab/juno-documentation/windows/) |
+| Windows | [6.3 Windows Notes](https://ml.cab/juno-documentation/windows/) |
 | Performance | [7.2 Performance Methodology](https://ml.cab/juno-documentation/performance-methodology/) |
 | Contributing | [10.1 Contributing](https://ml.cab/juno-documentation/contributing/) |
 | Legal | [9.1 License and Patents](https://ml.cab/juno-documentation/license-and-patents/) |
@@ -204,7 +215,7 @@ Full documentation reference: **[ml.cab/juno-documentation](https://ml.cab/juno-
 
 ## Requirements
 
-JDK 25+, Maven 3.9+. GPU nodes (Linux): CUDA 12.x + NVIDIA driver or ROCm 6+ + AMD driver. CPU-only
+JDK 25+, Maven 3.8+. GPU nodes (Linux): CUDA 12.x + NVIDIA driver or ROCm 6+ + AMD driver. CPU-only
 inference requires neither.
 
 Windows: `juno.bat` at the project root requires JDK 25+ on `PATH` or `JAVA_HOME` set; on Windows

@@ -89,7 +89,7 @@ The analysis below evaluates the current Juno codebase against the obligations t
 
 **Requirement:** Providers of high-risk AI systems must establish, implement, document, and maintain a risk management system covering the full model lifecycle: identification of known and reasonably foreseeable risks, evaluation of residual risk, and post-market monitoring.
 
-**Current state:** Not present. Juno has a `CircuitBreaker` and `HealthReactor` for operational fault tolerance and a `FaultTolerantPipeline` for node failure recovery. These are infrastructure resilience features, not risk management in the regulatory sense. There is no risk register, no risk assessment documentation, no process for evaluating misuse scenarios.
+**Current state:** Not present. Juno contains a `CircuitBreaker`, a `HealthReactor` and a `FaultTolerantPipeline` for node failure recovery, but they are not wired into production: a lost node fails the request. Even when wired, they are infrastructure resilience features, not risk management in the regulatory sense. There is no risk register, no risk assessment documentation, no process for evaluating misuse scenarios.
 
 **Gap: HIGH** for high-risk deployments. Operators must build and maintain this entirely outside the engine.
 
@@ -166,7 +166,7 @@ The analysis below evaluates the current Juno codebase against the obligations t
 
 **Current state:**
 
-- **Robustness:** The `FaultTolerantPipeline` handles node failure and retry. The `HealthReactor`/`CircuitBreaker` handles node health degradation. These are solid operational features.
+- **Robustness:** `FaultTolerantPipeline` (node failure and retry) and `HealthReactor`/`CircuitBreaker` (node health degradation) are built and unit-tested but not wired into production; a lost node fails the request today.
 - **Accuracy:** No accuracy benchmarks, evaluation pipelines, or performance declarations exist in the codebase.
 - **Cybersecurity:** Juno exposes an unauthenticated HTTP API by default. `InferenceApiServer` (Javalin) has no authentication, rate limiting beyond the `RequestScheduler` queue, input sanitisation, or TLS configuration built in. The deployment scripts (`juno-deploy.sh`) handle AWS security group configuration externally, but the engine itself has no security layer.
 
@@ -189,7 +189,7 @@ The analysis below evaluates the current Juno codebase against the obligations t
 | Transparency to deployers | 13 | High | Engineering docs only | MEDIUM |
 | Cybersecurity / authentication | 15 | High | Not built in | MEDIUM |
 | GPAI obligations (merge/distribute) | 53–55 | GPAI | Operator guidance missing | MEDIUM |
-| Operational robustness | 15 | High | Strong (circuit breaker, FTP) | LOW |
+| Operational robustness | 15 | High | Partial (fault tolerance built, not wired) | MEDIUM |
 
 ---
 
@@ -197,7 +197,7 @@ The analysis below evaluates the current Juno codebase against the obligations t
 
 Several existing features align with regulatory intent:
 
-- **Circuit breaker and fault-tolerant pipeline** (`CircuitBreaker`, `FaultTolerantPipeline`) support the reliability and human oversight goals of Article 15 and 14.
+- **Circuit breaker and fault-tolerant pipeline** (`CircuitBreaker`, `FaultTolerantPipeline`) would support the reliability and human oversight goals of Article 15 and 14 once wired into production; today a lost node fails the request.
 - **JFR instrumentation** with five custom event types is a strong observability foundation that can be extended into compliance logging without architectural change.
 - **Session ID** (`x_juno_session_id`) and completion ID (`chatcmpl-*`) in the API layer are building blocks for an audit trail.
 - **Open-source Apache 2.0 licence** aligns with the Act's encouragement of open-source approaches and the reduced obligations that apply to open-source infrastructure tools (Article 25(2)).
@@ -234,7 +234,7 @@ Expose a review-queue mode in `RequestScheduler` for operators who need to inter
 
 Juno, as an open-source LLM inference engine, does not itself constitute an AI system or GPAI model under the EU AI Act. The regulatory obligations fall on the entity that operates Juno in production to serve end users or downstream systems.
 
-The engine is technically sophisticated and operationally well-designed. Its fault tolerance, observability, and structured API make it a credible foundation for compliant deployments. Article 50 AI disclosure is now implemented (`AiDisclosure`, wired into the OpenAI-compatible API, the native inference API, the embedded console, and the REPL banners). The codebase still provides no audit logging, no authentication, no human oversight hooks, and no data governance for the LoRA training pipeline.
+The engine is technically sophisticated and operationally well-designed. Its observability and structured API make it a credible foundation for compliant deployments. Article 50 AI disclosure is now implemented (`AiDisclosure`, wired into the OpenAI-compatible API, the native inference API, the embedded console, and the REPL banners). The codebase still provides no audit logging, no authentication, no human oversight hooks, and no data governance for the LoRA training pipeline.
 
 An operator deploying Juno in a limited-risk context (general chat assistant) no longer faces the Article 50 gap out of the box. An operator deploying Juno in a high-risk context (employment screening, credit, healthcare triage, etc.) would still face the full Chapter III obligation set and would need to build substantial compliance infrastructure on top of the current engine.
 

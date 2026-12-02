@@ -212,8 +212,8 @@ public final class TensorParallelPipelineClient implements InferencePipeline {
 	 * Load a tensor-parallel shard onto each node in parallel.
 	 *
 	 * Every node receives the full layer range [startLayer, endLayer] plus its
-	 * unique tensorRank and the shared tensorWorldSize. The node uses its rank to
-	 * slice the attention head and FFN weight matrices at inference time.
+	 * unique tensorRank and the shared tensorWorldSize. No node reads its rank
+	 * yet: every node loads and runs the full model (see the class comment).
 	 *
 	 * Loading is fully parallel — total time is bounded by the slowest node.
 	 */

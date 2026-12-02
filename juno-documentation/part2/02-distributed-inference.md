@@ -52,12 +52,13 @@ what a cluster supports and what it refuses.
 
 ### Tensor parallel (`--pType tensor`)
 
-Every node holds all transformer layers but only a horizontal slice of the weight matrices:
-attention heads `[headStart, headEnd)` and a proportional FFN width slice. The coordinator
-broadcasts the input token embedding to all nodes simultaneously, collects partial logit
-vectors, and reduces them via element-wise sum (star AllReduce). Adding nodes increases
-throughput and reduces per-node memory pressure. Cost: one broadcast + N parallel gRPC calls
-per decode step.
+**Current state: no weight slicing, no speedup.** The transport and the reduction are built,
+but the per-layer weight slicing is not. Each node receives a rank, and no node uses it: every
+node loads the whole model, runs all layers on all attention heads, and returns a complete logit
+vector. The coordinator broadcasts the same tokens to every node, then adds the N returned
+vectors element by element (star AllReduce). The cost is therefore N times the memory and the
+compute of one node, for the same output speed or less. Use pipeline parallelism to split a
+model across nodes.
 
 ```mermaid
 flowchart TB
@@ -66,25 +67,29 @@ flowchart TB
     Coord -->|broadcast| N3
 
     subgraph N1["Node 1 (rank 0)"]
-        A1["All 22 layers heads 0-10"]
+        A1["Full model: all layers, all heads"]
     end
     subgraph N2["Node 2 (rank 1)"]
-        A2["All 22 layers heads 11-21"]
+        A2["Full model: all layers, all heads"]
     end
-    subgraph N3["Node 3 ... (rank 2)"]
-        A3["All 22 layers heads 22-32"]
+    subgraph N3["Node 3 (rank 2)"]
+        A3["Full model: all layers, all heads"]
     end
 
-    N1 -->|partial logits| Reduce["AllReduce element-wise sum"]
-    N2 -->|partial logits| Reduce
-    N3 -->|partial logits| Reduce
+    N1 -->|complete logits| Reduce["Element-wise sum"]
+    N2 -->|complete logits| Reduce
+    N3 -->|complete logits| Reduce
     Reduce --> Sampler["Sampler"]
 ```
 
-Constraint: `numHeads % nodeCount == 0`.
+Because each node returns complete logits, the sum is N times one node's logits. The greedy
+(argmax) token is the same as a single node's; at a temperature above zero the distribution is
+sharper than a single node's, as if the temperature were divided by N. The shard planner
+requires an even number of attention heads in this mode.
 
-Star AllReduce requires no InfiniBand and no inter-node communication. The coordinator
-collects and sums in O(N x vocabSize).
+Slicing attention heads and FFN width per rank, with a reduction after each layer, is future
+work. Until then, `--pType tensor` exists to exercise the cluster transport, not to scale a
+model.
 
 ## See also
 

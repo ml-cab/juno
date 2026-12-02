@@ -12,7 +12,7 @@ Unified stand-alone launchers sit at the project root: `./juno` on Linux/macOS,
 
 | Command | Description |
 |---------|-------------|
-| `cluster` | 3-node cluster (default command): forked JVMs, real gRPC. Default `--pType pipeline`; use `--pType tensor` for AllReduce mode |
+| `cluster` | 3-node cluster (default command): forked JVMs, real gRPC. Default `--pType pipeline`; `--pType tensor` runs the whole model on every node and sums their logits (no weight slicing, no speedup; see [Chapter 2.2](#ch-2-2)) |
 | `local` | In-process REPL: all transformer shards in one JVM, no forking, no gRPC |
 | `lora` | LoRA fine-tuning REPL: single in-process JVM, adapter persisted to a `.lora` file |
 | `merge` | Bake a trained `.lora` adapter into a new standalone GGUF; no sidecar needed at inference time |

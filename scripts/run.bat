@@ -231,8 +231,8 @@ echo   --hf REPO[:QUANT] download/resolve a GGUF from the Hugging Face Hub
 echo                     (or set JUNO_HF env var); no Python dependency
 echo   --pType pipeline^|tensor  parallelism type (default pipeline)
 echo     pipeline: contiguous layer blocks, serial activation flow
-echo     tensor:   weight-matrix slices, all nodes in parallel (AllReduce)
-echo               Constraint: numHeads %% 3 == 0
+echo     tensor:   every node runs the whole model, coordinator sums the logits;
+echo               no weight slicing, no speedup. Requires an even attention-head count
 echo   --dtype FLOAT32^|FLOAT16^|INT8  (default FLOAT16)
 echo   --float16 / --fp16 / --float32 / --int8
 echo   --byteOrder BE^|LE    activation codec byte order (default BE)
