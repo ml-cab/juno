@@ -35,9 +35,9 @@ flowchart LR
     Coordinator -->|"tokens"| Client
 ```
 
-A single GGUF model file is split across one or more node JVMs, either by depth (pipeline
-parallel) or by width (tensor parallel); see [Distributed inference](#ch-2-2) for both
-strategies. The coordinator JVM never runs model math itself: it tokenizes, schedules, samples,
+A single GGUF model file is split across one or more node JVMs by depth (pipeline parallel).
+A tensor-parallel mode also exists, but it does not split the model yet: every node runs the
+whole model. See [Distributed inference](#ch-2-2) for both. The coordinator JVM never runs model math itself: it tokenizes, schedules, samples,
 and streams tokens back to the client.
 
 ## What is in this section

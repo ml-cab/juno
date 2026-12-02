@@ -20,6 +20,10 @@ import java.io.Serializable;
 /**
  * Tensor-parallel shard assignment for a single node.
  *
+ * <p><b>Current state.</b> No handler reads the rank, so no node slices its
+ * weights: every node loads and runs the full model and returns complete
+ * logits, which the coordinator sums. The slices below are the intended design.
+ *
  * In tensor-parallel mode every node holds the full layer range [0,
  * totalLayers) but computes only a horizontal slice of the weight matrices:
  * attention heads [headStart, headEnd) where headStart = tensorRank * (numHeads

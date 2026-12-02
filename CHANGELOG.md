@@ -1,5 +1,39 @@
 ## Status 
 
+**Session 155** - Tensor parallelism described as it is, a startup warning for it; Maven 3.8; `--hf` first in the README
+
+- **Tensor parallelism, corrected.** The documentation, the launcher help and the code comments described
+  `--pType tensor` as giving each node a slice of the attention heads and FFN width. No handler reads the rank it
+  is given: every node loads and runs the whole model and the coordinator sums the N complete logit vectors, so the
+  mode costs N times one node's memory and compute and gives no speedup; the greedy token is unchanged and sampling
+  above temperature 0 is sharper than on one node. Chapters 2.1, 2.2, 3.1 and 3.4 now say so, 13.9 Known Limitations
+  gains a Clusters section (also stating that a lost node fails the request and membership is fixed at launch), and
+  the 0.1.0 release notes carry a correction. The `run.sh` / `run.bat` help gave the constraint as
+  `numHeads % 3 == 0`; the shard planner requires an even head count, and the help now says that.
+- **Startup warning.** Every tensor-parallel launch states the above: the console prints it on both cluster launch
+  paths and `juno-master` logs it (`TensorParallelNotice`). Pipeline launches print nothing new.
+- **Fault tolerance, corrected.** The EU AI Act chapter credited `FaultTolerantPipeline` and the circuit breaker with
+  handling node failure. They are built and unit-tested but not wired into production; the chapter now says so and
+  rates operational robustness Partial instead of Strong.
+- **Maven 3.8.** Building from source needs Maven 3.8 or later; it was stated as 3.9, which the build never needed
+  (every build plugin requires 3.6.3 or later, and the full build and tests pass on 3.8.7). The README, chapters
+  1.1, 8.1 and 8.3, the 0.1.2 release notes and the hardware validation kit's launchers and messages say 3.8 now.
+- **README.** `--hf` is the first way to get a model in every console example (local, Windows, REST, LoRA,
+  playback, and a new `./juno cluster` example); `--model-path` is the alternative for a local file. Every
+  documentation link points at the published book (`https://ml.cab/juno-documentation/<page>/`); the relative link to
+  Part 12 is replaced, the vision chapter, Architecture and the hardware validation kit are listed, and the link to an
+  outdated performance page is removed.
+- **Workspace checkout.** `juno-test-kit/workspace-checkout.sh [BRANCH]` brings each workspace repository to one
+  branch: it clones a missing repository, fetches, checks out `BRANCH` (created locally from the default branch
+  where the remote has none, not pushed) and fast-forwards it; without `BRANCH`, each repository goes to its
+  remote's default branch. A repository with uncommitted changes in the way or a diverged branch is reported and
+  left as it is, and the script exits 1.
+- **Tests.** A real 3-node TinyLlama cluster prints the warning under `--pType tensor` and not under
+  `--pType pipeline`; `registry` and `juno-player` unit tests (164, 0 failures) and `mvn verify -pl juno-master`
+  (20 integration tests, 0 failures) pass; the checkout script was run against local repositories for a fresh
+  clone, a branch missing on one remote, a remote that moved ahead, uncommitted changes, a diverged branch, and a
+  rerun.
+
 **Session 154** - Vision requests see the whole image again under windowed prefill
 
 - **Fixed.** Since batched prefill began running long prompts in `--prefill-batch` windows (32 tokens by default),

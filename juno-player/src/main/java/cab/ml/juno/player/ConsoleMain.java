@@ -2286,6 +2286,8 @@ public final class ConsoleMain {
 		// ── Cluster setup — nodes get their own JFR via withJfr() ─────────────
 		String modeLabel = pType == ParallelismType.TENSOR ? "tensor-parallel" : "pipeline-parallel";
 		print(Color.CYAN_BOLD + "▶ Starting 3-node " + modeLabel + " cluster (forked JVMs)..." + Color.RESET);
+		if (TensorParallelNotice.applies(pType))
+			System.out.println("  " + Color.YELLOW + "WARNING: " + TensorParallelNotice.TEXT + Color.RESET);
 
 		int totalLayers, numHeads, vocabSize;
 		try (GgufReader cfgReader = GgufReader.open(Path.of(modelPath))) {
@@ -2760,6 +2762,8 @@ public final class ConsoleMain {
 	private static void runClusterRepl() throws Exception {
 		String modeLabel = pType == ParallelismType.TENSOR ? "tensor-parallel" : "pipeline-parallel";
 		print(Color.CYAN_BOLD + "▶ Starting 3-node " + modeLabel + " cluster (forked JVMs)..." + Color.RESET);
+		if (TensorParallelNotice.applies(pType))
+			System.out.println("  " + Color.YELLOW + "WARNING: " + TensorParallelNotice.TEXT + Color.RESET);
 
 		LlamaConfig config;
 		try (GgufReader cfgReader = GgufReader.open(Path.of(modelPath))) {

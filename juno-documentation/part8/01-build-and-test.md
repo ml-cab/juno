@@ -1,7 +1,7 @@
 (ch-8-1)=
 # 8.1. Build and Test
 
-Requires JDK 25+ and Maven 3.9+.
+Requires JDK 25+ and Maven 3.8+.
 
 ```bash
 mvn clean package -DskipTests          # build: juno-player emits thin jar + *-shaded.jar runnable

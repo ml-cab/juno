@@ -2,7 +2,7 @@
 # 1.1. Requirements
 
 - JDK 25+
-- Maven 3.9+
+- Maven 3.8+
 - GPU nodes (optional): CUDA 12.x with an NVIDIA driver (Linux), or ROCm 6+ with an AMD driver
   (Linux). CPU-only inference requires neither.
 

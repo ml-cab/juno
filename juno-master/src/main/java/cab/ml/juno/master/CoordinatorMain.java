@@ -126,6 +126,8 @@ public final class CoordinatorMain {
 		}
 
 		boolean tensorMode = "tensor".equalsIgnoreCase(ptypeStr.strip());
+		if (tensorMode)
+			log.warning(cab.ml.juno.player.TensorParallelNotice.TEXT);
 		ActivationDtype dtype = parseDtype(dtypeStr);
 
 		var scheduleResolution = cab.ml.juno.coordinator.ServeSchedulePolicy.resolve(

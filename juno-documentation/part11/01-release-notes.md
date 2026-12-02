@@ -1,7 +1,7 @@
 (ch-11-1)=
 # 11.1. Release Notes
 
-**Java Unified Neural Orchestration**: is a pure-Java distributed LLM inference/fine-tuning engine: GGUF loading, pipeline/tensor parallel across JVM nodes via gRPC, CUDA/ROCm acceleration through the Panama FFI (`java.lang.foreign`), LoRA training built in, and an OpenAI-compatible REST API via Javalin. Requires JDK 25+, Maven 3.9+.
+**Java Unified Neural Orchestration**: is a pure-Java distributed LLM inference/fine-tuning engine: GGUF loading, pipeline/tensor parallel across JVM nodes via gRPC, CUDA/ROCm acceleration through the Panama FFI (`java.lang.foreign`), LoRA training built in, and an OpenAI-compatible REST API via Javalin. Requires JDK 25+, Maven 3.8+.
 
 License: [Apache 2.0](https://github.com/ml-cab/juno/blob/main/LICENSE)
 
@@ -121,7 +121,9 @@ Startup in 0.1.1 makes the path explicit: `Training on CUDA (auto-selected) · m
 ### Distributed inference
 
 - **Pipeline parallel**: contiguous layer blocks across JVM nodes; activations flow serially over gRPC.
-- **Tensor parallel**: full depth on each node with head/FFN slices; coordinator AllReduce on logits.
+- **Tensor parallel**: the coordinator broadcasts tokens to every node and sums their logits.
+  (Corrected later: the per-node head/FFN weight slicing was never implemented; every node runs
+  the whole model. See [Distributed inference](#ch-2-2).)
 - Zero sidecar processes: coordinator (**juno-master**) and workers (**juno-node**) are shaded JVM jars.
 
 ### GPU acceleration
