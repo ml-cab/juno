@@ -17,7 +17,8 @@
 #   -Dgpg.keyname=…                    or  JUNO_GPG_KEYNAME / GPG_KEYNAME
 #   -DskipTests / -DskipITs            or  JUNO_SKIP_TESTS / JUNO_SKIP_ITS  (default true for release goals)
 #
-# Dist step (after perform): set JUNO_SKIP_DIST=1 to skip. GPG for ./scripts/cd/create-release-artifacts.sh
+# Dist step (after perform): set JUNO_SKIP_DIST=1 to skip. Needs the juno-test-kit checkout beside juno
+#   (or JUNO_TEST_KIT=<path>) for scripts/cd/create-release-artifacts.sh; its GPG signing
 # uses JUNO_GPG_PASSPHRASE with --pinentry-mode loopback when set.
 #
 # Other:
@@ -194,7 +195,7 @@ do_dist() {
 		-DskipTests="${PROP[skipTests]:-true}" \
 		-DskipITs="${PROP[skipITs]:-true}" \
 		-q
-	"$ROOT/scripts/cd/create-release-artifacts.sh" "$rv"
+	JUNO_ROOT="$ROOT" "${JUNO_TEST_KIT:-$ROOT/../juno-test-kit}/scripts/cd/create-release-artifacts.sh" "$rv"
 	if [[ -n "$prior" ]]; then
 		git switch "$prior" 2>/dev/null || git checkout "$prior" 2>/dev/null || true
 	fi

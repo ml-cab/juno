@@ -40,7 +40,7 @@ kernels need; the build configures this. A test run without it exercises the flo
 
 End-to-end smoke scripts drive a real server over REST and compare replies, memory and refusals
 across settings. They live in the public [`juno-test-kit`](https://github.com/ml-cab/juno-test-kit)
-repository under `performance-tests/`:
+repository under `scripts/performance-tests/`:
 
 | Script | What it checks |
 |---|---|
