@@ -1,0 +1,124 @@
+/* ml.cab palette for the Juno documentation (mystmd book-theme).
+   Loaded through `site.options.style` in myst.yml. Only colours change;
+   fonts, sizes and layout stay the book-theme defaults, which the ml.cab
+   static pages copy. Palette: Matcha (light) / Matcha (dark). */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Epilogue:wght@700;800&display=swap');
+
+:root {
+  --myst-color-link: #4a7010;
+  --myst-color-link-hover: #5c8a12;
+  --myst-color-link-underline: #a6c46a;
+  --myst-color-active: #5c8a12;
+  --myst-color-active-bg: rgba(92, 138, 18, 0.14);
+  --myst-color-active-surface: #e6e8dd;
+  --myst-color-primary: #5c8a12;
+  --myst-color-primary-hover: #4a7010;
+  --myst-color-focus-ring: #5c8a12;
+  --myst-color-focus-outline: #c9dc9f;
+  --myst-color-accent-text: #1c2414;
+  --myst-color-accent-surface: #eef2df;
+  --myst-color-accent-surface-border: #c9dc9f;
+  --myst-color-accent-surface-text: #1c2414;
+  --myst-color-bg: #f5f7ec;
+  --myst-color-bg-secondary: #eef0e4;
+  --myst-color-surface: #e6e8dd;
+  --myst-color-surface-hover: #dadccf;
+  --myst-color-text: #1c2414;
+  --myst-color-text-secondary: #4f5547;
+  --myst-color-text-tertiary: #6e7466;
+  --myst-color-prose-body: #2b3323;
+  --myst-color-border: #dcdfd1;
+  --myst-color-border-strong: #c6c9bb;
+  --myst-color-inverse-bg: #1c2414;
+  --myst-color-inverse-text: #f5f7ec;
+  --myst-color-code: #3d5c0f;
+  --myst-color-info: #5c8a12;
+  --myst-color-info-bg: #eef2df;
+  --myst-color-info-text: #4a7010;
+  --myst-color-warning: #8a6a00;
+  --myst-color-warning-bg: #f6f0d8;
+  --myst-color-warning-text: #7a5e00;
+  --myst-color-danger: #b0532e;
+  --myst-color-danger-bg: #f7e6dd;
+  --myst-color-danger-text: #9a4626;
+
+  --mlcab-grid: rgba(92, 138, 18, 0.09);
+  --mlcab-code-bg: #e6e8dd;
+  --mlcab-code-border: rgba(28, 36, 20, 0.13);
+  --mlcab-code-text: #2b3323;
+  --mlcab-code-comment: #6e7466;
+}
+
+.dark {
+  --myst-color-link: #a6d84a;
+  --myst-color-link-hover: #c4e886;
+  --myst-color-link-underline: #6f8f36;
+  --myst-color-active: #a6d84a;
+  --myst-color-active-bg: rgba(166, 216, 74, 0.16);
+  --myst-color-active-surface: #2b3323;
+  --myst-color-primary: #a6d84a;
+  --myst-color-primary-hover: #c4e886;
+  --myst-color-focus-ring: #a6d84a;
+  --myst-color-focus-outline: #a6d84a;
+  --myst-color-accent-text: #f3f6e8;
+  --myst-color-accent-surface: #26301b;
+  --myst-color-accent-surface-border: #4d6327;
+  --myst-color-accent-surface-text: #f3f6e8;
+  --myst-color-bg: #1c2414;
+  --myst-color-bg-secondary: #222b19;
+  --myst-color-surface: #2b3323;
+  --myst-color-surface-hover: #39422f;
+  --myst-color-text: #f3f6e8;
+  --myst-color-text-secondary: #c9cdbd;
+  --myst-color-text-tertiary: #a1a697;
+  --myst-color-prose-body: #e2e6d5;
+  --myst-color-border: #363f2c;
+  --myst-color-border-strong: #475139;
+  --myst-color-inverse-bg: #f3f6e8;
+  --myst-color-inverse-text: #1c2414;
+  --myst-color-code: #d6e8a8;
+  --myst-color-info: #a6d84a;
+  --myst-color-info-bg: #26301b;
+  --myst-color-info-text: #c4e886;
+  --myst-color-warning: #e3c86a;
+  --myst-color-warning-bg: #2f2c17;
+  --myst-color-warning-text: #e3c86a;
+  --myst-color-danger: #d2703f;
+  --myst-color-danger-bg: #36221a;
+  --myst-color-danger-text: #e08a5e;
+
+  --mlcab-grid: rgba(166, 216, 74, 0.08);
+  --mlcab-code-bg: #151c0f;
+  --mlcab-code-border: rgba(243, 246, 232, 0.11);
+  --mlcab-code-text: #d9ddcc;
+  --mlcab-code-comment: #7f8673;
+}
+
+/* page ground with the ml.cab 52px grid */
+html, body { background-color: var(--myst-color-bg); }
+body {
+  background-image:
+    linear-gradient(var(--mlcab-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--mlcab-grid) 1px, transparent 1px);
+  background-size: 52px 52px;
+  background-attachment: fixed;
+}
+
+/* site name in the top bar, in the ml.cab brand face */
+.myst-home-link span { font-family: 'Epilogue', ui-sans-serif, system-ui, sans-serif; font-weight: 700; letter-spacing: -0.01em; }
+
+/* code blocks: ml.cab console colours, IBM Plex Mono */
+pre, pre code, code, kbd { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+pre {
+  background-color: var(--mlcab-code-bg) !important;
+  border: 1px solid var(--mlcab-code-border);
+  color: var(--mlcab-code-text);
+}
+pre code { background: transparent !important; color: inherit; }
+.hljs-comment, .hljs-quote { color: var(--mlcab-code-comment) !important; font-style: normal; }
+:root { --mlcab-code-key: #3d5c0f; --mlcab-code-val: #5c8a12; --mlcab-code-str: #8a6a00; }
+.dark { --mlcab-code-key: #d6e8a8; --mlcab-code-val: #a6d84a; --mlcab-code-str: #e3c86a; }
+.hljs-keyword, .hljs-selector-tag, .hljs-tag, .hljs-name, .hljs-built_in, .hljs-type { color: var(--mlcab-code-key) !important; }
+.hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable, .hljs-literal, .hljs-number, .hljs-params { color: var(--mlcab-code-val) !important; }
+.hljs-string, .hljs-symbol, .hljs-regexp, .hljs-meta .hljs-string { color: var(--mlcab-code-str) !important; }
+.hljs-title, .hljs-section, .hljs-function { color: var(--mlcab-code-text) !important; font-weight: 600; }

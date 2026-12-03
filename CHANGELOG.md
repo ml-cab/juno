@@ -1,5 +1,22 @@
 ## Status 
 
+**Session 156** - Juno logo, ml.cab colours for the documentation, Juno page icons
+
+- **Logo.** The README opens with the Juno mark (four tiles, J U N O), with light and dark variants in
+  `assets/`; the front page of the documentation shows it too.
+- **Documentation theme.** The book uses the ml.cab Matcha palette in light and dark mode, the ml.cab logo in
+  the top bar and IBM Plex Mono in code blocks, through `mlcab-theme.css` loaded from `myst.yml`; layout and
+  type sizes are unchanged. The browser icon of the book is the Juno mark.
+- **Page icons.** `health` and `coordinator` carry the Juno icon set under `src/main/resources/static/`
+  (SVG, ICO, 32 and 180 px PNG, with `ICONS.md` giving the head links). The web console (`/`), the
+  coordinator health dashboard (`/health-ui`) and the standalone health monitor page link it as their browser
+  icon and show the Juno mark in their header, replacing the generic chart glyph on the health pages. Both
+  servers answer `GET /juno-icon.svg`, `/juno-icon-32.png`, `/juno-icon-180.png` and `/favicon.ico` from the
+  classpath (`PageIcons`, read once at startup). The archived performance report
+  `assets/juno_test_matrix.html` shows the Juno icon.
+- **Tests.** No new test classes; `InferenceApiServerTest` and `SessionRoutesTest` start the server with the
+  icon routes registered and pass.
+
 **Session 155** - Tensor parallelism described as it is, a startup warning for it; Maven 3.8; `--hf` first in the README
 
 - **Tensor parallelism, corrected.** The documentation, the launcher help and the code comments described

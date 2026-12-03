@@ -150,6 +150,7 @@ public final class HealthMain {
 			config.useVirtualThreads = true;
 		});
 
+		PageIcons.register(app);
 		app.get("/", this::handleDashboard);
 		app.post("/health/probe", this::handleProbe);
 		app.get("/health", this::handleClusterOverview);
@@ -456,6 +457,9 @@ public final class HealthMain {
 			  <meta charset="UTF-8">
 			  <meta name="viewport" content="width=device-width, initial-scale=1.0">
 			  <title>Juno Health</title>
+			  <link rel="icon" type="image/svg+xml" href="/juno-icon.svg">
+			  <link rel="icon" type="image/png" sizes="32x32" href="/juno-icon-32.png">
+			  <link rel="apple-touch-icon" href="/juno-icon-180.png">
 			  <style>
 			    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 			    :root {
@@ -517,10 +521,7 @@ public final class HealthMain {
 			</head>
 			<body>
 			  <header>
-			    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" style="flex-shrink:0">
-			      <rect x="2" y="2" width="20" height="20" rx="4" fill="#1f6feb" opacity=".15"/>
-			      <path d="M7 17l3-6 2 4 2-7 3 9" stroke="#58a6ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-			    </svg>
+			    <img src="/juno-icon.svg" width="24" height="24" alt="Juno" style="flex-shrink:0;display:block">
 			    <h1>Juno Health</h1>
 			    <div id="clusterBadge" class="badge unknown"><span class="dot"></span>LOADING</div>
 			    <div class="refresh-ticker"><span id="countdown">5</span>s</div>

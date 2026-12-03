@@ -111,7 +111,11 @@ project:
 site:
   template: book-theme
   options:
+    logo: mlcab-logo.svg
+    logo_dark: mlcab-logo-dark.svg
     logo_text: "Machine Learning Cabinet"
     logo_url: /
+    favicon: juno-icon.svg
+    style: mlcab-theme.css
   parts:
     primary_sidebar_footer: empty-footer.md

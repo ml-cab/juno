@@ -2,6 +2,11 @@
 
 *Distributed LLM inference and fine-tuning, written entirely in Java.*
 
+```{image} juno-logo-light.svg
+:alt: Juno logo
+:width: 96px
+```
+
 ---
 
 **Welcome to Juno - java native inference and fine-tuning engine**

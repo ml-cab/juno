@@ -1,3 +1,10 @@
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/juno-logo-dark.svg">
+    <img src="assets/juno-logo-light.svg" alt="Juno logo" width="96" height="96">
+  </picture>
+</p>
+
 # Juno
 
 **Java Unified Neural Orchestration**
