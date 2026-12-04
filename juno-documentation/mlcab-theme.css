@@ -122,3 +122,41 @@ pre code { background: transparent !important; color: inherit; }
 .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable, .hljs-literal, .hljs-number, .hljs-params { color: var(--mlcab-code-val) !important; }
 .hljs-string, .hljs-symbol, .hljs-regexp, .hljs-meta .hljs-string { color: var(--mlcab-code-str) !important; }
 .hljs-title, .hljs-section, .hljs-function { color: var(--mlcab-code-text) !important; font-weight: 600; }
+
+/* ml.cab and Juno header links. One spec, the same as .brand in cab-web/static/assets/mlcab.css:
+   28px mark, 0.5rem gap, Epilogue 700 1.125rem/1.75rem, text colour, accent on hover and
+   keyboard focus, 0.15s colour transition, 1px divider (1.5rem before, 1.25rem after). */
+.myst-top-nav-bar > div:first-child { min-width: 0 !important; margin-right: 0 !important; }
+.myst-home-link .myst-home-link-logo { margin-right: 0.5rem !important; padding: 0 !important; }
+.myst-home-link .myst-home-link-logo img { height: 1.75rem !important; width: auto; }
+.myst-home-link span,
+.myst-top-nav-item a[href="https://ml.cab/juno.html"] {
+  font-family: 'Epilogue', ui-sans-serif, system-ui, sans-serif !important; font-weight: 700 !important;
+  font-size: 1.125rem !important; line-height: 1.75rem !important; letter-spacing: -0.01em !important;
+}
+.myst-home-link span { margin: 0 !important; }
+.myst-home-link, .myst-top-nav-item a[href="https://ml.cab/juno.html"] {
+  color: var(--myst-color-text) !important; transition: color 0.15s; border-radius: 4px; text-decoration: none;
+}
+.myst-home-link:hover, .myst-home-link:focus-visible,
+.myst-top-nav-item a[href="https://ml.cab/juno.html"]:hover, .myst-top-nav-item a[href="https://ml.cab/juno.html"]:focus-visible { color: var(--myst-color-active) !important; }
+.myst-home-link:focus-visible, .myst-top-nav-item a[href="https://ml.cab/juno.html"]:focus-visible {
+  outline: 2px solid var(--myst-color-focus-ring); outline-offset: 2px; box-shadow: none !important;
+}
+/* the Juno link (site.nav in myst.yml) sits right after ml.cab, also on narrow screens */
+.myst-top-nav-bar div.hidden:has(> .myst-top-nav-item a[href="https://ml.cab/juno.html"]) { display: flex !important; align-items: center; flex-grow: 1; }
+.myst-top-nav-item:has(> a[href="https://ml.cab/juno.html"]) { display: flex !important; margin: 0 0 0 1.5rem !important; }
+.myst-top-nav-item a[href="https://ml.cab/juno.html"] {
+  display: inline-flex; align-items: center; gap: 0.5rem; width: auto !important;
+  margin: 0 !important; padding: 0 0 0 1.25rem !important;
+  border-left: 1px solid var(--myst-color-border-strong) !important; border-bottom: 0 !important;
+}
+.myst-top-nav-item a[href="https://ml.cab/juno.html"]::before,
+nav a[href="https://ml.cab/juno.html"]::before {
+  content: ""; flex: none; display: inline-block; width: 1.75rem; height: 1.75rem;
+  background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200' role='img' aria-label='Juno'><rect x='12' y='12' width='84' height='84' rx='14' fill='%23c8603c'/><path d='M36 24h36v12h-36zM60 36h12v12h-12zM60 48h12v12h-12zM60 60h12v12h-12zM36 72h24v12h-24z' fill='%231c2414'/><rect x='104' y='12' width='84' height='84' rx='14' fill='%237aa52a'/><path d='M128 24h12v12h-12zM152 24h12v12h-12zM128 36h12v12h-12zM152 36h12v12h-12zM128 48h12v12h-12zM152 48h12v12h-12zM128 60h12v12h-12zM152 60h12v12h-12zM128 72h36v12h-36z' fill='%231c2414'/><rect x='12' y='104' width='84' height='84' rx='14' fill='%234f8a9a'/><path d='M36 116h36v12h-36zM36 128h12v12h-12zM60 128h12v12h-12zM36 140h12v12h-12zM60 140h12v12h-12zM36 152h12v12h-12zM60 152h12v12h-12zM36 164h12v12h-12zM60 164h12v12h-12z' fill='%231c2414'/><rect x='104' y='104' width='84' height='84' rx='14' fill='%23d8b13c'/><path d='M128 116h36v12h-36zM128 128h12v12h-12zM152 128h12v12h-12zM128 140h12v12h-12zM152 140h12v12h-12zM128 152h12v12h-12zM152 152h12v12h-12zM128 164h36v12h-36z' fill='%231c2414'/></svg>%0A") center / contain no-repeat;
+}
+@media (max-width: 560px) {
+  .myst-top-nav-item:has(> a[href="https://ml.cab/juno.html"]) { margin-left: 0.75rem !important; }
+  .myst-top-nav-item a[href="https://ml.cab/juno.html"] { padding-left: 0.75rem !important; }
+}

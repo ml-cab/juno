@@ -1,5 +1,22 @@
 ## Status 
 
+**Session 157** - Day and night theme for the web pages; 256-bit kernel checks in a child JVM
+
+- **Web pages.** The web console (`/`), the coordinator health dashboard (`/health-ui`) and the standalone
+  health monitor page use the ml.cab Matcha palette, the same colours as ml.cab and the documentation, in a light
+  and a dark variant. They follow the system preference; a day/night button in the header switches between the two,
+  and the browser remembers the choice. Status badges and circuit states are tinted from the palette in both
+  variants; numbers and node ids are set in IBM Plex Mono.
+- **Documentation icon.** `juno-documentation/build.sh` copies the Juno `favicon.ico` into the built book after
+  every build, since the book theme always links its own default icon.
+- **Tests, corrected.** The 256-bit CPU integer kernel checks ran in the shared test JVM, where they could make
+  the 128-bit prefill matmul of later tests box its vectors, so the allocation check `CpuKernelVectorEscapeTest`
+  failed in some full `node` runs depending on JIT timing. A server runs one integer lane width for its whole life;
+  the tests now do too. `CpuIntegerDecodeBatchTest` runs its 256-bit rows in a child JVM
+  (`CpuIntegerDecodeBatchWideMain`), and `CpuIntegerWidthParityTest` runs the width parity checks
+  (`CpuIntegerWidthParityChecks`) in a child JVM through `ChildJvmChecks`, which runs a checks class's `@Test` and
+  `@CsvSource` cases outside JUnit.
+
 **Session 156** - Juno logo, ml.cab colours for the documentation, Juno page icons
 
 - **Logo.** The README opens with the Juno mark (four tiles, J U N O), with light and dark variants in

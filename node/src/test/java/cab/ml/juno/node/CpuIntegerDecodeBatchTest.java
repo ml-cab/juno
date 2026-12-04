@@ -18,7 +18,11 @@ package cab.ml.juno.node;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Random;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
@@ -28,20 +32,44 @@ import org.junit.jupiter.params.provider.CsvSource;
 /**
  * The decode-batch matmul gives every activation row, bit for bit, what the single-row kernel gives that row alone:
  * the property that keeps a request's greedy output independent of what else is in its decode batch.
+ *
+ * <p>The 256-bit rows run in a child JVM ({@link CpuIntegerDecodeBatchWideMain}). Run here, they leave 256-bit shapes
+ * in the type profiles of the JDK's shared Vector API methods, and C2 then repeatedly discarded and recompiled the
+ * 128-bit prefill matmul in later tests of this JVM ({@code speculate_class_check} traps in
+ * {@code ShortVector.mul}), which ran its allocating generic path meanwhile ({@link CpuKernelVectorEscapeTest} read
+ * 0.4 to 3 MB per call). A server runs one integer lane width for its whole life.
  */
 class CpuIntegerDecodeBatchTest {
 
-	@ParameterizedTest(name = "type {0}, {1} rows x {2} cols, B={3}, wide={4}")
-	@CsvSource({ "12, 37, 256, 1, false", "12, 37, 1024, 2, false", "12, 40, 512, 3, false", "12, 37, 1024, 4, false",
-			"12, 33, 512, 5, false", "12, 20, 2048, 8, false", "12, 37, 1024, 9, false",
-			"12, 37, 1024, 2, true", "12, 33, 512, 5, true", "12, 20, 2048, 8, true",
-			"13, 37, 256, 1, false", "13, 37, 1024, 2, false", "13, 33, 512, 5, false", "13, 20, 2048, 8, false",
-			"13, 37, 1024, 2, true", "13, 33, 512, 7, true",
-			"14, 37, 256, 1, false", "14, 37, 1024, 2, false", "14, 33, 512, 5, false", "14, 20, 2048, 8, false",
-			"14, 37, 1024, 2, true", "14, 33, 512, 7, true",
-			"8, 37, 256, 1, false", "8, 37, 1024, 2, false", "8, 33, 96, 5, false", "8, 20, 2048, 8, false",
-			"8, 33, 96, 3, true" })
-	void everyRowIsBitIdenticalToTheSingleRowKernel(int type, int rows, int cols, int batch, boolean wide) {
+	@ParameterizedTest(name = "type {0}, {1} rows x {2} cols, B={3}")
+	@CsvSource({ "12, 37, 256, 1", "12, 37, 1024, 2", "12, 40, 512, 3", "12, 37, 1024, 4", "12, 33, 512, 5",
+			"12, 20, 2048, 8", "12, 37, 1024, 9",
+			"13, 37, 256, 1", "13, 37, 1024, 2", "13, 33, 512, 5", "13, 20, 2048, 8",
+			"14, 37, 256, 1", "14, 37, 1024, 2", "14, 33, 512, 5", "14, 20, 2048, 8",
+			"8, 37, 256, 1", "8, 37, 1024, 2", "8, 33, 96, 5", "8, 20, 2048, 8" })
+	void everyRowIsBitIdenticalToTheSingleRowKernel(int type, int rows, int cols, int batch) {
+		assertThat(firstMismatch(type, rows, cols, batch, false)).isNull();
+	}
+
+	@Test
+	void everyRowIsBitIdenticalToTheSingleRowKernelAt256BitsInAChildJvm() throws IOException, InterruptedException {
+		List<String> cmd = List.of(ProcessHandle.current().info().command().orElse("java"), "--add-modules",
+				"jdk.incubator.vector", "-cp", System.getProperty("java.class.path"),
+				CpuIntegerDecodeBatchWideMain.class.getName());
+		Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+		p.getOutputStream().close();
+		String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+		assertThat(p.waitFor(300, TimeUnit.SECONDS)).as("child JVM finished").isTrue();
+		assertThat(p.exitValue()).as("child JVM exit code; output:%n%s", out).isZero();
+		assertThat(out).as("the child's reading")
+				.contains("256-bit rows identical: " + CpuIntegerDecodeBatchWideMain.ROWS.length);
+	}
+
+	/**
+	 * Runs one decode batch and the single-row kernel on each of its rows; {@code null} when every output is bit for
+	 * bit the same, otherwise the first difference.
+	 */
+	static String firstMismatch(int type, int rows, int cols, int batch, boolean wide) {
 		Random rnd = new Random(31L * type + 7L * batch + cols + (wide ? 1 : 0));
 		GgufReader.QuantizedTensor w = CpuIntegerKernelsTest.synthetic(type, rows, cols, rnd);
 		float[][] X = activations(batch, cols, rnd);
@@ -51,9 +79,11 @@ class CpuIntegerDecodeBatchTest {
 			float[] single = new float[rows];
 			CpuIntegerKernels.matVecInto(w, X[b], 0, rows, single, cols, wide);
 			for (int r = 0; r < rows; r++)
-				assertThat(Float.floatToRawIntBits(Y[b][r])).as("row %d of activation %d", r, b)
-						.isEqualTo(Float.floatToRawIntBits(single[r]));
+				if (Float.floatToRawIntBits(Y[b][r]) != Float.floatToRawIntBits(single[r]))
+					return String.format("type %d, %d rows x %d cols, B=%d, wide=%b: row %d of activation %d is %s, single-row %s",
+							type, rows, cols, batch, wide, r, b, Y[b][r], single[r]);
 		}
+		return null;
 	}
 
 	@Test
