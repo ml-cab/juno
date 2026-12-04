@@ -131,6 +131,16 @@ info "Using myst $(myst --version 2>/dev/null | tail -1)"
 # ---------------------------------------------------------------------------
 # 3. Handle subcommands.
 # ---------------------------------------------------------------------------
+# The book theme always links ${BASE_URL}/favicon.ico and ignores the
+# site.options.favicon setting in myst.yml, so the MyST default icon would
+# show. Swap in the Juno icon after every build.
+juno_favicon() {
+    if [ -f favicon.ico ] && [ -d _build/html ]; then
+        cp favicon.ico _build/html/favicon.ico
+        info "Juno favicon copied to _build/html/favicon.ico"
+    fi
+}
+
 ACTION="${1:-build}"
 
 case "$ACTION" in
@@ -146,6 +156,7 @@ case "$ACTION" in
     build-only)
         info "Building static HTML site..."
         myst build --html --ci
+        juno_favicon
         if [ ! -f "_build/html/index.html" ]; then
             error "Build finished but _build/html/index.html is missing -- something went wrong upstream."
             exit 1
@@ -155,6 +166,7 @@ case "$ACTION" in
     build|"")
         info "Building static HTML site..."
         myst build --html --ci
+        juno_favicon
         echo
 
         if [ ! -f "_build/html/index.html" ]; then
