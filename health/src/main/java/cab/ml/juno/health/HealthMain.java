@@ -32,7 +32,7 @@ import io.javalin.Javalin;
  * <h2>API surface</h2>
  * 
  * <pre>
- *   GET  /                      HTML dashboard (auto-refreshing, dark-themed)
+ *   GET  /                      HTML dashboard (auto-refreshing, day/night theme)
  *   POST /health/probe          Accept a NodeHealth snapshot from any node.
  *   GET  /health                Cluster overview JSON.
  *   GET  /health/nodes/{nodeId} Single-node detail (404 if unknown).
@@ -460,29 +460,46 @@ public final class HealthMain {
 			  <link rel="icon" type="image/svg+xml" href="/juno-icon.svg">
 			  <link rel="icon" type="image/png" sizes="32x32" href="/juno-icon-32.png">
 			  <link rel="apple-touch-icon" href="/juno-icon-180.png">
+			  <script>
+			  function junoTheme(){var r=document.documentElement,d=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;r.dataset.theme=d?'light':'dark';try{localStorage.setItem('juno-theme',r.dataset.theme)}catch(e){}}
+			  try{var t=localStorage.getItem('juno-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}
+			  </script>
 			  <style>
 			    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+			    /* ml.cab Matcha palette, the same colours as ml.cab and the Juno documentation. */
 			    :root {
-			      --bg:      #0d1117;
-			      --surface: #161b22;
-			      --border:  #30363d;
-			      --text:    #c9d1d9;
-			      --muted:   #8b949e;
-			      --green:   #3fb950;
-			      --yellow:  #d29922;
-			      --red:     #f85149;
-			      --blue:    #58a6ff;
-			      --accent:  #1f6feb;
+			      color-scheme: light;
+			      --bg:#f5f7ec; --surface:#eef0e4; --border:#dcdfd1; --text:#1c2414;
+			      --muted:#6e7466; --green:#5c8a12; --yellow:#8a6a00; --red:#b0532e;
+			      --blue:#4a7010; --accent:#5c8a12;
+			      --grid:rgba(92,138,18,.09);
 			    }
-			    body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; min-height: 100vh; }
+			    :root[data-theme=dark]{
+			      color-scheme: dark;
+			      --bg:#1c2414; --surface:#2b3323; --border:#475139; --text:#f3f6e8;
+			      --muted:#a1a697; --green:#a6d84a; --yellow:#e3c86a; --red:#d2703f;
+			      --blue:#a6d84a; --accent:#a6d84a;
+			      --grid:rgba(166,216,74,.08);
+			    }
+			    @media (prefers-color-scheme: dark){:root:not([data-theme=light]){
+			      color-scheme: dark;
+			      --bg:#1c2414; --surface:#2b3323; --border:#475139; --text:#f3f6e8;
+			      --muted:#a1a697; --green:#a6d84a; --yellow:#e3c86a; --red:#d2703f;
+			      --blue:#a6d84a; --accent:#a6d84a;
+			      --grid:rgba(166,216,74,.08);
+			    }}
+			    body { background: var(--bg); color: var(--text); font-family: ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Noto Sans',sans-serif; min-height: 100vh; }
+			    body::before { content:''; position:fixed; inset:0; z-index:-1; pointer-events:none;
+			      background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px); background-size:52px 52px; }
+			    .node-id, .metric-value, .stat .value, code { font-family:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
 			    header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 1rem 2rem; display: flex; align-items: center; gap: 1rem; }
 			    header h1 { font-size: 1.25rem; font-weight: 600; letter-spacing: .02em; }
 			    header span { font-size: .75rem; color: var(--muted); }
 			    .badge { display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .75rem; border-radius: 2rem; font-size: .75rem; font-weight: 600; letter-spacing: .05em; }
-			    .badge.healthy  { background: #0d2a16; color: var(--green);  border: 1px solid var(--green); }
-			    .badge.degraded { background: #2a1f05; color: var(--yellow); border: 1px solid var(--yellow); }
-			    .badge.down     { background: #2a0b0b; color: var(--red);    border: 1px solid var(--red); }
-			    .badge.unknown  { background: #1a1f27; color: var(--muted);  border: 1px solid var(--border); }
+			    .badge.healthy  { background: color-mix(in srgb,var(--green) 14%,transparent); color: var(--green);  border: 1px solid var(--green); }
+			    .badge.degraded { background: color-mix(in srgb,var(--yellow) 14%,transparent); color: var(--yellow); border: 1px solid var(--yellow); }
+			    .badge.down     { background: color-mix(in srgb,var(--red) 14%,transparent); color: var(--red);    border: 1px solid var(--red); }
+			    .badge.unknown  { background: color-mix(in srgb,var(--muted) 12%,transparent); color: var(--muted);  border: 1px solid var(--border); }
 			    .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 			    main { padding: 2rem; max-width: 1200px; margin: 0 auto; }
 			    .summary { display: flex; align-items: center; gap: 1.5rem; margin-bottom: 2rem; flex-wrap: wrap; }
@@ -497,9 +514,9 @@ public final class HealthMain {
 			    .node-card-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1rem; }
 			    .node-id { font-weight: 600; font-size: .95rem; }
 			    .circuit-badge { font-size: .65rem; font-weight: 700; padding: .2rem .5rem; border-radius: .25rem; letter-spacing: .06em; }
-			    .circuit-CLOSED    { background: #0d2a16; color: var(--green); }
-			    .circuit-OPEN      { background: #2a0b0b; color: var(--red); }
-			    .circuit-HALF_OPEN { background: #2a1f05; color: var(--yellow); }
+			    .circuit-CLOSED    { background: color-mix(in srgb,var(--green) 14%,transparent); color: var(--green); }
+			    .circuit-OPEN      { background: color-mix(in srgb,var(--red) 14%,transparent); color: var(--red); }
+			    .circuit-HALF_OPEN { background: color-mix(in srgb,var(--yellow) 14%,transparent); color: var(--yellow); }
 			    .metric-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: .6rem; font-size: .83rem; }
 			    .metric-label { color: var(--muted); }
 			    .metric-value { font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -517,6 +534,7 @@ public final class HealthMain {
 			    footer { text-align: center; padding: 2rem; font-size: .75rem; color: var(--muted); border-top: 1px solid var(--border); margin-top: 2rem; }
 			    footer a { color: var(--blue); text-decoration: none; }
 			    footer a:hover { text-decoration: underline; }
+			    .theme-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;flex-shrink:0;border:1px solid var(--border);border-radius:6px;background:transparent;color:var(--muted);cursor:pointer} .theme-btn:hover{color:var(--accent);border-color:var(--accent)}
 			  </style>
 			</head>
 			<body>
@@ -525,6 +543,7 @@ public final class HealthMain {
 			    <h1>Juno Health</h1>
 			    <div id="clusterBadge" class="badge unknown"><span class="dot"></span>LOADING</div>
 			    <div class="refresh-ticker"><span id="countdown">5</span>s</div>
+			    <button class="theme-btn" type="button" onclick="junoTheme()" aria-label="Switch between day and night theme" title="Day / night"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
 			  </header>
 
 			  <main>
