@@ -110,11 +110,14 @@ project:
         - file: part13/09-known-limitations.md
 site:
   template: book-theme
+  nav:
+    - title: Juno
+      url: https://ml.cab/juno.html
   options:
     logo: mlcab-logo.svg
     logo_dark: mlcab-logo-dark.svg
-    logo_text: "Machine Learning Cabinet"
-    logo_url: /
+    logo_text: "ml.cab"
+    logo_url: "https://ml.cab"
     favicon: juno-icon.svg
     style: mlcab-theme.css
   parts:
