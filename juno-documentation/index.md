@@ -10,7 +10,7 @@ This is an official documentation of the [Juno](https://github.com/ml-cab/juno) 
 as a single, cross-linked reference organized around what a reader is trying to do: get
 started, understand a concept, complete a task, or look something up.
 
-13 parts, 74 chapters:
+14 parts, 79 chapters:
 
 - **Part 1 -- Getting Started.** What Juno requires, two ways to get a first model running, and the full model support matrix.
 - **Part 2 -- Architecture.** The distributed architecture end to end: how a request moves through the coordinator and nodes, how a GGUF file picks its handler, the GPU backends, the reasoning behind the major engineering choices, and how the modules fit together.
@@ -29,6 +29,10 @@ started, understand a concept, complete a task, or look something up.
 - **Part 13 -- Serving and Tuning.** Batching and schedules, the KV cache, long contexts,
   sessions, structured output and tools, GPU and CPU tuning, speculative decoding, and the list of
   known limitations.
+- **Part 14 -- Cookbook.** Small, complete applications built on Juno from the public
+  `juno-cookbook` repository: in-process chat, LoRA fine-tuning then serving the adapter, and a
+  Spring Boot service in front of the Juno REST API, plus the store of supported models they are
+  tested on.
 
 Where a diagram helps more than a paragraph, it is drawn with Mermaid so it renders natively
 in any viewer that supports it, rather than as fixed-width ASCII art.
@@ -149,3 +153,11 @@ in any viewer that supports it, rather than as fixed-width ASCII art.
 - **13.7.** [CPU Tuning](part13/07-cpu-tuning.md)
 - **13.8.** [Speculative Decoding](part13/08-speculative-decoding.md)
 - **13.9.** [Known Limitations](part13/09-known-limitations.md)
+
+**Part 14. Cookbook**
+
+- **14.1.** [Cookbook](part14/01-cookbook.md)
+- **14.2.** [Local Chat](part14/02-local-chat.md)
+- **14.3.** [LoRA Tuner](part14/03-lora-tuner.md)
+- **14.4.** [Spring Proxy](part14/04-spring-proxy.md)
+- **14.5.** [Model Store](part14/05-model-store.md)
