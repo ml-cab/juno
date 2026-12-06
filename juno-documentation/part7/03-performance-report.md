@@ -8,7 +8,7 @@ run itself, not in prose that outlives it.
 ## Where the measurements are
 
 - **Benchmark runs.** Every published run, with its host description, settings, per-repetition
-  results, GPU clock samples and JFR extracts, is a directory under `docs/perf-compare/` in the
+  results, GPU clock samples and JFR extracts, is a directory under `perf-compare/` in the
   public [`juno-test-kit`](https://github.com/ml-cab/juno-test-kit) repository. Each directory has
   an `INDEX.md` that states what was measured and how.
 - **AWS matrix.** The 0.1.x baseline on AWS hardware is the interactive table

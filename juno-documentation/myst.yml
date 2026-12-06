@@ -108,6 +108,13 @@ project:
         - file: part13/07-cpu-tuning.md
         - file: part13/08-speculative-decoding.md
         - file: part13/09-known-limitations.md
+    - title: "14. Cookbook"
+      children:
+        - file: part14/01-cookbook.md
+        - file: part14/02-local-chat.md
+        - file: part14/03-lora-tuner.md
+        - file: part14/04-spring-proxy.md
+        - file: part14/05-model-store.md
 site:
   template: book-theme
   nav:
