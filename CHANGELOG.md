@@ -1,5 +1,18 @@
 ## Status 
 
+**Session 158** - Cookbook part of the documentation; kit model list and evidence location
+
+- **Cookbook.** The documentation has a Part 14, Cookbook: an overview (`part14/01-cookbook.md`) and one chapter
+  each for the `juno-cookbook` modules, in-process chat (`local-chat`), LoRA tuning (`lora-tuner`), a Spring Boot
+  proxy (`spring-proxy`) and the shared model store (`model-store`). The front page, the README and the JVM
+  embedding quickstart link it; the quickstart's `LocalChat` link follows the module layout.
+- **Hardware validation kit.** Chapter 8.3 describes the kit's supported models: one file each in a model
+  repository (the Hugging Face Hub by default), pinned to a commit, a size and a SHA-256, with TinyLlama 1.1B Chat
+  Q4_K_M as the default; `./juno-kit.sh --list` shows them, and the download directory with its `verified.json`
+  is shared with the cookbook's model store.
+- **Benchmark evidence.** The published runs are under `perf-compare/` at the top of the `juno-test-kit`
+  repository (formerly `docs/perf-compare/`); chapters 7.2 and 7.3 say so.
+
 **Session 157** - Day and night theme for the web pages; 256-bit kernel checks in a child JVM
 
 - **Web pages.** The web console (`/`), the coordinator health dashboard (`/health-ui`) and the standalone

@@ -4,7 +4,7 @@
 This chapter covers how Juno's performance is measured: the rules a reading must follow to be
 comparable, how to reproduce a run, and how to extract numbers from JFR. The scripts it names live
 in the public [`juno-test-kit`](https://github.com/ml-cab/juno-test-kit) repository, under
-`scripts/performance-tests/` (the AWS automation under `scripts/aws/`), and the published runs under `docs/perf-compare/` there.
+`scripts/performance-tests/` (the AWS automation under `scripts/aws/`), and the published runs under `perf-compare/` there.
 
 ---
 

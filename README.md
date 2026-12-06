@@ -81,7 +81,7 @@ Add the BOM from Maven Central at version `0.1.2`:
 </dependencyManagement>
 ```
 
-Single-JVM quickstart with `juno-cookbook` [LocalChat](https://github.com/ml-cab/juno-cookbook/blob/main/src/main/java/cab/ml/juno/cookbook/LocalChat.java#L80):
+Single-JVM quickstart with `juno-cookbook` [LocalChat](https://github.com/ml-cab/juno-cookbook/blob/main/local-chat/src/main/java/cab/ml/juno/cookbook/LocalChat.java):
 
 ```java
 lc = LocalChat.builder(Path.of(MODEL_PATH)).nodeCount(1).useGpu(false)
@@ -92,7 +92,8 @@ String reply = lc.chat("Hello, how are you?");
 
 Full API and streaming examples: [1.3 Quickstart: JVM Embedding](https://ml.cab/juno-documentation/quickstart-jvm-embedding/)
 and [4.6 Programmatic API](https://ml.cab/juno-documentation/programmatic-api/).
-Cookbook: [juno-cookbook](https://github.com/ml-cab/juno-cookbook/tree/main).
+Cookbook: [juno-cookbook](https://github.com/ml-cab/juno-cookbook/tree/main) (in-process chat, LoRA tuning,
+a Spring Boot proxy), described in [Part 14. Cookbook](https://ml.cab/juno-documentation/cookbook/).
 
 ### 2.2 Local player and LoRA
 
@@ -217,6 +218,7 @@ Full documentation reference: **[ml.cab/juno-documentation](https://ml.cab/juno-
 | Security | [10.3 Security Policy](https://ml.cab/juno-documentation/security-policy/) |
 | Release notes | [11.1 Release Notes](https://ml.cab/juno-documentation/release-notes/) |
 | Changelog | [11.2 Changelog](https://ml.cab/juno-documentation/changelog/) |
+| Cookbook | [14.1 Cookbook](https://ml.cab/juno-documentation/cookbook/) |
 
 ---
 

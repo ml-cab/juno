@@ -43,7 +43,13 @@ one taken while other processes used the CPU or GPU, is re-run up to twice and t
 `NOISY` rather than scored. A reading is only ever compared with another reading of the same run
 (two kernel widths, a flag on and off), never with another machine's throughput.
 
-Models come from Hugging Face at pinned commits and are verified by SHA-256. The zip holds a
+Models are the kit's supported models: each is one file in a model repository (the default, `HF`,
+is the Hugging Face Hub), pinned to a commit, a size and a SHA-256; the default model is TinyLlama
+1.1B Chat Q4_K_M. `./juno-kit.sh --list` shows every supported model with its repository and
+download URL and marks the default. Downloads go to `~/.cache/juno/models/kit`, whose
+`verified.json` lists every supported model with its SHA-256 and remembers each hashed file, so a
+file is hashed once; the cookbook's model store shares the directory and the file
+([Chapter 14.5](#ch-14-5)). The zip holds a
 manifest (kit version, Juno commit, suites, hardware), a result and a log per probe, the unit-test
 reports, a summary and an HTML report. In every packed file the user name, home directory, host
 name and IP and MAC addresses are replaced with placeholders; JFR recordings are not packed;
