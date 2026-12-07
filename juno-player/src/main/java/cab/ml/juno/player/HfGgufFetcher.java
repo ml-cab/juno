@@ -90,8 +90,22 @@ public final class HfGgufFetcher {
 		this.cacheDir = cacheDir;
 	}
 
-	/** {@code ~/.cache/juno/models} — see the class doc for why this is not {@code models/}. */
+	/** System property naming the model directory. */
+	public static final String DIR_PROPERTY = "juno.models.dir";
+
+	/** Environment variable naming the model directory, read when the property is not set. */
+	public static final String DIR_ENV = "JUNO_MODELS_DIR";
+
+	/**
+	 * The model directory: {@code -Djuno.models.dir}, else {@code JUNO_MODELS_DIR}, else
+	 * {@code ~/.cache/juno/models} — see the class doc for why this is not {@code models/}.
+	 */
 	public static Path defaultCacheDir() {
+		String p = System.getProperty(DIR_PROPERTY);
+		if (p == null || p.isBlank())
+			p = System.getenv(DIR_ENV);
+		if (p != null && !p.isBlank())
+			return Path.of(p).toAbsolutePath().normalize();
 		String home = System.getProperty("user.home", ".");
 		return Path.of(home, ".cache", "juno", "models");
 	}

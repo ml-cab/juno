@@ -1,0 +1,35 @@
+{
+  "defaultRepository": "HF",
+  "defaultModel": "tinyllama-1.1b",
+  "repositories": [
+    {
+      "id": "HF",
+      "title": "Hugging Face",
+      "url": "https://huggingface.co"
+    }
+  ],
+  "models": [
+    {
+      "id": "tinyllama-1.1b",
+      "title": "TinyLlama 1.1B Chat Q4_K_M",
+      "repository": "HF",
+      "repo": "TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF",
+      "revision": "52e7645ba7c309695bec7ac98f4f005b139cf465",
+      "file": "tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf",
+      "bytes": 668788096,
+      "sha256": "9fecc3b3cd76bba89d504f29b616eedf7da85b96540e490ca5824d3f7d2776a0",
+      "heap": "4g"
+    },
+    {
+      "id": "moondream2",
+      "title": "moondream2 Q5_K (vision, llamafile)",
+      "repository": "HF",
+      "repo": "cjpais/moondream2-llamafile",
+      "revision": "8abde7e79de0c3bbbfeb29827ef594f36bc5fe67",
+      "file": "moondream2-q5_k.llamafile",
+      "bytes": 1977619136,
+      "sha256": "df6cf6bc9799946435704dafdf925c65295af5aa4e48740c1bcff57856607564",
+      "heap": "4g"
+    }
+  ]
+}

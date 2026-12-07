@@ -43,13 +43,17 @@ one taken while other processes used the CPU or GPU, is re-run up to twice and t
 `NOISY` rather than scored. A reading is only ever compared with another reading of the same run
 (two kernel widths, a flag on and off), never with another machine's throughput.
 
-Models are the kit's supported models: each is one file in a model repository (the default, `HF`,
-is the Hugging Face Hub), pinned to a commit, a size and a SHA-256; the default model is TinyLlama
-1.1B Chat Q4_K_M. `./juno-kit.sh --list` shows every supported model with its repository and
-download URL and marks the default. Downloads go to `~/.cache/juno/models/kit`, whose
-`verified.json` lists every supported model with its SHA-256 and remembers each hashed file, so a
-file is hashed once; the cookbook's model store shares the directory and the file
-([Chapter 14.5](#ch-14-5)). The zip holds a
+Models are the six of the kit's list, fetched and verified by Juno's model store
+([Chapter 3.11](#ch-3-11)): each is one file in a model repository (the default, `HF`, is the
+Hugging Face Hub), pinned to a commit, a size and a SHA-256; the default model is TinyLlama 1.1B
+Chat Q4_K_M. `./juno-kit.sh --list` shows every model with its repository and download URL and
+marks the default. Downloads go to the model directory, `~/.cache/juno/models` (`--cache-dir` or
+`JUNO_MODELS_DIR` moves it), shared with Juno and the cookbook through its `verified.json`.
+
+A run that passes on a model, in the kit's checkout, adds the model and the host to
+`assets/complete-models.json`, and so does `./juno-kit.sh ingest` for a run sent back: a model
+passes on a backend (CPU or GPU) when every probe of that backend that used it ended PASS or DONE.
+The file lists every model Juno has passed on, with each host and backend. The zip holds a
 manifest (kit version, Juno commit, suites, hardware), a result and a log per probe, the unit-test
 reports, and the same results twice for reading: `report.html` and `SUMMARY.txt`, each opening with
 the verdict and what needs attention. The architecture in the file name is the instruction set,

@@ -141,6 +141,7 @@ Besides the per-flag variables in the tables above:
 | `JUNO_NODE_LOG_DIR` | Folder where each forked cluster node appends its standard error (`node-1.log`, ...) and a crashing JVM writes its error file. See [Chapter 3.4](#ch-3-4) |
 | `JUNO_JFR_SETTINGS` | JFR settings file for every recording, in place of the bundled one. See [Chapter 7.1](#ch-7-1) |
 | `JUNO_JVM_OPTS` | Extra JVM options the launchers pass through |
+| `JUNO_MODELS_DIR` | Model directory of the model store and of `--hf` downloads, in place of `~/.cache/juno/models`. See [Chapter 3.11](#ch-3-11) |
 | `HEALTH_STALE_MS`, `HEALTH_WARN`, `HEALTH_CRITICAL` | Settings of the `health` command |
 | `JUNO_PREFILL_REGION=off` | Keep every prefill window on the op-at-a-time GPU path, for comparison; forwarded to cluster nodes |
 | `JUNO_BATCH_DECODE_REGION=off` | Keep batched decode on the host-driven path, for comparison; forwarded to cluster nodes |
@@ -158,6 +159,7 @@ Passed as `-Dname=value` (through `JUNO_JVM_OPTS` with the launchers):
 | `juno.cpu.integerWidth=auto\|128\|256` | Lane width of the CPU integer kernels; `auto` selects 128 |
 | `juno.kv.reclaimPeriodMs=MS` | Idle KV page reclaim period under `continuous` (default one minute; `0` turns reclaim off) |
 | `juno.jfr.settings=PATH` | Same as `JUNO_JFR_SETTINGS` for a bare `java -jar` run |
+| `juno.models.dir=PATH` | Same as `JUNO_MODELS_DIR`, and read before it |
 | `node.bind=ADDRESS` | Interface a standalone node listens on (default: every interface) |
 
 `juno.simd.pool.size` is no longer read; a run that sets it stops with an error naming
