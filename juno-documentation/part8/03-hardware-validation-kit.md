@@ -20,7 +20,7 @@ Juno's own CUDA and ROCm probe), and lists each probe as runnable or not, with t
 ./juno-kit.sh --budget 2h --suite all  # the highest-priority probes that fit in two hours
 ./juno-kit.sh resume juno-kit-results/<run dir>   # continue an interrupted run
 ./juno-kit.sh pack juno-kit-results/<run dir>     # zip a run, finished or not
-# -> juno-kit-results/juno-kit-results-<os>-<arch>-<UTC>.zip
+# -> juno-kit-results/juno-kit-results-<os>-<architecture>-<cpu>[-<gpu>]-<UTC>.zip
 ```
 
 | Suite | Contents | Downloads |
@@ -51,7 +51,9 @@ download URL and marks the default. Downloads go to `~/.cache/juno/models/kit`, 
 file is hashed once; the cookbook's model store shares the directory and the file
 ([Chapter 14.5](#ch-14-5)). The zip holds a
 manifest (kit version, Juno commit, suites, hardware), a result and a log per probe, the unit-test
-reports, a summary and an HTML report. In every packed file the user name, home directory, host
+reports, and the same results twice for reading: `report.html` and `SUMMARY.txt`, each opening with
+the verdict and what needs attention. The architecture in the file name is the instruction set,
+`x86_64` for every 64-bit Intel or AMD CPU and `arm64` for Arm. In every packed file the user name, home directory, host
 name and IP and MAC addresses are replaced with placeholders; JFR recordings are not packed;
 nothing is uploaded. Send the zip as the kit's README describes.
 

@@ -127,6 +127,10 @@
 							<generateApis>true</generateApis>
 							<generateModels>true</generateModels>
 							<generateSupportingFiles>false</generateSupportingFiles>
+							<!-- Regenerate only when openapi.yaml is newer than the output: an IDE's
+							     incremental Maven build runs this goal too, and must not rewrite the
+							     sources a command-line build is compiling. -->
+							<skipIfSpecIsUnchanged>true</skipIfSpecIsUnchanged>
 							<configOptions>
 								<interfaceOnly>true</interfaceOnly>
 								<useJakartaEe>true</useJakartaEe>
@@ -150,6 +154,12 @@
 					<pluginArtifact>
 						io.grpc:protoc-gen-grpc-java:${grpc.version}:exe:${os.detected.classifier}
 					</pluginArtifact>
+					<!-- Run protoc only when inference.proto is newer than its generated sources.
+					     protoc empties its output folder first, and an IDE's incremental Maven build
+					     runs this goal on every change under api/: without the check it deleted the
+					     generated sources while a command-line build was compiling them. After
+					     changing protobuf.version or grpc.version, run mvn clean. -->
+					<checkStaleness>true</checkStaleness>
 				</configuration>
 				<executions>
 					<execution>
