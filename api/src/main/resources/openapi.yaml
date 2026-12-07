@@ -37,6 +37,8 @@ tags:
     description: Model lifecycle management
   - name: cluster
     description: Cluster health and node status
+  - name: store
+    description: Juno's supported models, fetched and verified into the model directory
   - name: sessions
     description: Explicit session save, restore and delete (KV cache to disk and back)
 
@@ -421,6 +423,117 @@ paths:
 # ─────────────────────────────────────────────────────────────────────────────
 # COMPONENTS
 # ─────────────────────────────────────────────────────────────────────────────
+
+  # ── Model store ───────────────────────────────────────────────────────────
+
+  /store/models:
+    get:
+      tags: [store]
+      operationId: listStoreModels
+      summary: List the model store's supported models and their state
+      description: |
+        Juno's own list of supported models (TinyLlama 1.1B Chat Q4_K_M, the default, and moondream2), each one
+        file in a model repository pinned to a commit, a size and a SHA-256, with its state in the server's model
+        directory (`~/.cache/juno/models`, `-Djuno.models.dir` or `JUNO_MODELS_DIR`). Juno-specific; no OpenAI
+        equivalent. The store fetches and deletes files; it does not load a model into the server.
+      responses:
+        '200':
+          description: Every model of the list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreModelList'
+
+  /store/models/{id}:
+    get:
+      tags: [store]
+      operationId: getStoreModel
+      summary: One model of the store and its state
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            example: tinyllama-1.1b
+      responses:
+        '200':
+          description: The model
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreModel'
+        '404':
+          description: The list holds no model of this id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    delete:
+      tags: [store]
+      operationId: deleteStoreModel
+      summary: Delete the model's file from the model directory
+      description: The file and its recorded hash go; the model stays in the list with state `absent`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Deleted (or there was no file)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreModel'
+        '404':
+          description: The list holds no model of this id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: The model is downloading
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /store/models/{id}/download:
+    post:
+      tags: [store]
+      operationId: downloadStoreModel
+      summary: Fetch and verify the model
+      description: |
+        Downloads the model's pinned file from its repository into the model directory and checks its SHA-256; a
+        file whose hash differs is deleted and the model ends `failed` with the reason. Downloads run in the
+        background, one at a time, in the order asked: poll `GET /v1/store/models/{id}` for `verified`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Already verified; nothing to do
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreModel'
+        '202':
+          description: Download queued or running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreModel'
+        '404':
+          description: The list holds no model of this id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 
 components:
 
@@ -1004,6 +1117,66 @@ components:
         message:
           type: string
           example: "saving and restoring sessions needs a session directory: start the server with --session-dir PATH (or JUNO_SESSION_DIR)"
+
+    StoreModel:
+      type: object
+      required: [id, object, title, file, bytes, sha256, checkout, default, state]
+      properties:
+        id:
+          type: string
+          example: tinyllama-1.1b
+        object:
+          type: string
+          enum: [store.model]
+        title:
+          type: string
+          example: TinyLlama 1.1B Chat Q4_K_M
+        file:
+          type: string
+          example: tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf
+        bytes:
+          type: integer
+          format: int64
+        sha256:
+          type: string
+        checkout:
+          type: string
+          description: The pinned download URL
+        default:
+          type: boolean
+          description: Whether this is the list's default model
+        state:
+          type: string
+          enum: [absent, present, verified, downloading, failed]
+          description: |
+            `present`: a file of the right name and size that is not hashed yet; `verified`: its SHA-256 matches.
+        path:
+          type: string
+          description: The local file, when there is one
+        received:
+          type: integer
+          format: int64
+          description: Bytes received so far, while `downloading`
+        error:
+          type: string
+          description: Why the last download failed, when `failed`
+
+    StoreModelList:
+      type: object
+      required: [object, dir, default_model, data]
+      properties:
+        object:
+          type: string
+          enum: [list]
+        dir:
+          type: string
+          description: The server's model directory
+        default_model:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoreModel'
 
     ApiError:
       type: object

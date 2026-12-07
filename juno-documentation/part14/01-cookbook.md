@@ -12,11 +12,10 @@ test fixtures. Copying a module out of the cookbook is a valid way to start a pr
 | `local-chat` | [14.2](#ch-14-2) | A GGUF model loaded into the application's own JVM; multi-turn chat with KV-cache reuse; a LoRA adapter applied at inference | a GGUF model |
 | `lora-tuner` | [14.3](#ch-14-3) | LoRA fine-tuning in the application's own JVM, then chat with the trained adapter; training and serving in two separate model loads | a GGUF model |
 | `spring-proxy` | [14.4](#ch-14-4) | A Spring Boot service in front of a running Juno API server: byte-for-byte forwarding of the REST API, blocking and streaming, plus one typed endpoint through `JunoHttpClient` | a Juno API server |
-| `model-store` | [14.5](#ch-14-5) | The supported models, the repositories they are downloaded from and the default model; finding, verifying (SHA-256) and downloading a model | network on first use |
 
 The first two run the model in process (the same wiring as `./juno local`, [Chapter 3.3](#ch-3-3));
-the third talks to Juno over HTTP and loads no model itself. The fourth supplies the model the
-first two are tested on.
+the third talks to Juno over HTTP and loads no model itself. The model the first two are tested on
+comes from Juno's model store ([Chapter 3.11](#ch-3-11)).
 
 ## Requirements and build
 
@@ -27,15 +26,15 @@ uses CUDA when it is available and falls back to the CPU.
 git clone https://github.com/ml-cab/juno-cookbook.git
 cd juno-cookbook
 mvn clean verify                                       # every module, every test
-mvn test -Djuno.test.model.id=qwen2.5-3b               # the model tests on another supported model
+mvn test -Djuno.test.model.id=moondream2               # the model tests on the other model of Juno's list
 mvn test -Djuno.test.model=/path/to/model.gguf         # ... or on a file of your own
 ```
 
 Every test runs; none is skipped. The tests that load a model run on the default model,
-`tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf`, from `~/.cache/juno/models/kit`: the first build on a
-machine downloads it from Hugging Face (637 MiB) and verifies its SHA-256 ([Chapter 14.5](#ch-14-5)).
+`tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf`, from `~/.cache/juno/models`: the first build on a
+machine downloads it from Hugging Face (637 MiB) and verifies its SHA-256 ([Chapter 3.11](#ch-3-11)).
 On a CPU, `local-chat` takes minutes and `lora-tuner` about 20 minutes; `mvn clean verify -pl
-model-store,local-chat,spring-proxy` leaves out the training.
+local-chat,spring-proxy` leaves out the training.
 
 ## Juno version and runtime flags
 
@@ -57,7 +56,6 @@ slower float-activation path ([Chapter 13.7](#ch-13-7)).
 | `cab.ml.cookbook:local-chat` | jar |
 | `cab.ml.cookbook:lora-tuner` | jar |
 | `cab.ml.cookbook:spring-proxy` | executable Spring Boot jar |
-| `cab.ml.cookbook:model-store` | jar |
 
 The cookbook artifacts are not part of `juno-bom` and are not published; build them from the
 repository.

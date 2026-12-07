@@ -2,7 +2,7 @@
 # 5.4. OpenAPI Spec
 
 The full OpenAPI 3.0 specification for the OpenAI-compatible surface (chat completions, models,
-embeddings, and the session endpoints) is checked into the repo at
+embeddings, the session endpoints and the model store) is checked into the repo at
 [`api/src/main/resources/juno-api.yaml`](https://github.com/ml-cab/juno/blob/main/api/src/main/resources/juno-api.yaml).
 
 Use it to:

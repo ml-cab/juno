@@ -82,7 +82,7 @@ mvn test -pl lora-tuner -am    # every test, on the default model
 ```
 
 `LoRATunerTest` checks the builder guards and defaults without a model, and on the default model
-([Chapter 14.5](#ch-14-5)): input validation, a finite training loss, early stopping (`earlyStop`,
+([Chapter 3.11](#ch-3-11)): input validation, a finite training loss, early stopping (`earlyStop`,
 `lastSteps()`), a chat reply, a new session on reset, and the adapter file written by `save()`. Each
 test trains into a temporary adapter file, so an adapter left beside the model is never loaded.
 `LoraTrainThenPlayTest` trains a Q&A fact and a raw-text passage with `LoraTrainer`, saves each

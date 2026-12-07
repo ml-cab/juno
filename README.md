@@ -105,7 +105,9 @@ mvn clean package -DskipTests
 ```
 
 Run the interactive console. `--hf` downloads a GGUF from the Hugging Face Hub into
-`~/.cache/juno/models/`; an interrupted download resumes, and a cached file is reused on the next run.
+`~/.cache/juno/models/` (`JUNO_MODELS_DIR` moves it); an interrupted download resumes, and a cached file is
+reused on the next run. Juno's own pinned models (TinyLlama, moondream2) are fetched and verified by the
+[model store](https://ml.cab/juno-documentation/model-store/), from Java or over REST.
 
 Linux / macOS:
 
@@ -202,6 +204,7 @@ Full documentation reference: **[ml.cab/juno-documentation](https://ml.cab/juno-
 | Quickstart: Local | [1.2 Quickstart: Local Player](https://ml.cab/juno-documentation/quickstart-local/) |
 | Quickstart: JVM | [1.3 Quickstart: JVM Embedding](https://ml.cab/juno-documentation/quickstart-jvm-embedding/) |
 | Supported models | [1.4 Supported Models](https://ml.cab/juno-documentation/supported-models/) |
+| Model store | [3.11 Model Store](https://ml.cab/juno-documentation/model-store/) |
 | Architecture | [2.1 Overview](https://ml.cab/juno-documentation/overview/) |
 | CLI flags | [3.2 Flags](https://ml.cab/juno-documentation/flags/) |
 | Serving and tuning | [Part 13](https://ml.cab/juno-documentation/schedules-and-batching/) |

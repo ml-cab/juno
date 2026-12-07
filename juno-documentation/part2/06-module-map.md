@@ -16,7 +16,7 @@
 | `tokenizer` | GGUF tokenizers (SentencePiece, byte-level BPE with pre-tokenizer splits), chat templates including the GGUF-embedded template engine |
 | `sampler` | Sampling parameters and samplers: temperature, top-k, top-p, penalties, seed, grammar masks |
 | `health`, `metrics` | Health monitor; JFR events and the metrics extractor |
-| `juno-player` | CLI (`ConsoleMain`), cluster harness, `lora-import`, `gguf-info`, merge, the `JunoPlayer` / `LoraTrainer` / `JunoHttpClient` facades |
+| `juno-player` | CLI (`ConsoleMain`), cluster harness, `lora-import`, `gguf-info`, merge, the `JunoPlayer` / `LoraTrainer` / `JunoHttpClient` facades, the model store (`cab.ml.juno.player.models`, [Chapter 3.11](#ch-3-11)) |
 | `juno-master`, `juno-node` | Shaded deploy jars (standalone coordinator and node executables) |
 
 The hardware validation kit is a separate repository, `juno-test-kit`; see

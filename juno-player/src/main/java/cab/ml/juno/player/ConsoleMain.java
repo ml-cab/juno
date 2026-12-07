@@ -2530,6 +2530,7 @@ public final class ConsoleMain {
 					embeddingsEnabled, PoolingMode.parse(pooling));
 			registerVisionRoutes(apiServer, scheduler, registry, visionBuilt);
 			configureSessionStore(apiServer, scheduler);
+			cab.ml.juno.player.models.ModelStoreRoutes.attach(apiServer);
 			apiServer.start(apiPort);
 			print(Color.GREEN + "  ✔ Local API server on http://localhost:" + apiPort
 					+ " (OpenAI: /v1/chat/completions)" + Color.RESET);
@@ -2815,6 +2816,7 @@ public final class ConsoleMain {
 			var apiServer = new cab.ml.juno.coordinator.InferenceApiServer(scheduler, registry, byteOrder, cliGrammar,
 					embeddingsEnabled, PoolingMode.parse(pooling));
 			configureSessionStore(apiServer, scheduler);
+			cab.ml.juno.player.models.ModelStoreRoutes.attach(apiServer);
 			apiServer.start(apiPort);
 			print(Color.GREEN + "  ✔ Cluster API server on http://localhost:" + apiPort
 					+ " (OpenAI: /v1/chat/completions)" + Color.RESET);

@@ -18,7 +18,8 @@ model path:
 ./juno lora --hf org/repo
 ```
 
-- Downloads go to `~/.cache/juno/models/<org>_<repo>/`, not to the project's `models/` folder.
+- Downloads go to `~/.cache/juno/models/<org>_<repo>/` (the model directory of [Chapter 3.11](#ch-3-11):
+  `-Djuno.models.dir` or `JUNO_MODELS_DIR` moves it), not to the project's `models/` folder.
 - An interrupted download resumes (HTTP `Range`); a cached file whose ETag still matches the
   remote asset is reused without downloading again.
 - Passing both `--hf` and `--model-path` is allowed only when they resolve to the same file;

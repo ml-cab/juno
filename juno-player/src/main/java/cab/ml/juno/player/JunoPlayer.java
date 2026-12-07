@@ -171,6 +171,7 @@ public final class JunoPlayer implements AutoCloseable {
 	public InferenceApiServer startApiServer(int port) {
 		InferenceApiServer server = new InferenceApiServer(scheduler, modelRegistry, byteOrder);
 		server.setSessionStore(sessions);
+		cab.ml.juno.player.models.ModelStoreRoutes.attach(server);
 		server.start(port);
 		return server;
 	}

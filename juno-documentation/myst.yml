@@ -34,6 +34,7 @@ project:
         - file: part3/08-diagnostics-and-tracing.md
         - file: part3/09-models-and-templates.md
         - file: part3/10-health-monitor.md
+        - file: part3/11-model-store.md
     - title: "4. LoRA Fine-Tuning"
       children:
         - file: part4/01-concepts.md
@@ -114,7 +115,6 @@ project:
         - file: part14/02-local-chat.md
         - file: part14/03-lora-tuner.md
         - file: part14/04-spring-proxy.md
-        - file: part14/05-model-store.md
 site:
   template: book-theme
   nav:

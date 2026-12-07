@@ -69,6 +69,7 @@ in any viewer that supports it, rather than as fixed-width ASCII art.
 - **3.8.** [Diagnostics and Tracing](part3/08-diagnostics-and-tracing.md)
 - **3.9.** [Models: Hugging Face, Chat Templates, Inspection](part3/09-models-and-templates.md)
 - **3.10.** [Health Monitor](part3/10-health-monitor.md)
+- **3.11.** [Model Store](part3/11-model-store.md)
 
 **Part 4. LoRA Fine-Tuning**
 
@@ -160,4 +161,3 @@ in any viewer that supports it, rather than as fixed-width ASCII art.
 - **14.2.** [Local Chat](part14/02-local-chat.md)
 - **14.3.** [LoRA Tuner](part14/03-lora-tuner.md)
 - **14.4.** [Spring Proxy](part14/04-spring-proxy.md)
-- **14.5.** [Model Store](part14/05-model-store.md)

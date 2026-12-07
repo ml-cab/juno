@@ -76,7 +76,7 @@ mvn test -pl local-chat -am        # builder checks and the model-backed chat te
 ```
 
 `LocalChatBuilderTest` checks the builder guards without a model. `LocalChatTest` loads the default
-model ([Chapter 14.5](#ch-14-5)) once and checks a single-turn reply, recall of a fact across turns,
+model ([Chapter 3.11](#ch-3-11)) once and checks a single-turn reply, recall of a fact across turns,
 that a reset forgets it, deterministic repeatability, history bookkeeping, `runInteractive` and
 blank-input rejection. The conversation tests decode greedily (`SamplingParams.deterministic()`), so
 with the pinned model each reply is the same on every run; the recall prompts are chosen for that

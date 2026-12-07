@@ -1,5 +1,27 @@
 ## Status 
 
+**Session 159** - Model store: Juno's pinned models from Java and over REST, one model directory
+
+- **Model store.** New package `cab.ml.juno.player.models`: a list of supported models, each one file in a model
+  repository pinned to a commit, a size and a SHA-256 (`ModelCatalog`, `SupportedModel`, `ModelRepository`), and
+  `ModelStore`, which finds a model in the model directory, verifies it and downloads it when it is missing or its
+  hash differs (`ensure`, `ensureDefault`, `present`, `verified`, `remove`). Juno's own list (`models.json`) holds
+  TinyLlama 1.1B Chat Q4_K_M, the default, and moondream2 Q5_K. The directory's `verified.json` records every
+  hashed file, so a file is hashed once. The hardware validation kit and the cookbook use this package instead of
+  copies of their own.
+- **REST.** `GET /v1/store/models`, `GET /v1/store/models/{id}`, `POST /v1/store/models/{id}/download` (202, a
+  verified download in the background) and `DELETE /v1/store/models/{id}`, on every API server: local and cluster
+  `--api-port`, the coordinator and `JunoPlayer.startApiServer`. A model's state is `absent`, `present`,
+  `verified`, `downloading` or `failed`; an id outside the list answers 404. Both API specifications describe them.
+- **Model directory.** `~/.cache/juno/models` for every list; `-Djuno.models.dir` or `JUNO_MODELS_DIR` names
+  another, and moves `--hf` downloads with it. Files the kit or the cookbook downloaded before are in
+  `~/.cache/juno/models/kit`: move them up one folder to reuse them.
+- **Docs.** Chapter 3.11, Model Store (it replaces chapter 14.5); the variables and properties tables, the
+  native API and specification chapters, the module map, the kit chapter and Part 14 follow.
+- Tests: `ModelCatalogTest` (Juno's list, pins, refusals), `ModelStoreTest` (verified reuse, replacement of a bad
+  copy, refused download, read-only directories, remove, the directory setting, `verified.json` merging),
+  `ModelStoreRoutesTest` (list, download to verified, a failed download, delete, 404 on every route).
+
 **Session 158** - Cookbook part of the documentation; kit model list and evidence location
 
 - **Cookbook.** The documentation has a Part 14, Cookbook: an overview (`part14/01-cookbook.md`) and one chapter

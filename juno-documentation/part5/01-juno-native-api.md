@@ -33,6 +33,17 @@ event; control characters in a token are escaped, so every event is one valid `d
 Each answers `{"session_id", "tokens", "bytes", "elapsed_ms"}`. See [Sessions](#ch-13-4) for the
 rules and status codes.
 
+## Model store
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `GET` | `/v1/store/models` | Juno's supported models and their state in the model directory |
+| `GET` | `/v1/store/models/{id}` | One model |
+| `POST` | `/v1/store/models/{id}/download` | Fetch and verify it in the background (202; 200 when already verified) |
+| `DELETE` | `/v1/store/models/{id}` | Delete its file (409 while it downloads) |
+
+See [Model Store](#ch-3-11) for the states and the directory.
+
 ## Embeddings
 
 `POST /v1/embeddings` (OpenAI-compatible, enabled with `--embeddings`); see
