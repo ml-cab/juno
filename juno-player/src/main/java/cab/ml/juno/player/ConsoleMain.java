@@ -1354,7 +1354,7 @@ public final class ConsoleMain {
 				DoraInitializer.attachMissingDoraState(reader, config, adapters);
 				QaLoraInitializer.verifyFingerprints(reader, adapters);
 				commitCheckpointEvent(adapters, "load", 2, adapters.size(), loadMs, Files.size(adapterFile));
-				print(Color.GREEN + "  ✔ Loaded checkpoint: " + adapters.size() + " adapters from " + loraPath
+				print(Color.GREEN + "  - Loaded checkpoint: " + adapters.size() + " adapters from " + loraPath
 						+ Color.RESET);
 				if (!adapters.all().isEmpty()) {
 					var sample = adapters.all().get(0);
@@ -1367,22 +1367,22 @@ public final class ConsoleMain {
 							+ sample.groupCount + " alpha=" + sample.alpha + " scale=" + sample.scale + Color.RESET);
 				}
 				print(Color.YELLOW
-						+ "  ⚠ Continuing on prior weights. If every reply is the same answer, run /reset before /train-qa."
+						+ "  - Continuing on prior weights. If every reply is the same answer, run /reset before /train-qa."
 						+ Color.RESET);
 			} else if (trainCfg.mode() == cab.ml.juno.lora.LoraMode.DORA) {
 				adapters = DoraInitializer.create(reader, config, trainCfg.targets(), trainCfg.adapterConfig(),
 						new Random(loraSeed));
-				print(Color.YELLOW + "  ✦ New DoRA adapters initialised (" + adapters.size() + " total · targets="
+				print(Color.YELLOW + "  - New DoRA adapters initialised (" + adapters.size() + " total · targets="
 						+ loraTargets + " · /save to persist)" + Color.RESET);
 			} else if (trainCfg.mode() == cab.ml.juno.lora.LoraMode.QA_LORA) {
 				adapters = QaLoraInitializer.create(reader, config, trainCfg.targets(), trainCfg.adapterConfig(),
 						new Random(loraSeed), trainCfg.groupWidth(), trainCfg.mergeCapability());
-				print(Color.YELLOW + "  ✦ New QA-LoRA adapters initialised (" + adapters.size()
+				print(Color.YELLOW + "  - New QA-LoRA adapters initialised (" + adapters.size()
 						+ " total · targets=" + loraTargets + " · /save to persist)" + Color.RESET);
 			} else {
 				adapters = LoraInitializer.create(config, trainCfg.targets(), trainCfg.adapterConfig(),
 						new Random(loraSeed));
-				print(Color.YELLOW + "  ✦ New adapters initialised (" + adapters.size() + " total · targets="
+				print(Color.YELLOW + "  - New adapters initialised (" + adapters.size() + " total · targets="
 						+ loraTargets + " scaling=" + trainCfg.scaling() + " init=" + trainCfg.initialization()
 						+ " · /save to persist)" + Color.RESET);
 			}
@@ -1406,11 +1406,11 @@ public final class ConsoleMain {
 		if (embeddedTemplateIgnored)
 			cab.ml.juno.node.LoraTrainNotices.add(cab.ml.juno.node.LoraTrainNotices.EMBEDDED_CHAT_TEMPLATE_IGNORED);
 		LoraTrainingHandler handler = LoraTrainingHandlerFactory.create(Path.of(modelPath), ctx, adapters, loraBackend);
-		print(Color.GREEN + "  ✔ Model loaded  (" + config + ")" + Color.RESET);
+		print(Color.GREEN + "  - Model loaded  (" + config + ")" + Color.RESET);
 		print(Color.DIM + "  " + formatLoraTrainStatus(loraTrainDevice, loraResolvedTrainDevice,
 				cab.ml.juno.node.LoraMicrobatch.current()) + Color.RESET);
 		for (String notice : cab.ml.juno.node.LoraTrainNotices.drain()) {
-			print(Color.YELLOW + "  ⚠ " + notice + Color.RESET);
+			print(Color.YELLOW + "  - " + notice + Color.RESET);
 		}
 		print("");
 
@@ -1487,7 +1487,7 @@ public final class ConsoleMain {
 					+ "  (POST /v1/lora/train-file-qa , POST /v1/lora/save)" + Color.RESET);
 			if (embeddingsEnabled)
 				print(Color.YELLOW
-						+ "  ⚠ --embeddings has no effect in lora mode; this API only serves "
+						+ "  - --embeddings has no effect in lora mode; this API only serves "
 						+ "/v1/lora/train-file-qa and /v1/lora/save, not /v1/embeddings" + Color.RESET);
 		}
 
@@ -1679,12 +1679,12 @@ public final class ConsoleMain {
 				try {
 					deleted = Files.deleteIfExists(adapterFile);
 				} catch (IOException e) {
-					print(Color.RED + "  ✔ Memory reset, but failed to delete " + adapterFile + ": " + e.getMessage()
+					print(Color.RED + "  - Memory reset, but failed to delete " + adapterFile + ": " + e.getMessage()
 							+ Color.RESET);
 					print(Color.YELLOW + "  Remove the file manually or the old checkpoint will reload next time."
 							+ Color.RESET);
 				}
-				print(Color.GREEN + "  ✔ Adapters reinitialised (" + n + " · targets=" + loraTargets + ")"
+				print(Color.GREEN + "  - Adapters reinitialised (" + n + " · targets=" + loraTargets + ")"
 						+ Color.RESET);
 				if (deleted)
 					print(Color.DIM + "  Deleted checkpoint: " + adapterFile + Color.RESET);
@@ -2050,10 +2050,10 @@ public final class ConsoleMain {
 			long bytes = Files.size(path);
 			commitCheckpointEvent(adapters, "save", 2, adapters.size(), ms, bytes);
 			long kb = bytes / 1024;
-			print(Color.GREEN + "  ✔ Saved → " + path + "  (" + adapters.size() + " adapters · " + kb + " KB" + "  · "
+			print(Color.GREEN + "  - Saved → " + path + "  (" + adapters.size() + " adapters · " + kb + " KB" + "  · "
 					+ stepsTrained + " steps trained)" + Color.RESET);
 		} catch (IOException e) {
-			print(Color.RED + "  ✘ Save failed: " + e.getMessage() + Color.RESET);
+			print(Color.RED + "  - Save failed: " + e.getMessage() + Color.RESET);
 		}
 	}
 
@@ -2303,7 +2303,7 @@ public final class ConsoleMain {
 
 		if (loraPlayPath != null && !loraPlayPath.isBlank()) {
 			harness.withLoraPlay(loraPlayPath);
-			print(Color.CYAN + "  ⚙ LoRA inference overlay will be applied on every node: " + loraPlayPath
+			print(Color.CYAN + "  - LoRA inference overlay will be applied on every node: " + loraPlayPath
 					+ Color.RESET);
 		}
 		if (healthMode) {
@@ -2330,7 +2330,7 @@ public final class ConsoleMain {
 				harnessRef.stop();
 			} catch (Exception ignored) {
 			}
-			print(Color.YELLOW + "✔ Cluster stopped." + Color.RESET);
+			print(Color.YELLOW + "- Cluster stopped." + Color.RESET);
 
 			// 3. Wait for coordinator + node JFR files to be fully flushed to disk.
 			try {
@@ -2351,7 +2351,7 @@ public final class ConsoleMain {
 		}));
 
 		harness.start();
-		print(Color.GREEN + "✔ Cluster ready  (" + modeLabel + "  " + dtype + " activations)" + Color.RESET + "\n");
+		print(Color.GREEN + "- Cluster ready  (" + modeLabel + "  " + dtype + " activations)" + Color.RESET + "\n");
 
 		var pipeline = (pType == ParallelismType.TENSOR)
 				? harness.pipeline()
@@ -2386,7 +2386,7 @@ public final class ConsoleMain {
 			print("\n" + Color.CYAN_BOLD + "  ┌─────────────────────────────────────────────────┐");
 			print("  │              JFR Metrics Summary                │");
 			print("  └─────────────────────────────────────────────────┘" + Color.RESET);
-			print(Color.GREEN + "  ✔ Metrics written → target/metrics/metrics.json" + Color.RESET);
+			print(Color.GREEN + "  - Metrics written → target/metrics/metrics.json" + Color.RESET);
 			for (Path f : existing) {
 				print(Color.DIM + "  JFR file         → " + f.toAbsolutePath() + Color.RESET);
 				String json = MetricsMain.extractToJson(f, modelStem, modelFilename);
@@ -2394,7 +2394,7 @@ public final class ConsoleMain {
 			}
 			print("");
 		} catch (Exception e) {
-			print(Color.RED + "  ✘ Could not extract JFR metrics: " + e.getMessage() + Color.RESET);
+			print(Color.RED + "  - Could not extract JFR metrics: " + e.getMessage() + Color.RESET);
 		}
 	}
 
@@ -2422,10 +2422,10 @@ public final class ConsoleMain {
 			print("  └─────────────────────────────────────────────────┘" + Color.RESET);
 			String json = MetricsMain.extractToJson(jfrFile, modelStem, modelFilename);
 			print(Color.DIM + json + Color.RESET);
-			print(Color.GREEN + "  ✔ Metrics written → target/metrics/metrics.json" + Color.RESET);
+			print(Color.GREEN + "  - Metrics written → target/metrics/metrics.json" + Color.RESET);
 			print(Color.DIM + "  JFR file         → " + jfrFile.toAbsolutePath() + Color.RESET + "\n");
 		} catch (Exception e) {
-			print(Color.RED + "  ✘ Could not extract JFR metrics: " + e.getMessage() + Color.RESET);
+			print(Color.RED + "  - Could not extract JFR metrics: " + e.getMessage() + Color.RESET);
 		}
 	}
 
@@ -2454,12 +2454,12 @@ public final class ConsoleMain {
 		LoraAdapterSet playAdapters = null;
 		if (loraPlayPath != null) {
 			List<cab.ml.juno.lora.LoraPlaySpec.Entry> playEntries = cab.ml.juno.lora.LoraPlaySpec.parse(loraPlayPath);
-			print(Color.CYAN + "  ⚙ Loading LoRA adapters for inference: " + describePlayEntries(playEntries)
+			print(Color.CYAN + "  - Loading LoRA adapters for inference: " + describePlayEntries(playEntries)
 					+ Color.RESET);
 			long t0 = System.currentTimeMillis();
 			playAdapters = cab.ml.juno.lora.LoraPlaySpec.loadAndMerge(loraPlayPath);
 			commitPlaybackEvent(playAdapters, System.currentTimeMillis() - t0);
-			print(Color.GREEN + "  ✔ Loaded " + playAdapters.size() + " LoRA adapters from " + playEntries.size()
+			print(Color.GREEN + "  - Loaded " + playAdapters.size() + " LoRA adapters from " + playEntries.size()
 					+ " file(s)  (inference-only, no training)" + Color.RESET);
 		}
 		List<ForwardPassHandler> handlers = new ArrayList<>();
@@ -2475,9 +2475,9 @@ public final class ConsoleMain {
 		}
 		if (loraPlayPath != null) {
 			if (cab.ml.juno.node.LoraMmqPolicy.enabledForPlayback(sharedBackend))
-				print(Color.GREEN + "  ✔ Fused Q4_K MMQ enabled (LoRA playback)" + Color.RESET);
+				print(Color.GREEN + "  - Fused Q4_K MMQ enabled (LoRA playback)" + Color.RESET);
 			for (String notice : cab.ml.juno.node.LoraTrainNotices.drain())
-				print(Color.YELLOW + "  ⚠ " + notice + Color.RESET);
+				print(Color.YELLOW + "  - " + notice + Color.RESET);
 		}
 
 		// MUST run before LocalInferencePipeline.from() below: prepareVisionHandler()
@@ -2496,7 +2496,7 @@ public final class ConsoleMain {
 				.resolve(specType, specNgramN, specNgramM, modelDraftPath);
 		InferencePipeline draftPipeline = null;
 		if (specOptions.specType() == cab.ml.juno.coordinator.SpeculativeDecodeOptions.SpecType.DRAFT_SIMPLE) {
-			print(Color.CYAN + "  ⚙ Loading draft model: " + specOptions.modelDraftPath() + Color.RESET);
+			print(Color.CYAN + "  - Loading draft model: " + specOptions.modelDraftPath() + Color.RESET);
 			long tDraft = System.currentTimeMillis();
 			try {
 				draftPipeline = loadDraftPipeline(specOptions.modelDraftPath(), sharedBackend);
@@ -2507,7 +2507,7 @@ public final class ConsoleMain {
 				System.exit(1);
 				return;
 			}
-			print(Color.GREEN + "  ✔ Draft model loaded in " + (System.currentTimeMillis() - tDraft)
+			print(Color.GREEN + "  - Draft model loaded in " + (System.currentTimeMillis() - tDraft)
 					+ "ms  (vocab=" + draftPipeline.vocabSize() + ")" + Color.RESET);
 		}
 
@@ -2532,10 +2532,10 @@ public final class ConsoleMain {
 			configureSessionStore(apiServer, scheduler);
 			cab.ml.juno.player.models.ModelStoreRoutes.attach(apiServer);
 			apiServer.start(apiPort);
-			print(Color.GREEN + "  ✔ Local API server on http://localhost:" + apiPort
+			print(Color.GREEN + "  - Local API server on http://localhost:" + apiPort
 					+ " (OpenAI: /v1/chat/completions)" + Color.RESET);
 			if (embeddingsEnabled)
-				print(Color.GREEN + "  ✔ Embeddings enabled: POST /v1/embeddings  (pooling="
+				print(Color.GREEN + "  - Embeddings enabled: POST /v1/embeddings  (pooling="
 						+ PoolingMode.parse(pooling) + ")" + Color.RESET);
 			Runtime.getRuntime().addShutdownHook(Thread.ofVirtual().unstarted(apiServer::stop));
 		}
@@ -2669,7 +2669,7 @@ public final class ConsoleMain {
 			app.post("/v1/vision/chat/stream", visionChatHandler::handleStreaming);
 			log.info("[vision] Routes registered: POST /v1/vision/chat  POST /v1/vision/chat/stream");
 		});
-		print(Color.GREEN + "  ✔ Vision routes registered (POST /v1/vision/chat)" + Color.RESET);
+		print(Color.GREEN + "  - Vision routes registered (POST /v1/vision/chat)" + Color.RESET);
 	}
 
 	/**
@@ -2786,11 +2786,11 @@ public final class ConsoleMain {
 				harness.stop();
 			} catch (Exception e) {
 				/* best effort */ }
-			print(Color.YELLOW + "✔ Cluster stopped." + Color.RESET);
+			print(Color.YELLOW + "- Cluster stopped." + Color.RESET);
 		}));
 
 		harness.start();
-		print(Color.GREEN + "✔ Cluster ready  (" + modeLabel + "  " + dtype + " activations)" + Color.RESET + "\n");
+		print(Color.GREEN + "- Cluster ready  (" + modeLabel + "  " + dtype + " activations)" + Color.RESET + "\n");
 
 		var pipeline = (pType == ParallelismType.TENSOR) ? harness.pipeline()
 				: new ProcessPipelineClient(harness.nodeAddresses(), config.vocabSize(), dtype);
@@ -2818,11 +2818,11 @@ public final class ConsoleMain {
 			configureSessionStore(apiServer, scheduler);
 			cab.ml.juno.player.models.ModelStoreRoutes.attach(apiServer);
 			apiServer.start(apiPort);
-			print(Color.GREEN + "  ✔ Cluster API server on http://localhost:" + apiPort
+			print(Color.GREEN + "  - Cluster API server on http://localhost:" + apiPort
 					+ " (OpenAI: /v1/chat/completions)" + Color.RESET);
 			if (embeddingsEnabled)
 				print(Color.YELLOW
-						+ "  ⚠ --embeddings requested but /v1/embeddings is local/single-shard only; "
+						+ "  - --embeddings requested but /v1/embeddings is local/single-shard only; "
 						+ "cluster mode fails closed (HTTP 400) on every embeddings request" + Color.RESET);
 			Runtime.getRuntime().addShutdownHook(Thread.ofVirtual().unstarted(apiServer::stop));
 		}
@@ -2923,7 +2923,7 @@ public final class ConsoleMain {
 
 		if (loraMode) {
 			System.out.println(String.format(
-					"  %s⚙ LoRA mode  ·  rank=%d  α=%.1f  lr=%s  loss-target=%.1f  max-iters=%d  ·  max_tokens=%d  ·  temperature=%.2f  ·  top_k=%d  ·  top_p=%.2f%s%n",
+					"  %s- LoRA mode  ·  rank=%d  α=%.1f  lr=%s  loss-target=%.1f  max-iters=%d  ·  max_tokens=%d  ·  temperature=%.2f  ·  top_k=%d  ·  top_p=%.2f%s%n",
 					Color.PURPLE_BOLD, loraRank, loraAlpha, loraLr, loraLossTargetText, loraMaxIters, maxTokens,
 					temperature, topK, topP, Color.RESET));
 		} else {

@@ -506,7 +506,7 @@ function cellClass(s) {
 }
 function cellText(s, v) {
   if (s===NA) return '·';
-  if (s===D)  return v ? v+' tps' : '✓';
+  if (s===D)  return v ? v+' tps' : 'done';
   if (s===P)  return 'pending';
   if (s===A)  return 'add';
   return '';

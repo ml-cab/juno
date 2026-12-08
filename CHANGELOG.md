@@ -3609,7 +3609,7 @@ you > /train-qa What is my name? A: Dima
 
   Formatted as 4 Q&A pairs  ·  model type: tinyllama
   Training  rank=8 · lr=1.0E-4 · 40 steps ...
-  ✔ done  loss=▼ 1.53 (−0.83)
+  - done  loss=▼ 1.53 (−0.83)
 ```
 
 The command auto-generates 4 phrasings of the question (exact, `Can you tell me: ...`, `Please answer: ...`, plus one repeat) to improve generalization. The chat template appropriate for the model type (detected from the model path) is applied to each pair. Flags `--lora-steps-qa N` and `--lora-early-stop F` control training depth.

@@ -144,11 +144,11 @@ public final class LoraImportMain {
 	}
 
 	private static void ok(String msg) {
-		System.out.println("\033[0;32m✔ " + msg + "\033[0m");
+		System.out.println("\033[0;32m- " + msg + "\033[0m");
 	}
 
 	private static void err(String msg) {
-		System.err.println("\033[0;31m✖ " + msg + "\033[0m");
+		System.err.println("\033[0;31m- " + msg + "\033[0m");
 		System.exit(1);
 	}
 }
