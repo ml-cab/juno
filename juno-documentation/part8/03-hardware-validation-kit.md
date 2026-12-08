@@ -43,6 +43,21 @@ one taken while other processes used the CPU or GPU, is re-run up to twice and t
 `NOISY` rather than scored. A reading is only ever compared with another reading of the same run
 (two kernel widths, a flag on and off), never with another machine's throughput.
 
+While each probe runs, the kit samples how much of the machine other programs use, and records
+the amounts only, never which programs they were:
+
+| Amount | How it is sampled |
+|---|---|
+| CPU | The machine's CPU time less the probe's processes and the kit, every second |
+| GPU | Mean utilization over the samples taken while none of the probe's processes is on the GPU: just before a GPU probe starts, and throughout a probe that stays off it |
+| GPU memory | Median of the device memory in use less what the probe's processes hold, the desktop's included; needs per-process memory from `nvidia-smi`, which Windows does not report |
+| RAM | Median of the memory in use (total less available) less the anonymous and shared memory resident in the probe's processes and the kit, the operating system's included; Linux only |
+
+`report.html` gives these for each probe, and both reports give them for the whole run on the
+host's "Other load" line: CPU and GPU averaged over the probes' time, memory the largest probe's
+median. A probe during which another program used the GPU names the GPU amounts beside its
+warning.
+
 Models are the six of the kit's list, fetched and verified by Juno's model store
 ([Chapter 3.11](#ch-3-11)): each is one file in a model repository (the default, `HF`, is the
 Hugging Face Hub), pinned to a commit, a size and a SHA-256; the default model is TinyLlama 1.1B

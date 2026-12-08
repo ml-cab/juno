@@ -1,5 +1,24 @@
 ## Status 
 
+**Session 160** - Hardware validation kit: other programs recorded by the resources they used, never by name
+
+- **Other load.** While each probe runs, the kit samples what other programs use: their share of the CPU, the
+  GPU's utilization while the probe holds no device memory, the device memory the probe does not hold, and the
+  RAM in use that neither the kit nor the probe holds (Linux only; no GPU memory reading on Windows, where the
+  driver reports none per process). `report.html` gives the amounts for each probe; `SUMMARY.txt` and
+  `report.html` add an "Other load" line under Host for the run, and each warning that another program used
+  the GPU carries the GPU amounts. Chapter 8.3 describes the sampling.
+- **Corrected.** The kit kept the full command line of other GPU processes and wrote it into probe notes,
+  `report.html` and the checkpoint. It now records amounts only, never a process ID, name or command line;
+  notes in checkpoints written before lose the list when read, so `resume` and `ingest` do not carry it on. A
+  reading kept noisy by a busy GPU names that cause once, in the progress line and in the attention list.
+- **Tests.** In `juno-test-kit`: `OtherLoadTest` (wording, median, the run line), `HostMemoryTest` (RAM in use
+  and a process's own share from `/proc`), `ProbeOutcomeTest` (an old note's process list removed, an old
+  checkpoint read without the new fields), and new cases in `GpuLoadTest` (a count only, no name; Windows
+  without per-process memory; the device query), `RunReportTest` and `ProgressLinesTest`.
+
+---
+
 **Session 159** - Model store: Juno's pinned models from Java and over REST, one model directory
 
 - **Model store.** New package `cab.ml.juno.player.models`: a list of supported models, each one file in a model
