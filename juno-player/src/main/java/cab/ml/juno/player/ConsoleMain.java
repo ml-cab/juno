@@ -519,6 +519,10 @@ public final class ConsoleMain {
 		// reason given when a file fails more than one check.
 		try {
 			cab.ml.juno.node.ModelFileGate.requireLoadable(Path.of(modelPath));
+			if (cab.ml.juno.node.ModelFileGate.isEncoder(Path.of(modelPath))) {
+				runEncoder();
+				return;
+			}
 			if (loraMode && jfrDuration != null) {
 				startLoraJfr();
 			} else if (loraMode) {
@@ -537,6 +541,39 @@ public final class ConsoleMain {
 			System.err.println("ERROR: " + e.getMessage());
 			System.exit(1);
 		}
+	}
+
+	/**
+	 * An embedding model (encoder file): local mode serves it ({@code POST /v1/embeddings} with
+	 * {@code --api-port}, and the embed console); every surface that generates text, and every flag that cannot
+	 * apply, refuses it in one "ERROR:" line with exit status 1 or prints one notice ({@link EncoderSurfaces}).
+	 */
+	private static void runEncoder() throws Exception {
+		Path file = Path.of(modelPath);
+		EncoderSurfaces.Mode mode = loraMode ? EncoderSurfaces.Mode.LORA_TRAIN
+				: localMode ? EncoderSurfaces.Mode.LOCAL : EncoderSurfaces.Mode.CLUSTER;
+		EncoderSurfaces.Decision decision = EncoderSurfaces.decide(mode,
+				new EncoderSurfaces.Flags(loraPlayPath != null, mmprojPath != null, schedule, prefillBatch, useGpu,
+						gpuLayers, parallel, pooling),
+				file.getFileName().toString());
+		if (decision.refusal() != null) {
+			System.err.println("ERROR: " + decision.refusal());
+			System.exit(1);
+		}
+		for (String notice : decision.notices())
+			print(Color.YELLOW + "  - " + notice + Color.RESET);
+		if (jfrDuration != null)
+			print(Color.YELLOW + "  - --jfr: the recording covers text generation; it is not started for an embedding model."
+					+ Color.RESET);
+		EncoderModel model = EncoderModel.load(file);
+		print(Color.GREEN + "  - " + EncoderConsole.startupLine(model, apiPort) + Color.RESET);
+		if (apiPort > 0) {
+			cab.ml.juno.coordinator.EncoderApiServer server = model.apiServer();
+			cab.ml.juno.player.models.ModelStoreRoutes.attach(server);
+			server.start(apiPort);
+			Runtime.getRuntime().addShutdownHook(Thread.ofVirtual().unstarted(server::stop));
+		}
+		EncoderConsole.loop(model, System.out);
 	}
 
 	/**
@@ -1310,8 +1347,10 @@ public final class ConsoleMain {
 		System.out.println("  --api-port N              Start REST API (local/cluster: chat; lora: train-file-qa)");
 		System.out.println("                             lora: POST /v1/lora/train-file-qa , POST /v1/lora/save");
 		System.out.println("  --embeddings               Enable POST /v1/embeddings on the API server (default: off)");
-		System.out.println("                             local/cluster only; disabled server returns 400");
-		System.out.println("  --pooling M                mean|cls|last for /v1/embeddings (default: mean)");
+		System.out.println("                             local/cluster only; disabled server returns 400;");
+		System.out.println("                             an embedding model (bert, nomic-bert) has it on");
+		System.out.println("  --pooling M                mean|cls|last for /v1/embeddings on a chat model (default: mean);");
+		System.out.println("                             an embedding model uses its own pooling");
 		System.out.println("  --jfr DURATION             Java Flight Recording duration (e.g. 5m)");
 		System.out.println("                             Programmatic recording; on exit extracts");
 		System.out.println("                             target/metrics/metrics.json (local/lora/cluster)");

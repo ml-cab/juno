@@ -29,9 +29,10 @@ class ModelCatalogTest {
 	private static final ModelCatalog C = ModelCatalog.bundled();
 
 	@Test
-	void junosOwnListIsTinyLlamaByDefaultAndMoondream2() {
+	void junosOwnListIsTinyLlamaByDefaultMoondream2AndThreeEmbeddingModels() {
 		assertThat(C.models()).extracting(SupportedModel::file).containsExactly("tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf",
-				"moondream2-q5_k.llamafile");
+				"moondream2-q5_k.llamafile", "nomic-embed-text-v1.5.Q8_0.gguf", "bge-small-en-v1.5-q8_0.gguf",
+				"all-MiniLM-L6-v2-Q8_0.gguf");
 		assertThat(C.defaultModelEntry().id()).isEqualTo("tinyllama-1.1b");
 		assertThat(C.defaultRepository()).isEqualTo("HF");
 		assertThat(C.repository("HF").url()).isEqualTo("https://huggingface.co");
@@ -83,6 +84,49 @@ class ModelCatalogTest {
 		SupportedModel m = new SupportedModel("x", "x", "HF", "a/b", "abc", "x.gguf", 1, "abc");
 		assertThatThrownBy(() -> new ModelCatalog("HF", "x", List.of(hf()), List.of(m)))
 				.hasMessageContaining("sha256");
+	}
+
+	@Test
+	void everyEntryHasACapabilityAndEmbeddingEntriesTheirPoolingSizesAndPrefixes() {
+		assertThat(C.byId("tinyllama-1.1b").capability()).isEqualTo("chat");
+		assertThat(C.byId("moondream2").capability()).isEqualTo("vision");
+		SupportedModel nomic = C.byId("nomic-embed-text-v1.5");
+		assertThat(nomic.capability()).isEqualTo("embedding");
+		assertThat(nomic.pooling()).isEqualTo("mean");
+		assertThat(nomic.dimensions()).containsExactly(768, 512, 256, 128, 64);
+		assertThat(nomic.queryPrefix()).isEqualTo("search_query: ");
+		assertThat(nomic.documentPrefix()).isEqualTo("search_document: ");
+		SupportedModel bge = C.byId("bge-small-en-v1.5");
+		assertThat(bge.pooling()).isEqualTo("cls");
+		assertThat(bge.dimensions()).isEmpty();
+		assertThat(bge.queryPrefix()).isEqualTo("Represent this sentence for searching relevant passages: ");
+		assertThat(bge.documentPrefix()).isNull();
+		SupportedModel minilm = C.byId("all-minilm-l6-v2");
+		assertThat(minilm.pooling()).isEqualTo("mean");
+		assertThat(minilm.queryPrefix()).isNull();
+	}
+
+	@Test
+	void anEntryIsFoundByItsFileName() {
+		assertThat(C.byFile("bge-small-en-v1.5-q8_0.gguf")).map(SupportedModel::id).contains("bge-small-en-v1.5");
+		assertThat(C.byFile("other.gguf")).isEmpty();
+	}
+
+	@Test
+	void anEntryWithoutCapabilityIsAChatModel() {
+		assertThat(new SupportedModel("x", "x", "HF", "a/b", "abc", "x.gguf", 1, "0".repeat(64)).capability())
+				.isEqualTo("chat");
+	}
+
+	@Test
+	void anUnknownCapabilityAndMisplacedEmbeddingFieldsAreRejected() {
+		String sha = "0".repeat(64);
+		assertThatThrownBy(() -> new SupportedModel("x", "x", "HF", "a/b", "abc", "x.gguf", 1, sha, null, "rerank", null,
+				null, null, null)).hasMessageContaining("capability rerank");
+		assertThatThrownBy(() -> new SupportedModel("x", "x", "HF", "a/b", "abc", "x.gguf", 1, sha, null, "embedding",
+				null, null, null, null)).hasMessageContaining("pooling");
+		assertThatThrownBy(() -> new SupportedModel("x", "x", "HF", "a/b", "abc", "x.gguf", 1, sha, null, "chat", null,
+				List.of(64), null, null)).hasMessageContaining("dimensions");
 	}
 
 	private static ModelRepository hf() {

@@ -1,0 +1,45 @@
+/*
+ * Copyright 2026 Dmytro Soloviov (soulaway)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package cab.ml.juno.node;
+
+import java.util.Set;
+
+/**
+ * The {@code general.architecture} values Juno runs as text encoders (embedding models): bidirectional,
+ * post-norm BERT blocks that read a whole text at once and return one state per token. They never become a
+ * {@link ForwardPassHandler}: they generate no tokens and keep no KV cache.
+ *
+ * <p>{@code bert} (learned positions, separate Q/K/V with biases, GELU feed-forward) and {@code nomic-bert}
+ * (RoPE, fused Q/K/V, SiLU-gated feed-forward) were checked against real files. Other encoder families
+ * ({@code jina-bert-v2}, {@code nomic-bert-moe}, {@code modern-bert}) compute something else and are refused
+ * by the architecture gate like any unknown value.
+ */
+final class EncoderArchitectures {
+
+	private static final Set<String> VERIFIED = Set.of("bert", "nomic-bert");
+
+	private EncoderArchitectures() {
+	}
+
+	/** Whether {@code architecture} (already lower-cased and stripped) is a verified encoder. */
+	static boolean isEncoder(String architecture) {
+		return VERIFIED.contains(architecture);
+	}
+
+	static Set<String> verified() {
+		return VERIFIED;
+	}
+}

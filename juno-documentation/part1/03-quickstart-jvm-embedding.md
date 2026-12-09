@@ -82,6 +82,7 @@ try (JunoPlayer player = JunoPlayer.builder(Path.of("/path/to/model.gguf"))
     });
 
     float[] vec = player.embed(messages); // length = model hidden dim (last RMS hidden before LM head)
+    float[] unit = player.embed("plain text"); // mean-pooled, unit length, as POST /v1/embeddings
 
     // Optional OpenAI-compatible REST server on port 8080:
     var api = player.startApiServer(8080);
@@ -107,6 +108,11 @@ try (JunoPlayer player = JunoPlayer.builder(Path.of("/path/to/model.gguf"))
 
 The CPU integer kernels need `--add-modules jdk.incubator.vector` on the embedding JVM's command
 line; without it the float kernels run, with the same results and lower throughput.
+
+On an embedding model (`bert`, `nomic-bert`, [Chapter 5.5](#ch-5-5)) the same builder loads the encoder:
+`player.isEmbeddingModel()` is true, `embed(String)` returns the model's unit-length vector with its own
+pooling, `startEmbeddingApiServer(port)` serves `/v1/embeddings`, and `chat()`, `streamPublisher()`,
+`embed(messages)`, `scheduler()` and `startApiServer()` throw `UnsupportedOperationException` naming the model.
 
 ## `Flow.Publisher` from `TokenConsumer` (`PublisherTokenConsumer`)
 

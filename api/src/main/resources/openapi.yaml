@@ -86,6 +86,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/InferenceResponse'
+        '400':
+          description: |
+            The server serves a dedicated embedding model, which generates no
+            text (`error: MODEL_IS_EMBEDDING_ONLY`, naming the model; it
+            answers `POST /v1/embeddings` only)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
         '429':
           description: Scheduler queue full
           content:
@@ -132,6 +141,15 @@ paths:
             text/event-stream:
               schema:
                 $ref: '#/components/schemas/TokenEvent'
+        '400':
+          description: |
+            The server serves a dedicated embedding model, which generates no
+            text (`error: MODEL_IS_EMBEDDING_ONLY`, naming the model; it
+            answers `POST /v1/embeddings` only)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
         '429':
           description: Scheduler queue full
           content:
@@ -432,7 +450,8 @@ paths:
       operationId: listStoreModels
       summary: List the model store's supported models and their state
       description: |
-        Juno's own list of supported models (TinyLlama 1.1B Chat Q4_K_M, the default, and moondream2), each one
+        Juno's own list of supported models (TinyLlama 1.1B Chat Q4_K_M, the default; moondream2; and the
+        embedding models nomic-embed-text v1.5, bge-small-en v1.5 and all-MiniLM-L6-v2), each one
         file in a model repository pinned to a commit, a size and a SHA-256, with its state in the server's model
         directory (`~/.cache/juno/models`, `-Djuno.models.dir` or `JUNO_MODELS_DIR`). Juno-specific; no OpenAI
         equivalent. The store fetches and deletes files; it does not load a model into the server.
@@ -1120,7 +1139,7 @@ components:
 
     StoreModel:
       type: object
-      required: [id, object, title, file, bytes, sha256, checkout, default, state]
+      required: [id, object, title, file, bytes, sha256, checkout, default, capability, state]
       properties:
         id:
           type: string
@@ -1160,6 +1179,29 @@ components:
         error:
           type: string
           description: Why the last download failed, when `failed`
+        capability:
+          type: string
+          enum: [chat, vision, embedding]
+          description: What the model does; an entry that names none is a chat model.
+        pooling:
+          type: string
+          enum: [mean, cls]
+          description: Embedding models only. The model's own pooling, which `/v1/embeddings` applies by default.
+        dimensions:
+          type: array
+          items:
+            type: integer
+          description: |
+            Embedding models only. The sizes `dimensions` accepts on `/v1/embeddings` (empty: none).
+          example: [768, 512, 256, 128, 64]
+        query_prefix:
+          type: string
+          description: Embedding models only, when the model has one. Put it before a search query; Juno adds none.
+          example: "search_query: "
+        document_prefix:
+          type: string
+          description: Embedding models only, when the model has one. Put it before a document; Juno adds none.
+          example: "search_document: "
 
     StoreModelList:
       type: object

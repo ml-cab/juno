@@ -67,7 +67,7 @@ final class LlamaFamilyArchitectures {
 		if (isVerified(architecture))
 			return;
 		throw new UnsupportedModelException("Unsupported model architecture '" + architecture + "' in " + modelPath
-				+ ". Supported: llama, mistral, tinyllama, qwen2 (dense Llama family), phi2, phi3, qwen3, qwen3moe. "
+				+ ". Supported: llama, mistral, tinyllama, qwen2 (dense Llama family), phi2, phi3, qwen3, qwen3moe; embedding models: bert, nomic-bert. "
 				+ "This architecture computes something the dense Llama path does not (for example sliding-window "
 				+ "attention, logit softcapping, recurrent layers or routed experts), so loading it would produce "
 				+ "wrong output.");

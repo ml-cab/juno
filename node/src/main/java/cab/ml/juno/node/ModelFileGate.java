@@ -36,7 +36,16 @@ public final class ModelFileGate {
 	 */
 	public static void requireLoadable(Path modelPath) throws IOException {
 		String arch = ForwardPassHandlerLoader.readArchitecture(modelPath);
-		if (!ForwardPassHandlerLoader.isSupportedArchitecture(arch))
+		if (!ForwardPassHandlerLoader.isSupportedArchitecture(arch) && !EncoderArchitectures.isEncoder(arch))
 			LlamaFamilyArchitectures.requireVerified(arch, modelPath);
+	}
+
+	/**
+	 * Whether the file is a text encoder (embedding model: {@code bert}, {@code nomic-bert}). Encoders pass
+	 * {@link #requireLoadable} but run only through the embeddings path; every entry point that generates
+	 * text refuses them.
+	 */
+	public static boolean isEncoder(Path modelPath) throws IOException {
+		return EncoderArchitectures.isEncoder(ForwardPassHandlerLoader.readArchitecture(modelPath));
 	}
 }

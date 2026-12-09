@@ -20,7 +20,9 @@ Juno does not load a file whose layers it would compute wrongly.
 | Qwen3 (dense) | `qwen3` | `Qwen3TransformerHandler` | Yes | Full; a file with YaRN-scaled RoPE rotates on the host | Yes |
 | Qwen3-MoE | `qwen3moe` | `Qwen3MoeTransformerHandler` | Yes | No: every matmul and attention run on the CPU on any backend | No |
 | Phi-2 | `phi2` | `Phi2TransformerHandler` | Yes | No: CPU on any backend (moondream2's text backbone) | No |
-| Gemma, Qwen3.5, anything else | | | **Refused at load** | | |
+| BERT embedding models (bge-small, all-MiniLM) | `bert` | `BertEncoderHandler` (text encoder) | Yes | No: CPU only; `--gpu-layers` prints a notice | No |
+| nomic-embed-text | `nomic-bert` | `NomicBertEncoderHandler` (text encoder) | Yes | No: CPU only | No |
+| Gemma, Qwen3.5, `jina-bert-v2`, anything else | | | **Refused at load** | | |
 
 A GPU launch of a model whose handler stays on the CPU prints a startup warning saying so.
 "Full" CUDA support is what [GPU acceleration](#ch-2-4) describes; the AMD (ROCm) backend runs the
@@ -31,6 +33,10 @@ file that carries both `rope_factors_short` and `rope_factors_long` (Phi-3.5-min
 variants) is limited to its original training context, 4,096 tokens on Phi-3.5-mini; a sequence
 reaching the limit fails with an error naming it, unless context shifting is on. Sliding-window
 attention is applied exactly where the file declares it. See [Context length](#ch-13-3).
+
+**Embedding models** (`bert`, `nomic-bert`) generate no text: `./juno local` serves them on
+`POST /v1/embeddings` and an embed console, and every surface that generates text refuses them at startup.
+See [Chapter 5.5](#ch-5-5).
 
 **Vision models** are covered in [Part 12](#ch-12-1): LLaVA-1.5/1.6 and llava-phi-3-mini run on
 the LLaMA and Phi-3 handlers above, moondream2 on Phi-2.

@@ -99,6 +99,11 @@ public record ModelCatalog(String defaultRepository, String defaultModel, List<M
 				+ models.stream().map(SupportedModel::id).toList());
 	}
 
+	/** The entry whose file is named {@code fileName}, if the list has one. */
+	public java.util.Optional<SupportedModel> byFile(String fileName) {
+		return models.stream().filter(m -> m.file().equals(fileName)).findFirst();
+	}
+
 	public boolean contains(String id) {
 		return models.stream().anyMatch(m -> m.id().equals(id));
 	}

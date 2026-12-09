@@ -83,6 +83,24 @@ public final class JunoPlayer implements AutoCloseable {
 	/** Context-shift choice for every request this player sends; null leaves the server default. */
 	private final Boolean contextShift;
 	private final cab.ml.juno.coordinator.SessionStore sessions;
+	/** Set when the file is a dedicated embedding model; then every generation field is null. */
+	private final EncoderModel encoderModel;
+
+	private JunoPlayer(EncoderModel encoderModel, SamplingParams samplingParams, String byteOrder) {
+		this.modelId = encoderModel.modelId();
+		this.samplingParams = samplingParams;
+		this.byteOrder = byteOrder;
+		this.tokenizer = encoderModel.tokenizer();
+		this.pipeline = null;
+		this.loop = null;
+		this.scheduler = null;
+		this.modelRegistry = null;
+		this.handlers = List.of();
+		this.gpuContext = null;
+		this.contextShift = null;
+		this.sessions = null;
+		this.encoderModel = encoderModel;
+	}
 
 	private JunoPlayer(String modelId, SamplingParams samplingParams, String byteOrder, Tokenizer tokenizer,
 			LocalInferencePipeline pipeline, GenerationLoop loop, RequestScheduler scheduler, ModelRegistry registry,
@@ -100,6 +118,21 @@ public final class JunoPlayer implements AutoCloseable {
 		this.gpuContext = gpuContext;
 		this.contextShift = contextShift;
 		this.sessions = sessions;
+		this.encoderModel = null;
+	}
+
+	/** Whether this player holds a dedicated embedding model (generation methods then throw). */
+	public boolean isEmbeddingModel() {
+		return encoderModel != null;
+	}
+
+	/**
+	 * @throws UnsupportedOperationException naming the model when it is a dedicated embedding model
+	 */
+	private void requireGenerative(String what) {
+		if (encoderModel != null)
+			throw new UnsupportedOperationException(modelId + " is an embedding model: it generates no text, so "
+					+ what + " is not available. Use embed(String) or startEmbeddingApiServer(int).");
 	}
 
 	public static Builder builder(Path modelPath) {
@@ -114,6 +147,7 @@ public final class JunoPlayer implements AutoCloseable {
 	}
 
 	public GenerationResult chat(List<ChatMessage> messages) {
+		requireGenerative("chat()");
 		InferenceRequest req = request(modelId, messages, samplingParams, contextShift);
 		return scheduler.submitAndWait(req);
 	}
@@ -123,6 +157,7 @@ public final class JunoPlayer implements AutoCloseable {
 	 * heavy callers dispatch work; the publisher completes when generation finishes.
 	 */
 	public Flow.Publisher<String> streamPublisher(List<ChatMessage> messages) {
+		requireGenerative("streamPublisher()");
 		InferenceRequest req = request(modelId, messages, samplingParams, contextShift);
 		PublisherTokenConsumer bridge = new PublisherTokenConsumer();
 		scheduler.submit(req, bridge).whenComplete((res, err) -> bridge.finish());
@@ -134,21 +169,57 @@ public final class JunoPlayer implements AutoCloseable {
 	 * before the LM head (hidden size {@link LlamaConfig#hiddenDim()}).
 	 */
 	public float[] embed(List<ChatMessage> messages) {
+		requireGenerative("embed(List<ChatMessage>) (a chat prompt's last-token state)");
 		ChatTemplateFormatter formatter = ChatTemplateFormatter.forModelType(modelId);
 		String prompt = formatter.format(messages);
 		int[] ids = tokenizer.encode(prompt);
 		return pipeline.embedLastToken(UUID.randomUUID().toString(), ids);
 	}
 
+	/**
+	 * The unit-length embedding of plain text, as {@code POST /v1/embeddings} returns it by default. An embedding
+	 * model uses its own pooling and refuses a text longer than its context; a chat model mean-pools its
+	 * normalized hidden states over the text's tokens (no chat template).
+	 *
+	 * @throws IllegalArgumentException when the text is blank, or longer than an embedding model's context
+	 */
+	public float[] embed(String text) {
+		if (text == null || text.isBlank())
+			throw new IllegalArgumentException("text must not be blank");
+		if (encoderModel != null)
+			return encoderModel.embed(text);
+		int[] ids = tokenizer.encode(text);
+		float[][] hidden = pipeline.embedTokens(UUID.randomUUID().toString(), ids);
+		return cab.ml.juno.coordinator.EmbeddingVectors
+				.normalize(cab.ml.juno.node.EmbeddingPooling.pool(hidden, cab.ml.juno.node.PoolingMode.MEAN));
+	}
+
+	/**
+	 * Starts the REST server of an embedding model ({@code POST /v1/embeddings}, the model list, the model store).
+	 *
+	 * @throws UnsupportedOperationException for a chat model: use {@link #startApiServer(int)}
+	 */
+	public cab.ml.juno.coordinator.EncoderApiServer startEmbeddingApiServer(int port) {
+		if (encoderModel == null)
+			throw new UnsupportedOperationException(modelId + " is a text-generation model: use startApiServer(int)");
+		cab.ml.juno.coordinator.EncoderApiServer server = encoderModel.apiServer();
+		cab.ml.juno.player.models.ModelStoreRoutes.attach(server);
+		server.start(port);
+		return server;
+	}
+
 	public RequestScheduler scheduler() {
+		requireGenerative("scheduler()");
 		return scheduler;
 	}
 
 	public GenerationLoop loop() {
+		requireGenerative("loop()");
 		return loop;
 	}
 
 	public LocalInferencePipeline pipeline() {
+		requireGenerative("pipeline()");
 		return pipeline;
 	}
 
@@ -161,6 +232,7 @@ public final class JunoPlayer implements AutoCloseable {
 	}
 
 	public ModelRegistry modelRegistry() {
+		requireGenerative("modelRegistry()");
 		return modelRegistry;
 	}
 
@@ -169,6 +241,7 @@ public final class JunoPlayer implements AutoCloseable {
 	}
 
 	public InferenceApiServer startApiServer(int port) {
+		requireGenerative("startApiServer(int) (the generation server; use startEmbeddingApiServer(int))");
 		InferenceApiServer server = new InferenceApiServer(scheduler, modelRegistry, byteOrder);
 		server.setSessionStore(sessions);
 		cab.ml.juno.player.models.ModelStoreRoutes.attach(server);
@@ -181,6 +254,7 @@ public final class JunoPlayer implements AutoCloseable {
 	 * and restore are refused); the same store the API server's {@code /v1/sessions} routes use.
 	 */
 	public cab.ml.juno.coordinator.SessionStore sessions() {
+		requireGenerative("sessions()");
 		return sessions;
 	}
 
@@ -300,6 +374,14 @@ public final class JunoPlayer implements AutoCloseable {
 			Tokenizer tokenizer;
 			// The architecture first, so it is the reason given when a file fails more than one check.
 			cab.ml.juno.node.ModelFileGate.requireLoadable(modelPath);
+			if (cab.ml.juno.node.ModelFileGate.isEncoder(modelPath)) {
+				if (loraPlayPath != null)
+					throw new cab.ml.juno.node.UnsupportedModelException(modelPath.getFileName()
+							+ " is an embedding model (text encoder): loraPlay applies adapters to text generation "
+							+ "and is not supported for it.");
+				return new JunoPlayer(EncoderModel.load(modelPath),
+						samplingParams, byteOrder);
+			}
 			try (GgufReader reader = GgufReader.open(modelPath)) {
 				config = LlamaConfig.from(reader);
 				tokenizer = GgufTokenizer.load(reader);

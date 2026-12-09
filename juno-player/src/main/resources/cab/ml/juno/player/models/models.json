@@ -18,7 +18,8 @@
       "file": "tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf",
       "bytes": 668788096,
       "sha256": "9fecc3b3cd76bba89d504f29b616eedf7da85b96540e490ca5824d3f7d2776a0",
-      "heap": "4g"
+      "heap": "4g",
+      "capability": "chat"
     },
     {
       "id": "moondream2",
@@ -29,7 +30,57 @@
       "file": "moondream2-q5_k.llamafile",
       "bytes": 1977619136,
       "sha256": "df6cf6bc9799946435704dafdf925c65295af5aa4e48740c1bcff57856607564",
-      "heap": "4g"
+      "heap": "4g",
+      "capability": "vision"
+    },
+    {
+      "id": "nomic-embed-text-v1.5",
+      "title": "nomic-embed-text v1.5 Q8_0 (embedding)",
+      "repository": "HF",
+      "repo": "nomic-ai/nomic-embed-text-v1.5-GGUF",
+      "revision": "0188c9bf409793f810680a5a431e7b899c46104c",
+      "file": "nomic-embed-text-v1.5.Q8_0.gguf",
+      "bytes": 146146432,
+      "sha256": "3e24342164b3d94991ba9692fdc0dd08e3fd7362e0aacc396a9a5c54a544c3b7",
+      "heap": "1g",
+      "capability": "embedding",
+      "pooling": "mean",
+      "dimensions": [
+        768,
+        512,
+        256,
+        128,
+        64
+      ],
+      "queryPrefix": "search_query: ",
+      "documentPrefix": "search_document: "
+    },
+    {
+      "id": "bge-small-en-v1.5",
+      "title": "bge-small-en v1.5 Q8_0 (embedding)",
+      "repository": "HF",
+      "repo": "CompendiumLabs/bge-small-en-v1.5-gguf",
+      "revision": "d32f8c040ea3b516330eeb75b72bcc2d3a780ab7",
+      "file": "bge-small-en-v1.5-q8_0.gguf",
+      "bytes": 36806944,
+      "sha256": "ec38e8da142596baa913124ae50550de284b6916bf59577ef2f0cb9660c2f514",
+      "heap": "1g",
+      "capability": "embedding",
+      "pooling": "cls",
+      "queryPrefix": "Represent this sentence for searching relevant passages: "
+    },
+    {
+      "id": "all-minilm-l6-v2",
+      "title": "all-MiniLM-L6-v2 Q8_0 (embedding)",
+      "repository": "HF",
+      "repo": "second-state/All-MiniLM-L6-v2-Embedding-GGUF",
+      "revision": "544f204f2eaa2d71361ffc74d6df7170285b286a",
+      "file": "all-MiniLM-L6-v2-Q8_0.gguf",
+      "bytes": 25008064,
+      "sha256": "263215c3cadd6e16740741a7624ab4cbb6c8e777688bd5331ecfbf5681c2f8ed",
+      "heap": "1g",
+      "capability": "embedding",
+      "pooling": "mean"
     }
   ]
 }

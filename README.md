@@ -50,9 +50,10 @@ Features:
   ([Sessions](https://ml.cab/juno-documentation/sessions/)); speculative decoding ([Speculative Decoding](https://ml.cab/juno-documentation/speculative-decoding/)).
 - **API:** `stop`, `seed`, `presence_penalty`, `min_tokens`; JSON mode, JSON Schema and GBNF grammars;
   function calling ([Structured Output and Tools](https://ml.cab/juno-documentation/structured-output-and-tools/)); `POST /v1/embeddings`
-  ([Embeddings API](https://ml.cab/juno-documentation/embeddings-api/)).
+  with unit-length vectors and `dimensions` ([Embeddings API](https://ml.cab/juno-documentation/embeddings-api/)).
 - **Models:** GGUF-embedded chat templates, `--hf` downloads from the Hugging Face Hub, `gguf-info`,
-  pre-tokenizer splits; Qwen2/Qwen2.5 and Qwen3 fully supported; unverified architectures refused at load
+  pre-tokenizer splits; Qwen2/Qwen2.5 and Qwen3 fully supported; embedding models (`bert`: bge-small,
+  all-MiniLM; `nomic-bert`: nomic-embed-text) on the CPU; unverified architectures refused at load
   ([Supported Models](https://ml.cab/juno-documentation/supported-models/)).
 - **LoRA:** several adapters at once with scales, and GGUF-LoRA import.
 - **Hardware validation kit:** one command runs Juno's checks and readings on your machine and packs one

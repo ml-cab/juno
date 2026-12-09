@@ -217,6 +217,9 @@ public final class ForwardPassHandlerLoader {
 	public static ForwardPassHandler load(Path modelPath, ShardContext context, MatVec backend,
 			LoraAdapterSet adapters) throws IOException {
 		String arch = readArchitecture(modelPath);
+		if (EncoderArchitectures.isEncoder(arch))
+			throw new UnsupportedModelException("'" + arch + "' is an embedding model (text encoder) in " + modelPath
+					+ ": it generates no text. Serve it with ./juno local, which answers POST /v1/embeddings.");
 		log.info("Detected architecture: " + arch + "  backend=" + backend.getClass().getSimpleName()
 				+ "  file=" + modelPath + "  lora=" + (adapters != null ? adapters.size() + " adapters" : "none"));
 

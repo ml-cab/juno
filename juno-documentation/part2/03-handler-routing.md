@@ -68,7 +68,14 @@ then CPU. Override with `-Djuno.gpu.backend=cuda|rocm|auto`. `selectBackend()` i
 | `qwen3` | `Qwen3TransformerHandler` | All; YaRN-scaled RoPE rotates on the host |
 | `qwen3moe` | `Qwen3MoeTransformerHandler` | None (CPU on any backend) |
 | `phi2` | `Phi2TransformerHandler` | None (CPU on any backend) |
-| anything else (`gemma`, `qwen35`, ...) | none | Refused at load |
+| `bert` | `BertEncoderHandler` (text encoder, not a `ForwardPassHandler`) | None (CPU on any backend) |
+| `nomic-bert` | `NomicBertEncoderHandler` (text encoder) | None (CPU on any backend) |
+| anything else (`gemma`, `qwen35`, `jina-bert-v2`, ...) | none | Refused at load |
+
+An embedding model passes the model-file check, then takes its own path: `TextEncoders.load` reads the
+encoder's config from the file (refusing causal attention, an unknown pooling type, a missing tensor or a
+shape that does not match), and the handler reads the whole input at once. The text-generation loader
+refuses it, so cluster, LoRA and merge fail closed at startup.
 
 The refusal message lists the supported values. See [Supported models](#ch-1-4) for the
 user-facing summary and [Architecture support](#ch-4-2) for LoRA.

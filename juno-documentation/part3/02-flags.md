@@ -57,8 +57,8 @@ All four GPU switches are explained, with what each one does on each model famil
 | Flag | Default | Commands | Env | Description |
 |------|---------|----------|-----|-------------|
 | `--api-port N` | (none) | cluster, local, lora | `API_PORT` | Start the REST API on port N alongside the REPL. See [Part 5](#ch-5-1) |
-| `--embeddings` | (off) | cluster, local | | Enable `POST /v1/embeddings`. See [Chapter 5.5](#ch-5-5) |
-| `--pooling mean\|cls\|last` | `mean` | cluster, local | | Default pooling for `/v1/embeddings` |
+| `--embeddings` | (off) | cluster, local | | Enable `POST /v1/embeddings` for a chat model; an embedding model (`bert`, `nomic-bert`) has it on without the flag. See [Chapter 5.5](#ch-5-5) |
+| `--pooling mean\|cls\|last` | `mean` | cluster, local | | Default pooling for `/v1/embeddings` on a chat model; an embedding model uses the pooling its file declares (the flag prints a notice; `x_juno_pooling` overrides per request) |
 | `--schedule static\|continuous` | `static` | cluster, local | `JUNO_SCHEDULE` | Serving schedule; cluster launches fall back to `static`. See [Chapter 13.1](#ch-13-1) |
 | `--parallel N` | `1` | cluster, local | `JUNO_PARALLEL` | Static micro-batch size; under `continuous`, the running-set cap (8 when N is 1) |
 | `--batch-window-ms M` | `50` when N > 1 | cluster, local | `JUNO_BATCH_WINDOW_MS` | How long a static batch waits for company after its first request |
@@ -155,6 +155,7 @@ Passed as `-Dname=value` (through `JUNO_JVM_OPTS` with the launchers):
 | `juno.gpu.backend=cuda\|rocm\|auto` | GPU vendor selection (default `auto`: CUDA, then ROCm) |
 | `juno.gpu.device=N` | GPU device index (default `0`; the older `juno.cuda.device` is still read) |
 | `juno.threads=N` | Same as `--threads` for an embedding application |
+| `juno.encoder.batchRows=N` | Most tokens an embedding model stacks into one pass over its weights (default 512; 1 encodes each input alone). See [Chapter 5.5](#ch-5-5) |
 | `juno.cpu.integerKernels=false` | Use the float-activation CPU kernels instead of the integer kernels |
 | `juno.cpu.integerWidth=auto\|128\|256` | Lane width of the CPU integer kernels; `auto` selects 128 |
 | `juno.kv.reclaimPeriodMs=MS` | Idle KV page reclaim period under `continuous` (default one minute; `0` turns reclaim off) |

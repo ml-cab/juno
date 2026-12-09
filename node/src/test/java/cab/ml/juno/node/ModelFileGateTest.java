@@ -75,4 +75,36 @@ class ModelFileGateTest {
 				.isInstanceOf(IOException.class)
 				.isNotInstanceOf(UnsupportedModelException.class);
 	}
+
+	@Test
+	@DisplayName("encoder architectures pass the gate and are recognized as encoders")
+	void encoderArchitectures_passAndAreRecognized() throws IOException {
+		for (String arch : new String[] { "bert", "nomic-bert" }) {
+			Path gguf = MetadataOnlyGguf.write(dir, arch);
+			assertThatCode(() -> ModelFileGate.requireLoadable(gguf)).doesNotThrowAnyException();
+			org.assertj.core.api.Assertions.assertThat(ModelFileGate.isEncoder(gguf)).isTrue();
+		}
+		org.assertj.core.api.Assertions.assertThat(ModelFileGate.isEncoder(MetadataOnlyGguf.write(dir, "llama")))
+				.isFalse();
+	}
+
+	@Test
+	@DisplayName("encoder families without a verified encoder are refused by name")
+	void otherEncoderFamilies_refusedByName() throws IOException {
+		for (String arch : new String[] { "jina-bert-v2", "nomic-bert-moe", "modern-bert" }) {
+			Path gguf = MetadataOnlyGguf.write(dir, arch);
+			assertThatThrownBy(() -> ModelFileGate.requireLoadable(gguf))
+					.isInstanceOf(UnsupportedModelException.class)
+					.hasMessageContaining("Unsupported model architecture '" + arch + "'");
+		}
+	}
+
+	@Test
+	@DisplayName("the decoder loader refuses an encoder file, naming the embeddings path")
+	void decoderLoader_refusesEncoder() throws IOException {
+		Path gguf = MetadataOnlyGguf.write(dir, "bert");
+		assertThatThrownBy(() -> ForwardPassHandlerLoader.load(gguf, null, null, null))
+				.isInstanceOf(UnsupportedModelException.class).hasMessageContaining("'bert' is an embedding model")
+				.hasMessageContaining("/v1/embeddings");
+	}
 }

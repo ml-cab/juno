@@ -29,7 +29,7 @@ info:
     | OpenAI endpoint                 | Juno support         |
     |---------------------------------|----------------------|
     | POST /v1/chat/completions       | Full (blocking + SSE)|
-    | POST /v1/embeddings             | Opt-in (`--embeddings`); local/single-shard only |
+    | POST /v1/embeddings             | Local mode: on for embedding models, opt-in (`--embeddings`) for chat models |
     | GET  /v1/models                 | Full                 |
     | GET  /v1/models/{model}         | Full                 |
 
@@ -131,10 +131,13 @@ info:
     data: [DONE]
     ```
 
-    ## Embeddings (opt-in)
+    ## Embeddings
 
     `POST /v1/embeddings` — see the path definition below for the full
-    request/response shape. Disabled unless the server was started with
+    request/response shape. A dedicated embedding model (`bert`,
+    `nomic-bert`) serves it as soon as `./juno local` starts, and on that
+    server the routes that generate text answer `400 model_is_embedding_only`.
+    With a chat model it is disabled unless the server was started with
     `--embeddings`; local / single-shard only — `cluster` mode fails closed
     with HTTP 400 on every request rather than silently returning a wrong
     vector. Runs on the request's own thread, not through the chat
@@ -292,7 +295,10 @@ paths:
 
                 data: [DONE]
         '400':
-          description: Invalid request (missing messages, n > 1, etc.)
+          description: |
+            Invalid request (missing messages, n > 1, etc.), or the server
+            serves a dedicated embedding model (`model_is_embedding_only`,
+            naming the model; it answers `POST /v1/embeddings` only)
           content:
             application/json:
               schema:
@@ -540,14 +546,32 @@ paths:
       operationId: createEmbedding
       summary: Extract embeddings for one or more inputs
       description: |
-        Wire-compatible with OpenAI's `POST /v1/embeddings`. **Disabled by
-        default** — the server must be started with `--embeddings`; a server
-        that was not returns `400 embeddings_disabled` rather than 404 or a
-        silent no-op.
+        Wire-compatible with OpenAI's `POST /v1/embeddings`.
+
+        **Dedicated embedding models** (`bert`: bge-small, all-MiniLM;
+        `nomic-bert`: nomic-embed-text) are served by `./juno local` without
+        any flag (`EncoderEmbeddingsHandler`): one encode per input over the
+        whole text (bidirectional attention, no KV cache), the model's own
+        pooling from the file unless `x_juno_pooling` names another. An input
+        longer than the model's context (`[CLS]` and `[SEP]` included)
+        answers `400 context_length_exceeded` naming the limit; nothing is
+        truncated. CPU only.
+
+        **Chat models**: disabled by default — the server must be started
+        with `--embeddings`; a server that was not returns
+        `400 embeddings_disabled` rather than 404 or a silent no-op.
+
+        **Every model**: vectors are unit length (L2) unless the request sets
+        `x_juno_normalize: false`. `dimensions` is accepted only for a model
+        that publishes truncation sizes (nomic-embed-text v1.5: 768, 512,
+        256, 128, 64): the full vector is layer-normalized, truncated and
+        brought back to unit length. Any other size or model answers 400 with
+        `param: dimensions`, as does `dimensions` with
+        `x_juno_normalize: false`. Juno adds no query or document prefixes.
 
         ## Implementation mapping
 
-        `EmbeddingsHandler.handleEmbeddings` bypasses `RequestScheduler` /
+        For chat models, `EmbeddingsHandler.handleEmbeddings` bypasses `RequestScheduler` /
         `GenerationLoop`'s sampler-driven decode loop entirely: it calls
         `InferencePipeline.embedTokens(requestId, tokens)` directly (a causal
         prefill that keeps the RMS/LayerNorm-normalized hidden vector at every
@@ -596,8 +620,10 @@ paths:
         '400':
           description: |
             Invalid request body, empty/blank input, invalid `x_juno_pooling`,
-            embeddings disabled (`embeddings_disabled`), or an unsupported
-            pipeline (`embeddings_unsupported`, e.g. `cluster` mode)
+            embeddings disabled (`embeddings_disabled`), an unsupported
+            pipeline (`embeddings_unsupported`, e.g. `cluster` mode), an input
+            over the model's context (`context_length_exceeded`), or a
+            `dimensions` the model does not publish (`param: dimensions`)
           content:
             application/json:
               schema:
@@ -621,7 +647,8 @@ paths:
       operationId: listStoreModels
       summary: List the model store's supported models and their state
       description: |
-        Juno's own list of supported models (TinyLlama 1.1B Chat Q4_K_M, the default, and moondream2), each one
+        Juno's own list of supported models (TinyLlama 1.1B Chat Q4_K_M, the default; moondream2; and the
+        embedding models nomic-embed-text v1.5, bge-small-en v1.5 and all-MiniLM-L6-v2), each one
         file in a model repository pinned to a commit, a size and a SHA-256, with its state in the server's model
         directory (`~/.cache/juno/models`, `-Djuno.models.dir` or `JUNO_MODELS_DIR`). Juno-specific; no OpenAI
         equivalent. The store fetches and deletes files; it does not load a model into the server.
@@ -1364,10 +1391,9 @@ components:
           example: llama3-8b
         input:
           description: |
-            A single string, or an array of strings. Juno has no dedicated
-            embedding-model GGUFs — every input is embedded through whatever
-            chat model is loaded, so a blank string or empty array is rejected
-            with `400 invalid_request`.
+            A single string, or an array of strings. A blank string or empty
+            array is rejected with `400 invalid_request`. Juno adds no
+            query/document prefix: the model store lists a model's prefixes.
           oneOf:
             - type: string
             - type: array
@@ -1385,11 +1411,29 @@ components:
           type: string
           enum: [mean, cls, last]
           description: |
-            Per-request override of `--pooling`. `mean` averages the hidden
-            vector across every input position (default); `cls` takes the
-            first position; `last` takes the final position (chat-tuned
+            Per-request override of the pooling: for a dedicated embedding
+            model the file's own (`pooling_type`), for a chat model `--pooling`
+            (default `mean`). `mean` averages the hidden vector across every
+            input position; `cls` takes the first position; `last` takes the final position (chat-tuned
             models tend to under-represent earlier tokens with `last` — the
             server logs a one-time warning).
+        dimensions:
+          type: integer
+          minimum: 1
+          description: |
+            Truncate the vector to this many values with the published recipe
+            (layer norm over the full vector, keep the first values, unit
+            length). Only for a model whose store entry lists sizes
+            (nomic-embed-text v1.5: 768, 512, 256, 128, 64); anything else is
+            `400` with `param: dimensions`.
+          example: 256
+        x_juno_normalize:
+          type: boolean
+          default: true
+          description: |
+            `true` (default): unit-length (L2) vectors for every model.
+            `false`: the raw pooled vector. Cannot be combined with
+            `dimensions`.
 
     EmbeddingsResponse:
       type: object
@@ -1423,8 +1467,9 @@ components:
         embedding:
           type: array
           description: |
-            The embedding vector. Length equals the loaded model's hidden
-            dimension (`ModelDescriptor.hiddenDim()`), not `vocabSize`.
+            The embedding vector, unit length unless `x_juno_normalize` is
+            `false`. Length equals the model's hidden dimension, or
+            `dimensions` when the request set it.
           items:
             type: number
             format: float
@@ -1510,6 +1555,18 @@ components:
             Current model status across the cluster.
             Maps from `ModelDescriptor.status().name()`.
           example: LOADED
+        x_juno_capability:
+          type: string
+          enum: [embedding]
+          description: Present on a server that serves a dedicated embedding model.
+        x_juno_dimensions:
+          type: integer
+          description: Embedding size of a dedicated embedding model.
+          example: 768
+        x_juno_context_length:
+          type: integer
+          description: Most tokens one input may have on a dedicated embedding model.
+          example: 2048
 
     ModelList:
       type: object
@@ -1566,7 +1623,7 @@ components:
 
     StoreModel:
       type: object
-      required: [id, object, title, file, bytes, sha256, checkout, default, state]
+      required: [id, object, title, file, bytes, sha256, checkout, default, capability, state]
       properties:
         id:
           type: string
@@ -1606,6 +1663,29 @@ components:
         error:
           type: string
           description: Why the last download failed, when `failed`
+        capability:
+          type: string
+          enum: [chat, vision, embedding]
+          description: What the model does; an entry that names none is a chat model.
+        pooling:
+          type: string
+          enum: [mean, cls]
+          description: Embedding models only. The model's own pooling, which `/v1/embeddings` applies by default.
+        dimensions:
+          type: array
+          items:
+            type: integer
+          description: |
+            Embedding models only. The sizes `dimensions` accepts on `/v1/embeddings` (empty: none).
+          example: [768, 512, 256, 128, 64]
+        query_prefix:
+          type: string
+          description: Embedding models only, when the model has one. Put it before a search query; Juno adds none.
+          example: "search_query: "
+        document_prefix:
+          type: string
+          description: Embedding models only, when the model has one. Put it before a document; Juno adds none.
+          example: "search_document: "
 
     StoreModelList:
       type: object

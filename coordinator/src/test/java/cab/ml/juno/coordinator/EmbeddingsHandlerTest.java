@@ -86,7 +86,7 @@ class EmbeddingsHandlerTest {
 		// SimpleTokenizer splits on whitespace: "a b c" -> 3 tokens -> positions
 		// 0,1,2 -> PositionValueForwardPassHandler fills each with (pos+1): 1,2,3.
 		var response = post("""
-				{"input": "a b c"}
+				{"input": "a b c", "x_juno_normalize": false}
 				""");
 		assertThat(response.statusCode()).isEqualTo(200);
 		JsonNode body = JSON.readTree(response.body());
@@ -104,7 +104,7 @@ class EmbeddingsHandlerTest {
 	@Test
 	void cls_pooling_returns_first_position_value() throws Exception {
 		var response = post("""
-				{"input": "a b c", "x_juno_pooling": "cls"}
+				{"input": "a b c", "x_juno_pooling": "cls", "x_juno_normalize": false}
 				""");
 		JsonNode embedding = JSON.readTree(response.body()).get("data").get(0).get("embedding");
 		for (JsonNode v : embedding)
@@ -114,7 +114,7 @@ class EmbeddingsHandlerTest {
 	@Test
 	void last_pooling_returns_final_position_value() throws Exception {
 		var response = post("""
-				{"input": "a b c", "x_juno_pooling": "last"}
+				{"input": "a b c", "x_juno_pooling": "last", "x_juno_normalize": false}
 				""");
 		JsonNode embedding = JSON.readTree(response.body()).get("data").get(0).get("embedding");
 		for (JsonNode v : embedding)
@@ -124,7 +124,7 @@ class EmbeddingsHandlerTest {
 	@Test
 	void batch_input_returns_one_embedding_per_string() throws Exception {
 		var response = post("""
-				{"input": ["a b", "a b c d"]}
+				{"input": ["a b", "a b c d"], "x_juno_normalize": false}
 				""");
 		assertThat(response.statusCode()).isEqualTo(200);
 		JsonNode data = JSON.readTree(response.body()).get("data");
@@ -134,6 +134,25 @@ class EmbeddingsHandlerTest {
 		// "a b" -> positions 0,1 -> mean(1,2) = 1.5; "a b c d" -> mean(1,2,3,4) = 2.5
 		assertThat(data.get(0).get("embedding").get(0).floatValue()).isEqualTo(1.5f);
 		assertThat(data.get(1).get("embedding").get(0).floatValue()).isEqualTo(2.5f);
+	}
+
+	@Test
+	void chat_model_embeddings_are_unit_length_by_default() throws Exception {
+		// mean(1,2,3) = 2 in all 8 dimensions -> 2 / sqrt(8 * 4) = 1 / sqrt(8)
+		JsonNode embedding = JSON.readTree(post("""
+				{"input": "a b c"}
+				""").body()).get("data").get(0).get("embedding");
+		for (JsonNode v : embedding)
+			assertThat(v.doubleValue()).isCloseTo(1 / Math.sqrt(8), org.assertj.core.api.Assertions.within(1e-6));
+	}
+
+	@Test
+	void dimensions_is_refused_for_a_chat_model() throws Exception {
+		var response = post("""
+				{"input": "a b c", "dimensions": 4}
+				""");
+		assertThat(response.statusCode()).isEqualTo(400);
+		assertThat(JSON.readTree(response.body()).get("error").get("param").asText()).isEqualTo("dimensions");
 	}
 
 	@Test

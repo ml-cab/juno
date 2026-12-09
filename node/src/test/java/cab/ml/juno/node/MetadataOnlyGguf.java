@@ -20,6 +20,7 @@ final class MetadataOnlyGguf {
 	private static final int GGUF_MAGIC = 0x46554747;
 	private static final int TYPE_UINT32 = 4;
 	private static final int TYPE_INT32 = 5;
+	private static final int TYPE_FLOAT32 = 6;
 	private static final int TYPE_BOOL = 7;
 	private static final int TYPE_STRING = 8;
 	private static final int TYPE_ARRAY = 9;
@@ -48,7 +49,7 @@ final class MetadataOnlyGguf {
 	/**
 	 * Writes {@code fileName} with the keys of {@code metadata} in order. Values:
 	 * {@link String}, {@link Integer} (uint32, or int32 when negative),
-	 * {@link Boolean}, {@code boolean[]} and {@code int[]} (an int32 array).
+	 * {@link Float} (float32), {@link Boolean}, {@code boolean[]} and {@code int[]} (an int32 array).
 	 */
 	static Path write(Path dir, String fileName, Map<String, Object> metadata) throws IOException {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -78,6 +79,7 @@ final class MetadataOnlyGguf {
 		}
 		case Integer i -> buf(8).putInt(i < 0 ? TYPE_INT32 : TYPE_UINT32).putInt(i).array();
 		case Boolean b -> buf(5).putInt(TYPE_BOOL).put((byte) (b ? 1 : 0)).array();
+		case Float f -> buf(8).putInt(TYPE_FLOAT32).putFloat(f).array();
 		case boolean[] a -> {
 			ByteBuffer buf = buf(16 + a.length).putInt(TYPE_ARRAY).putInt(TYPE_BOOL).putLong(a.length);
 			for (boolean b : a)

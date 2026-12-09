@@ -17,12 +17,22 @@ Face Hub at `https://huggingface.co`), pinned to a commit, a size and a SHA-256,
 |---|---|---|
 | `tinyllama-1.1b` (default) | TinyLlama 1.1B Chat Q4_K_M, `tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf` | 637 MiB |
 | `moondream2` | moondream2 Q5_K, the vision model, `moondream2-q5_k.llamafile` ([Part 12](#ch-12-1)) | 1.8 GiB |
+| `nomic-embed-text-v1.5` | nomic-embed-text v1.5 Q8_0, embedding model, `nomic-embed-text-v1.5.Q8_0.gguf` ([Chapter 5.5](#ch-5-5)) | 139 MiB |
+| `bge-small-en-v1.5` | bge-small-en v1.5 Q8_0, embedding model, `bge-small-en-v1.5-q8_0.gguf` | 35 MiB |
+| `all-minilm-l6-v2` | all-MiniLM-L6-v2 Q8_0, embedding model, `all-MiniLM-L6-v2-Q8_0.gguf` | 24 MiB |
+
+Every entry has a `capability`: `chat` (the default when a list names none), `vision` or `embedding`. An
+embedding entry also lists its `pooling` (`mean` or `cls`), the sizes `dimensions` accepts on
+`/v1/embeddings` (nomic-embed-text: 768, 512, 256, 128, 64; the others none), and the prefixes the model
+expects, which Juno does not add: nomic-embed-text `search_query: ` / `search_document: `, bge-small a query
+instruction `Represent this sentence for searching relevant passages: `. `GET /v1/store/models` shows them
+(`capability`, `pooling`, `dimensions`, `query_prefix`, `document_prefix`).
 
 Two more lists use the same format and directory, in the `juno-test-kit` repository:
 
 | List | Content |
 |---|---|
-| The kit's `models.json` | The six models the kit's probes run on (`--suite all`): the two above plus Qwen2.5-3B, Phi-3.5-mini, Mistral 7B and Qwen3-1.7B ([Chapter 8.3](#ch-8-3)) |
+| The kit's `models.json` | The models the kit's probes run on: the five above plus Qwen2.5-3B, Phi-3.5-mini, Mistral 7B and Qwen3-1.7B ([Chapter 8.3](#ch-8-3)) |
 | `assets/complete-models.json` | Every model a kit run ever passed on, with each host and backend (CPU or GPU) it passed on: the record of what Juno has been tested on |
 
 A list is refused when it names a model or repository twice, a model names a repository that is not

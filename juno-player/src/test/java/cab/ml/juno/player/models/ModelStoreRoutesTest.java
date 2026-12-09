@@ -102,6 +102,18 @@ class ModelStoreRoutesTest {
 		assertThat(m.get("state").asText()).isEqualTo("absent");
 		assertThat(m.get("default").asBoolean()).isTrue();
 		assertThat(m.get("checkout").asText()).endsWith("/acme/m/resolve/abc123/m.gguf");
+		assertThat(m.get("capability").asText()).isEqualTo("chat");
+		assertThat(m.has("pooling")).isFalse();
+	}
+
+	@Test
+	void anEmbeddingEntryShowsItsPoolingSizesAndPrefixes() {
+		ModelStoreRoutes routes = new ModelStoreRoutes(null);
+		java.util.Map<String, Object> d = new java.util.LinkedHashMap<>();
+		routes.describeCapability(ModelCatalog.bundled().byId("nomic-embed-text-v1.5"), d);
+		assertThat(d).containsEntry("capability", "embedding").containsEntry("pooling", "mean")
+				.containsEntry("dimensions", List.of(768, 512, 256, 128, 64))
+				.containsEntry("query_prefix", "search_query: ").containsEntry("document_prefix", "search_document: ");
 	}
 
 	@Test
