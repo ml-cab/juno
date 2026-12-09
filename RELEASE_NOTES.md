@@ -1,3 +1,32 @@
+# Juno 0.1.3 Release Notes (in progress)
+
+Juno is a pure-Java distributed LLM inference/fine-tuning engine. Requires JDK 25+, Maven 3.8+. Full documentation: [juno-documentation](https://ml.cab/juno-documentation).
+
+**Juno 0.1.3 — embedding models (in progress)**
+
+0.1.2 was about inference. 0.1.3 adds dedicated embedding models. This section grows with the release; it is final when 0.1.3 is tagged.
+
+### What shipped
+
+**Embedding models on the CPU.** `./juno local` serves text encoders on `POST /v1/embeddings`, with no flag: bge-small-en v1.5 and all-MiniLM-L6-v2 (`bert`) and nomic-embed-text v1.5 (`nomic-bert`), each with the pooling its file declares. The three are in the model store with pinned files. The console embeds what you type (token count, dimensions, first values). See documentation chapter 5.5.
+
+- `dimensions` on `/v1/embeddings` for a model that publishes truncation sizes (nomic-embed-text v1.5: 768, 512, 256, 128, 64), with the model's own recipe; any other size answers 400.
+- An input longer than the model's context answers 400 `context_length_exceeded`, naming the limit; nothing is truncated.
+- `JunoPlayer.embed(String)` returns a text's unit-length vector for an embedding model and a chat model alike.
+- `./juno test` runs six checks on an embedding model.
+- The model store's entries carry a `capability` (`chat`, `vision`, `embedding`); embedding entries list their pooling, their `dimensions` sizes and the query/document prefixes the model expects. See documentation chapter 3.11.
+
+### Behaviour changes when upgrading from 0.1.2
+
+- **`/v1/embeddings` vectors are unit length by default**, for chat models too (0.1.2 returned the raw pooled vector). Send `"x_juno_normalize": false` for the raw vector.
+- **`tokenizer.ggml.model = bert` vocabularies are no longer read as SentencePiece**: they load only as embedding models.
+
+### Known limitations
+
+Embedding models run on the CPU only and in local mode only; cluster, LoRA, merge and the text-generation routes refuse them. Juno adds no query or document prefixes. On the default integer kernels a vector differs slightly from an exact float computation. The full list is documentation chapter 13.9.
+
+---
+
 # Juno 0.1.2 Release Notes
 
 Juno is a pure-Java distributed LLM inference/fine-tuning engine — GGUF loading, pipeline/tensor parallel across JVM nodes via gRPC, CUDA/ROCm acceleration through the Panama FFI (`java.lang.foreign`), LoRA training built in, and an OpenAI-compatible REST API via Javalin. Requires JDK 25+, Maven 3.8+. Full documentation: [juno-documentation](https://ml.cab/juno-documentation).
