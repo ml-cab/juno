@@ -30,8 +30,11 @@ applies; nothing here is silently ignored. Chapters that describe the feature li
 - **`--schedule continuous`** runs in local mode only, and does not raise throughput over `static`
   for requests that arrive together ([Chapter 13.1](#ch-13-1)).
 - **Batching** adds no throughput in a cluster or under `--lora-play`.
-- **Embeddings** run in local mode only, outside the scheduler, one position per forward pass
-  ([Chapter 5.5](#ch-5-5)).
+- **Embeddings** run in local mode only, outside the scheduler; a chat model runs one position per
+  forward pass ([Chapter 5.5](#ch-5-5)).
+- **Embedding models** (`bert`, `nomic-bert`) run on the CPU only; on the default integer kernels a
+  vector differs slightly from an exact float computation (cosine above 0.998 on the store's models).
+  Juno adds no query or document prefixes, and does not truncate an input over the model's context.
 - **Speculative decoding** runs for single requests only; `draft-simple` is slower than plain
   decoding; the batched verify pass exists on the LLaMA-family handler only
   ([Chapter 13.8](#ch-13-8)).

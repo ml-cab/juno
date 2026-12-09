@@ -248,7 +248,9 @@ echo   --api-port N      start REST API server on port N
 echo                     (includes OpenAI-compatible /v1/chat/completions)
 echo   --embeddings      enable POST /v1/embeddings (default: off; cluster mode
 echo                     fails closed -- embeddings are local/single-shard only)
-echo   --pooling mean^|cls^|last  /v1/embeddings pooling (default: mean)
+echo                     an embedding model ^(bert, nomic-bert^) has it on
+echo   --pooling mean^|cls^|last  /v1/embeddings pooling on a chat model (default: mean);
+echo                     an embedding model uses its own pooling
 echo   --lora-play PATH  apply a .lora file at inference
 echo   --cache-type-k f16^|f32^|q8_0^|q4_0 K cache type (default f16, IEEE half floats; f32 = float32 rows)
 echo   --cache-type-v f16^|f32^|q8_0^|q4_0 V cache type (default f16)

@@ -118,6 +118,9 @@ public final class GgufTokenizer implements Tokenizer {
 
 	public static GgufTokenizer load(GgufReader r) {
 		log.info("Loading tokenizer from GGUF metadata...");
+		if ("bert".equals(r.metaString("tokenizer.ggml.model")))
+			throw new IllegalArgumentException("This file declares a WordPiece vocabulary (tokenizer.ggml.model = bert); "
+					+ "it is read by WordPieceTokenizer, never as SentencePiece, which would load and produce wrong ids");
 
 		Object[] tokensRaw = (Object[]) r.meta("tokenizer.ggml.tokens");
 		Object[] scoresRaw = (Object[]) r.meta("tokenizer.ggml.scores");

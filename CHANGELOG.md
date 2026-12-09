@@ -1,5 +1,43 @@
 ## Status 
 
+**Session 161** - Dedicated embedding models on the CPU: bge-small, all-MiniLM and nomic-embed-text
+
+- **Embedding models.** `general.architecture` `bert` and `nomic-bert` load as text encoders
+  (`TextEncoders`, `BertEncoderHandler`, `NomicBertEncoderHandler`): one pass over the whole input with
+  bidirectional attention, no KV cache, the file's own pooling (mean or CLS). `WordPieceTokenizer` reads
+  `tokenizer.ggml.model = bert` vocabularies; `GgufTokenizer` now refuses them instead of reading them as
+  SentencePiece. A file is refused at load, naming the key or tensor, when it is causal, declares another
+  pooling type, misses a tensor or has a shape that does not match its config.
+- **Serving.** `./juno local` on an embedding model serves `POST /v1/embeddings` without `--embeddings` and
+  runs an embed console (token count, dimensions, first values per line). The inputs of one request are
+  encoded together (`-Djuno.encoder.batchRows`, default 512), each with the vector it gets alone. An input
+  over the model's context answers 400 `context_length_exceeded`; it is never truncated. Chat completions
+  answer 400 `model_is_embedding_only` and `/v1/inference` 400 `MODEL_IS_EMBEDDING_ONLY`.
+- **Unit-length vectors.** Every `/v1/embeddings` vector is now unit length by default, chat models included
+  (earlier releases returned the raw pooled vector); `x_juno_normalize: false` returns the raw vector.
+  `dimensions` truncates with the published recipe where the model lists sizes (nomic-embed-text v1.5: 768,
+  512, 256, 128, 64) and answers 400 otherwise.
+- **Surfaces.** Cluster, `lora`, `merge`, the standalone coordinator, `--lora-play`, `--mmproj-path`,
+  `--schedule continuous` and `--prefill-batch` refuse an embedding model in one `ERROR:` line with exit
+  status 1; `--gpu-layers`, `--parallel` and `--pooling` print a notice. `JunoPlayer` gains `embed(String)`,
+  `isEmbeddingModel()` and `startEmbeddingApiServer(int)`; on an embedding model `chat()` and the other
+  generation methods throw, naming the model. `./juno test` runs six encoder checks on such a file.
+- **Model store.** Entries carry a `capability` (`chat`, `vision`, `embedding`); embedding entries add their
+  pooling, `dimensions` sizes and query/document prefixes. Juno's list adds `nomic-embed-text-v1.5`,
+  `bge-small-en-v1.5` and `all-minilm-l6-v2`, pinned; `/v1/store/models` shows the new fields. API contract:
+  `dimensions`, `x_juno_normalize`, the new error codes, `x_juno_*` model fields and the store fields in
+  `openapi.yaml` and `juno-api.yaml`.
+- **Docs.** Chapter 5.5 rewritten; 1.3, 1.4, 2.3, 3.1, 3.2, 3.7, 3.11, 5.3, 8.3 and 13.9 updated.
+- **Tests.** `WordPieceTokenizerTest`, `WordPieceTokenizerParityLiveTest` (token ids against a second engine on
+  all three files), `GgufTokenizerWordPieceRefusalTest`, `EncoderConfigTest`, `BidirectionalAttentionTest`
+  (double-precision oracle, segments), `BertEncoderHandlerTest` and `NomicBertEncoderHandlerTest` (synthetic
+  files against double references; batch equals single), `EncoderParityLiveTest` (vectors against a float64
+  oracle and a second engine on the real files), `EmbeddingVectorsTest`, `EncoderApiServerTest`,
+  `EncoderSurfacesTest`, `JunoPlayerEncoderLiveTest`, and new cases in `ModelFileGateTest`,
+  `EmbeddingsHandlerTest`, `ModelCatalogTest` and `ModelStoreRoutesTest`.
+
+---
+
 **Session 160** - Hardware validation kit: other programs recorded by the resources they used, never by name
 
 - **Other load.** While each probe runs, the kit samples what other programs use: their share of the CPU, the

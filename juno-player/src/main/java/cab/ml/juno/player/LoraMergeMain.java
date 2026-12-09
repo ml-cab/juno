@@ -85,6 +85,11 @@ public final class LoraMergeMain {
 		if (!Files.exists(model)) {
 			err("Model not found: " + modelPath);
 		}
+		if (cab.ml.juno.node.ModelFileGate.isEncoder(model)) {
+			System.err.println("ERROR: " + EncoderSurfaces.decide(EncoderSurfaces.Mode.MERGE,
+					new EncoderSurfaces.Flags(false, false, null, null, false, null, null, null), model.getFileName().toString()).refusal());
+			System.exit(1);
+		}
 
 		// Derive defaults
 		if (loraPath == null) {

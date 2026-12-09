@@ -15,6 +15,9 @@
  */
 package cab.ml.juno.player.models;
 
+import java.util.List;
+import java.util.Set;
+
 /**
  * A model of a {@link ModelCatalog}: one file in a {@link ModelRepository}, pinned to a commit, a size and a
  * SHA-256, so every machine runs on byte-identical weights.
@@ -30,7 +33,34 @@ package cab.ml.juno.player.models;
  * @param heap       a JVM heap that serves the model, e.g. {@code 4g}; {@code null} when the list gives none
  */
 public record SupportedModel(String id, String title, String repository, String repo, String revision, String file,
-		long bytes, String sha256, String heap) {
+		long bytes, String sha256, String heap, String capability, String pooling, List<Integer> dimensions,
+		String queryPrefix, String documentPrefix) {
+
+	/** What a model does: {@code chat} (the default), {@code vision} or {@code embedding}. */
+	public static final Set<String> CAPABILITIES = Set.of("chat", "vision", "embedding");
+
+	/**
+	 * @throws IllegalArgumentException for an unknown capability, an embedding model without {@code pooling}
+	 *                                  ({@code mean} or {@code cls}), or pooling, sizes or prefixes on a model
+	 *                                  that is not an embedding model
+	 */
+	public SupportedModel {
+		capability = capability == null ? "chat" : capability;
+		dimensions = dimensions == null ? List.of() : List.copyOf(dimensions);
+		if (!CAPABILITIES.contains(capability))
+			throw new IllegalArgumentException("model " + id + ": capability " + capability + " is not one of " + CAPABILITIES);
+		if (capability.equals("embedding")) {
+			if (!"mean".equals(pooling) && !"cls".equals(pooling))
+				throw new IllegalArgumentException("model " + id + ": an embedding model needs pooling mean or cls");
+		} else if (pooling != null || !dimensions.isEmpty() || queryPrefix != null || documentPrefix != null) {
+			throw new IllegalArgumentException("model " + id + ": pooling, dimensions and prefixes belong to embedding models only");
+		}
+	}
+
+	public SupportedModel(String id, String title, String repository, String repo, String revision, String file,
+			long bytes, String sha256, String heap) {
+		this(id, title, repository, repo, revision, file, bytes, sha256, heap, null, null, null, null, null);
+	}
 
 	public SupportedModel(String id, String title, String repository, String repo, String revision, String file,
 			long bytes, String sha256) {

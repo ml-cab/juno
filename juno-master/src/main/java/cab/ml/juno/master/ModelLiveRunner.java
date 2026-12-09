@@ -77,6 +77,16 @@ public final class ModelLiveRunner {
 		}
 		try {
 			ModelFileGate.requireLoadable(Path.of(modelPath));
+			if (ModelFileGate.isEncoder(Path.of(modelPath))) {
+				out.printf(Locale.ROOT, "Model live checks: %s (architecture %s, embedding model, local mode)%n",
+						Path.of(modelPath).getFileName(), ModelLiveChecks.architecture(modelPath));
+				if (pType != null && !pType.isBlank() && !pType.strip().equalsIgnoreCase("all"))
+					out.println("Note: pType " + pType.strip() + " does not apply: embedding models run in local mode only.");
+				List<LiveCheck> results = EncoderLiveChecks.run(Path.of(modelPath), out);
+				out.printf(Locale.ROOT, "%d of %d checks passed%n", results.stream().filter(LiveCheck::passed).count(),
+						results.size());
+				return exitCode(results);
+			}
 			out.printf(Locale.ROOT, "Model live checks: %s (architecture %s, pType %s)%n",
 					Path.of(modelPath).getFileName(), ModelLiveChecks.architecture(modelPath),
 					pType == null || pType.isBlank() ? "all" : pType.strip());

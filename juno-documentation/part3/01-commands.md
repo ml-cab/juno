@@ -13,13 +13,13 @@ Unified stand-alone launchers sit at the project root: `./juno` on Linux/macOS,
 | Command | Description |
 |---------|-------------|
 | `cluster` | 3-node cluster (default command): forked JVMs, real gRPC. Default `--pType pipeline`; `--pType tensor` runs the whole model on every node and sums their logits (no weight slicing, no speedup; see [Chapter 2.2](#ch-2-2)) |
-| `local` | In-process REPL: all transformer shards in one JVM, no forking, no gRPC |
+| `local` | In-process REPL: all transformer shards in one JVM, no forking, no gRPC. On an embedding model (`bert`, `nomic-bert`): the embed console, which prints each typed line's token count, dimensions and first values ([Chapter 5.5](#ch-5-5)) |
 | `lora` | LoRA fine-tuning REPL: single in-process JVM, adapter persisted to a `.lora` file |
 | `merge` | Bake a trained `.lora` adapter into a new standalone GGUF; no sidecar needed at inference time |
 | `lora-import` | Convert a GGUF LoRA adapter into a Juno `.lora` v2 checkpoint usable with `--lora-play`; see [Chapter 3.5](#ch-3-5) |
 | `gguf-info` | Print a GGUF's metadata and tensor layout (name, shape, quantization type) as plain text; see [Chapter 3.9](#ch-3-9) |
 | `health` | Standalone health-monitor HTTP server (no model); see [Chapter 3.10](#ch-3-10) |
-| `test` | 12 automated real-model checks; exits 0 if all pass, 1 if any fail; see [Chapter 3.7](#ch-3-7) |
+| `test` | 12 automated real-model checks (6 on an embedding model); exits 0 if all pass, 1 if any fail; see [Chapter 3.7](#ch-3-7) |
 
 ## Juno modes topology
 

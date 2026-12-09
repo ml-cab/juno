@@ -81,6 +81,18 @@ public final class ModelStoreRoutes {
 		server.addRoutes(new ModelStoreRoutes(store)::register);
 	}
 
+	/** {@link #attach(cab.ml.juno.coordinator.InferenceApiServer)} for the server of an embedding model. */
+	public static void attach(cab.ml.juno.coordinator.EncoderApiServer server) {
+		ModelStore store;
+		try {
+			store = ModelStore.open();
+		} catch (IOException e) {
+			throw new java.io.UncheckedIOException(
+					"cannot open the model store at " + ModelStore.defaultDir() + ": " + e.getMessage(), e);
+		}
+		server.addRoutes(new ModelStoreRoutes(store)::register);
+	}
+
 	public void register(Javalin app) {
 		app.get("/v1/store/models", this::list);
 		app.get("/v1/store/models/{id}", ctx -> ctx.json(describe(model(ctx))));
@@ -157,6 +169,7 @@ public final class ModelStoreRoutes {
 		d.put("sha256", m.sha256());
 		d.put("checkout", store.catalog().checkout(m));
 		d.put("default", m.id().equals(store.catalog().defaultModel()));
+		describeCapability(m, d);
 		Path present = store.present(m);
 		if (downloading.containsKey(m.id())) {
 			d.put("state", "downloading");
@@ -200,5 +213,18 @@ public final class ModelStoreRoutes {
 		UnknownModel(String message) {
 			super(message);
 		}
+	}
+
+	/** {@code capability}, and for an embedding model its pooling, truncation sizes and prefixes (when set). */
+	void describeCapability(SupportedModel m, Map<String, Object> d) {
+		d.put("capability", m.capability());
+		if (!m.capability().equals("embedding"))
+			return;
+		d.put("pooling", m.pooling());
+		d.put("dimensions", m.dimensions());
+		if (m.queryPrefix() != null)
+			d.put("query_prefix", m.queryPrefix());
+		if (m.documentPrefix() != null)
+			d.put("document_prefix", m.documentPrefix());
 	}
 }

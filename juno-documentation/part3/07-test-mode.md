@@ -24,6 +24,11 @@ juno.bat test --model-path models\model.gguf
 | 11 | session save and restore across a cluster restart, pipeline and tensor | A saved session restores on a new cluster and continues as the uninterrupted one |
 | 12 | prompts shared across requests, both schedules | A request whose prompt starts like a finished one reuses its KV and replies the same |
 
+On an embedding model (`bert`, `nomic-bert`) six checks run instead, in local mode on the CPU: the file
+loads as an encoder; a text embeds to a unit-length vector of the model's width; a question scores its
+answer above an unrelated text; a text over the context is refused naming the limit; text generation is
+refused naming the model; the REST server answers `/v1/embeddings` and refuses chat completions.
+
 The checks run on the GPU when one is present and on the CPU otherwise. They are the same checks
 the `ModelLiveRunnerIT` integration test runs, so `./juno test` and `mvn verify -Pintegration`
 agree.
