@@ -68,7 +68,7 @@ final class LoraResidentWeights {
 	 */
 	static UploadSlot uploadQuantPreferQ4K(GpuMatVec gpu, GgufReader.QuantizedTensor t, int rows, int cols) {
 		if (t != null && DeviceQ4KMatrix.supportsType(t.type()))
-			return UploadSlot.q4(ResidentQ4KWeight.upload(gpu, t.data(), rows, cols, t.type()));
+			return UploadSlot.q4(ResidentQ4KWeight.upload(gpu, t.bytes(), rows, cols, t.type()));
 		return UploadSlot.fp(uploadQuant(gpu, t, rows, cols));
 	}
 

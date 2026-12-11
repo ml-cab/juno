@@ -41,7 +41,7 @@ public final class Q4KResidentUpload {
 	public static Slot upload(GpuMatVec cuda, GgufReader.QuantizedTensor quant, int rows, int cols,
 			boolean tryMmq) {
 		if (preferPacked(tryMmq, quant))
-			return Slot.q4(cuda.uploadKQuant(quant.data(), rows, cols, quant.type()));
+			return Slot.q4(cuda.uploadKQuant(quant.bytes(), rows, cols, quant.type()));
 		return Slot.half(cuda.uploadHalf(LlamaTransformerHandler.dequantize(quant, rows, cols), rows, cols));
 	}
 

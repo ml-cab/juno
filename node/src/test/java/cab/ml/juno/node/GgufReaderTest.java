@@ -45,6 +45,18 @@ class GgufReaderTest {
 		assertThat(GgufReader.f16ToF32((short) 0x0000)).isEqualTo(0.0f);
 	}
 
+	@Test
+	@DisplayName("f16ToF32 converts all 65536 bit patterns: the general path's bits, the JDK's value for numbers")
+	void f16ToF32_every_bit_pattern() {
+		for (int i = 0; i < 0x10000; i++) {
+			short h = (short) i;
+			int bits = Float.floatToRawIntBits(GgufReader.f16ToF32(h));
+			assertThat(bits).as("0x%04X", i).isEqualTo(Float.floatToRawIntBits(GgufReader.f16ToF32Special(h)));
+			if (!Float.isNaN(Float.intBitsToFloat(bits)))
+				assertThat(bits).as("0x%04X", i).isEqualTo(Float.floatToRawIntBits(Float.float16ToFloat(h)));
+		}
+	}
+
 	// ── Q6_K ──────────────────────────────────────────────────────────────────
 
 	/**

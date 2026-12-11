@@ -1,5 +1,36 @@
 ## Status 
 
+**Session 162** - Mapped weight loading: `--mmap-weights` maps the model file and reads the weights in place
+
+- **Mapped weights.** `--mmap-weights auto|on|off` (env `JUNO_MMAP_WEIGHTS`, `-Djuno.mmapWeights` for an
+  embedding application) on `local`, `cluster` and `lora`; cluster nodes take the launcher's value. `on` maps the
+  model file's tensor data read-only: loading takes seconds instead of reading every tensor, the Java heap holds
+  no weights, and processes on one file share its pages in the operating system's file cache; the first request
+  reads from disk whatever is not cached yet. `off` reads every tensor into native memory at startup, which
+  counts against the JVM's direct-memory limit (equal to `-Xmx` unless set) rather than the heap. `auto` is
+  `off`. A startup line names the mode; any other value is refused.
+- **Weights as read-only memory segments.** `GgufReader.QuantizedTensor` holds its bytes in a read-only
+  `MemorySegment` in both modes (`WeightBytes`: unaligned little-endian reads, block headers in wide loads, a
+  per-thread row copy for scalar loops). Every CPU kernel reads from it: integer decode, decode batch and
+  prefill GEMM at both lane widths, the float-activation and dequantize paths, and the frozen forward of LoRA
+  training. GPU uploads, `merge` and DoRA initialisation copy out at load. Greedy output is the same as before
+  in both modes, on the CPU and the GPU; `./juno merge` writes byte-identical files.
+- **Kernels.** The Q8_0 integer decode row is a vector dot per block (it was a scalar loop). The prefill GEMM
+  unpacks each format in its own method, so the JIT keeps every widening inline once a JVM has run several
+  formats. `GgufReader.f16ToF32` converts normal values inline and leaves the rest to a separate method.
+- **Corrected.** Reading a model into memory took one unchecked `read` per tensor through an extra buffer, so a
+  short read could go unnoticed; it now reads each tensor in one pass and fails on a short file.
+- **Docs.** Chapters 1.4 (heap sizing), 3.2 (`--mmap-weights`, `juno.mmapWeights`) and 8.3 (the `quick` and
+  `cpu` suites); 7.2 and 8.1 name the test kit's new script folders (`scripts/gate/`, `scripts/bench/`) and the
+  kit probes that replace the smoke scripts. Launcher help in `run.sh` and `run.bat`.
+- **Tests.** `GgufReaderMappedTest` (mapped and copied bytes equal the file for F32, F16, Q4_0, Q8_0 and Q2_K
+  to Q6_K; mapped weights valid after `close()`; read-only; a model at an unaligned offset inside a container;
+  the flag's values), `MappedWeightKernelParityTest` (in its own JVM: every integer and float kernel bit for bit
+  equal on a read-only native segment and on the heap), `WeightBytesTest` (packed scale reads against the
+  per-byte readers), and `GgufReaderTest` (`f16ToF32` on all 65536 bit patterns).
+
+---
+
 **Session 161** - Dedicated embedding models on the CPU: bge-small, all-MiniLM and nomic-embed-text
 
 - **Embedding models.** `general.architecture` `bert` and `nomic-bert` load as text encoders

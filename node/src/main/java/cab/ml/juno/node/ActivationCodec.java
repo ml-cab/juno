@@ -16,6 +16,8 @@
 
 package cab.ml.juno.node;
 
+import java.lang.foreign.MemorySegment;
+
 /**
  * Configurable activation codec — static switch between big-endian (BE) and
  * little-endian (LE) wire formats.
@@ -105,7 +107,7 @@ public final class ActivationCodec {
 	 * Matrix-vector multiply directly on raw float32 bytes.
 	 * Delegates to the active byte-order implementation.
 	 */
-	public static float[] matVecF32raw(byte[] raw, float[] x, int rowStart, int rowEnd, int cols) {
+	public static float[] matVecF32raw(MemorySegment raw, float[] x, int rowStart, int rowEnd, int cols) {
 		return USE_BE
 				? ActivationBECodec.matVecF32raw(raw, x, rowStart, rowEnd, cols)
 				: ActivationLECodec.matVecF32raw(raw, x, rowStart, rowEnd, cols);

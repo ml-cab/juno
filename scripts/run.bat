@@ -71,7 +71,8 @@ rem ============================================================================
 rem --------------------------------------------------------------------------
 rem  heap_for_model - size the JVM heap from the model file
 rem --------------------------------------------------------------------------
-rem Juno reads GGUF tensors onto the Java heap, so the whole model has to fit
+rem Juno reads GGUF weights into native memory that counts against the JVM's
+rem direct-memory limit, which defaults to -Xmx, so the whole model has to fit
 rem in -Xmx. A fixed default caps the model size a command can open at all, and
 rem the failure is an OutOfMemoryError naming some tensor rather than the heap.
 rem Formula: file size x1.5 plus 2 GiB headroom, clamped to 4g..48g -- the same
@@ -207,6 +208,7 @@ if /i "%~1"=="--verbose" ( set "VERBOSE=true"  & shift & goto :cluster_parse )
 if /i "%~1"=="-v"        ( set "VERBOSE=true"  & shift & goto :cluster_parse )
 if /i "%~1"=="--gpu"     ( set "USE_GPU=true"  & shift & goto :cluster_parse )
 if /i "%~1"=="--threads" ( set "JUNO_THREADS=%~2" & shift & shift & goto :cluster_parse )
+if /i "%~1"=="--mmap-weights" ( set "JUNO_MMAP_WEIGHTS=%~2" & shift & shift & goto :cluster_parse )
 if /i "%~1"=="--cpu"     ( set "USE_GPU=false" & shift & goto :cluster_parse )
 if /i "%~1"=="--help" goto :cluster_help
 if "%MODEL%"=="" if exist "%~1" ( set "MODEL=%~1" & shift & goto :cluster_parse )
@@ -274,6 +276,7 @@ echo                     Records from start, writes juno-^<timestamp^>.jfr on ex
 echo   --gpu             use GPU when available (default)
 echo   --cpu             use CPU only
 echo   --threads N       CPU matmul threads per JVM (default: all processors; env JUNO_THREADS)
+echo   --mmap-weights M  auto^|on^|off: map the model file, read weights in place (default auto = off; env JUNO_MMAP_WEIGHTS)
 echo   --verbose / -v
 goto :eof
 
@@ -469,6 +472,7 @@ if /i "%~1"=="--verbose" ( set "VERBOSE=true"  & shift & goto :local_parse )
 if /i "%~1"=="-v"        ( set "VERBOSE=true"  & shift & goto :local_parse )
 if /i "%~1"=="--gpu"     ( set "USE_GPU=true"  & shift & goto :local_parse )
 if /i "%~1"=="--threads" ( set "JUNO_THREADS=%~2" & shift & shift & goto :local_parse )
+if /i "%~1"=="--mmap-weights" ( set "JUNO_MMAP_WEIGHTS=%~2" & shift & shift & goto :local_parse )
 if /i "%~1"=="--cpu"     ( set "USE_GPU=false" & shift & goto :local_parse )
 if /i "%~1"=="--help" goto :local_help
 if not "%~1"=="" if "%MODEL%"=="" if exist "%~1" ( set "MODEL=%~1" & shift & goto :local_parse )
@@ -505,6 +509,7 @@ echo                     Records from start, writes juno-^<timestamp^>.jfr on ex
 echo   --gpu             use GPU when available (default)
 echo   --cpu             use CPU only
 echo   --threads N       CPU matmul threads per JVM (default: all processors; env JUNO_THREADS)
+echo   --mmap-weights M  auto^|on^|off: map the model file, read weights in place (default auto = off; env JUNO_MMAP_WEIGHTS)
 echo   --mmq on^|off^|auto packed Q4_K GPU weights (VRAM fit + measured CUDA decode win vs off; default auto)
 echo   --cache-type-k f16^|f32^|q8_0^|q4_0 K cache type (default f16, IEEE half floats; f32 = float32 rows)
 echo   --cache-type-v f16^|f32^|q8_0^|q4_0 V cache type (default f16)
@@ -765,6 +770,7 @@ if /i "%~1"=="--verbose" ( set "VERBOSE=true" & shift & goto :lora_parse )
 if /i "%~1"=="-v"        ( set "VERBOSE=true" & shift & goto :lora_parse )
 if /i "%~1"=="--gpu"     ( set "USE_GPU=true"  & shift & goto :lora_parse )
 if /i "%~1"=="--threads" ( set "JUNO_THREADS=%~2" & shift & shift & goto :lora_parse )
+if /i "%~1"=="--mmap-weights" ( set "JUNO_MMAP_WEIGHTS=%~2" & shift & shift & goto :lora_parse )
 if /i "%~1"=="--cpu"     ( set "USE_GPU=false" & shift & goto :lora_parse )
 if /i "%~1"=="--cache-type-k" ( set "CACHE_TYPE_K=%~2" & shift & shift & goto :lora_parse )
 if /i "%~1"=="--cache-type-v" ( set "CACHE_TYPE_V=%~2" & shift & shift & goto :lora_parse )

@@ -268,6 +268,7 @@ public final class ConsoleMain {
 	private static String schedule = null; // null → env or default static
 	private static String kvPageSize = null; // null → env or default 16
 	private static String prefixCacheTokens = null; // null → env or default (one context)
+	private static String mmapWeights = null; // null → auto (system property juno.mmapWeights)
 	private static String sessionDir = null; // null → env or none (session save/restore refused)
 	private static Integer parallel = null; // null → env or default 1
 	private static Long batchWindowMs = null; // null → env or default when parallel > 1
@@ -479,6 +480,8 @@ public final class ConsoleMain {
 			System.setProperty(cab.ml.juno.kvcache.SharedPrefixOptions.ENV, prefixCacheTokens);
 		if (sessionDir != null)
 			System.setProperty(cab.ml.juno.kvcache.SessionDirOptions.ENV, sessionDir);
+		if (mmapWeights != null)
+			System.setProperty(cab.ml.juno.node.WeightMapping.PROPERTY, mmapWeights);
 		if (loraPlayPath != null)
 			System.setProperty(cab.ml.juno.node.LoraMmqPolicy.PLAY_PATH_PROPERTY, loraPlayPath);
 		System.setProperty("juno.byteOrder", byteOrder);
@@ -511,6 +514,8 @@ public final class ConsoleMain {
 		System.out.println(
 				String.format("  %s%s%s%n", Color.GREEN, cab.ml.juno.node.SimdThreadPool.diagnosticSummary(),
 						Color.RESET));
+		System.out.println(String.format("  %s%s%s%n", Color.GREEN,
+				cab.ml.juno.node.WeightMapping.startupSummary(), Color.RESET));
 
 		printKvSchedulePolicy();
 
@@ -961,6 +966,11 @@ public final class ConsoleMain {
 				schedule = args[++i];
 				cab.ml.juno.kvcache.ServeScheduleOptions.parse(schedule);
 				break;
+			case "--mmap-weights":
+				if (i + 1 >= args.length)
+					throw new IllegalArgumentException("--mmap-weights requires auto|on|off");
+				mmapWeights = cab.ml.juno.node.WeightMapping.parse(args[++i]).flagValue();
+				break;
 			case "--session-dir":
 				if (i + 1 >= args.length || args[i + 1].isBlank())
 					throw new IllegalArgumentException("--session-dir requires a directory path");
@@ -1261,6 +1271,9 @@ public final class ConsoleMain {
 		System.out.println("                             prompt starts the same way skips computing that part (default: a");
 		System.out.println("                             quarter of the heap, at most one context; 0 = off). Local mode; a cluster or");
 		System.out.println("                             --lora-play refuses a value above 0. env JUNO_PREFIX_CACHE_TOKENS");
+		System.out.println("  --mmap-weights auto|on|off on: map the model file and read the weights in place (no copy;");
+		System.out.println("                             processes on one file share its pages); off: read them into");
+		System.out.println("                             memory. auto (default) is off. Local, cluster, LoRA, merge");
 		System.out.println("  --session-dir PATH         Directory for explicit session saves and restores over REST");
 		System.out.println("                             (POST /v1/sessions/{id}/save and /restore); without it both");
 		System.out.println("                             answer 400. Nothing else writes there. In a cluster each node");

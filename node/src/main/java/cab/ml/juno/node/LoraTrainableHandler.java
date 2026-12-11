@@ -15,6 +15,7 @@
  */
 package cab.ml.juno.node;
 
+import java.lang.foreign.MemorySegment;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -1758,7 +1759,7 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 	}
 
 	/** F32 transpose matVec — parallel scatter-reduce over row chunks. */
-	private static float[] transposedF32(byte[] raw, float[] v, int rows, int cols) {
+	private static float[] transposedF32(MemorySegment weights, float[] v, int rows, int cols) {
 		int nT = Math.min(rows, CpuThreads.threads());
 		int rpt = (rows + nT - 1) / nT;
 		float[][] locals = new float[nT][cols];
@@ -1770,7 +1771,8 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 				float vr = v[r];
 				if (vr == 0f)
 					continue;
-				int rowOff = r * cols * 4;
+				final byte[] raw = WeightBytes.row(weights, (long) r * cols * 4, cols * 4);
+				int rowOff = 0;
 				for (int c = 0; c < cols; c++) {
 					int off = rowOff + c * 4;
 					int bits = (raw[off] & 0xFF) | ((raw[off + 1] & 0xFF) << 8) | ((raw[off + 2] & 0xFF) << 16)
@@ -1783,7 +1785,7 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 	}
 
 	/** Q8_0 transpose matVec — parallel scatter-reduce over row chunks. */
-	private static float[] transposedQ8_0(byte[] raw, float[] v, int rows, int cols) {
+	private static float[] transposedQ8_0(MemorySegment weights, float[] v, int rows, int cols) {
 		final int BS = 32, BB = 34;
 		final int bpr = cols / BS, bpRow = bpr * BB;
 		int nT = Math.min(rows, CpuThreads.threads());
@@ -1797,7 +1799,8 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 				float vr = v[r];
 				if (vr == 0f)
 					continue;
-				int rowOff = r * bpRow;
+				final byte[] raw = WeightBytes.row(weights, (long) r * bpRow, bpRow);
+				int rowOff = 0;
 				for (int b = 0; b < bpr; b++) {
 					int bo = rowOff + b * BB;
 					float sc = GgufReader.f16ToF32(LlamaTransformerHandler.readLE16(raw, bo));
@@ -1811,7 +1814,7 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 	}
 
 	/** Q4_K transpose matVec — parallel scatter-reduce over row chunks. */
-	private static float[] transposedQ4K(byte[] raw, float[] v, int rows, int cols) {
+	private static float[] transposedQ4K(MemorySegment weights, float[] v, int rows, int cols) {
 		final int BLOCK_SIZE = 256, BLOCK_BYTES = 144;
 		final int bpr = cols / BLOCK_SIZE, bpRow = bpr * BLOCK_BYTES;
 		int nT = Math.min(rows, CpuThreads.threads());
@@ -1825,7 +1828,8 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 				float vr = v[r];
 				if (vr == 0f)
 					continue;
-				int rowOff = r * bpRow;
+				final byte[] raw = WeightBytes.row(weights, (long) r * bpRow, bpRow);
+				int rowOff = 0;
 				for (int b = 0; b < bpr; b++) {
 					int bo = rowOff + b * BLOCK_BYTES;
 					int scBase = bo + 4;
@@ -1857,7 +1861,7 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 	 * Block layout: d:f16, dmin:f16, sc[12], qh[32], qs[128] = 176 bytes per 256
 	 * elements.
 	 */
-	private static float[] transposedQ5K(byte[] raw, float[] v, int rows, int cols) {
+	private static float[] transposedQ5K(MemorySegment weights, float[] v, int rows, int cols) {
 		final int BLOCK_SIZE = 256, BLOCK_BYTES = 176;
 		final int bpr = cols / BLOCK_SIZE, bpRow = bpr * BLOCK_BYTES;
 		int nT = Math.min(rows, CpuThreads.threads());
@@ -1871,7 +1875,8 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 				float vr = v[r];
 				if (vr == 0f)
 					continue;
-				int rowOff = r * bpRow;
+				final byte[] raw = WeightBytes.row(weights, (long) r * bpRow, bpRow);
+				int rowOff = 0;
 				for (int b = 0; b < bpr; b++) {
 					int bo = rowOff + b * BLOCK_BYTES;
 					int scBase = bo + 4;
@@ -1909,7 +1914,7 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 	 * Block layout: ql[128], qh[64], sc[16], d:f16 = 210 bytes per 256 elements.
 	 * Signed 6-bit values in [-32,31], scaled by d * sc[].
 	 */
-	private static float[] transposedQ6K(byte[] raw, float[] v, int rows, int cols) {
+	private static float[] transposedQ6K(MemorySegment weights, float[] v, int rows, int cols) {
 		final int BLOCK_SIZE = 256, BLOCK_BYTES = 210;
 		final int bpr = cols / BLOCK_SIZE, bpRow = bpr * BLOCK_BYTES;
 		int nT = Math.min(rows, CpuThreads.threads());
@@ -1923,7 +1928,8 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 				float vr = v[r];
 				if (vr == 0f)
 					continue;
-				int rowOff = r * bpRow;
+				final byte[] raw = WeightBytes.row(weights, (long) r * bpRow, bpRow);
+				int rowOff = 0;
 				for (int b = 0; b < bpr; b++) {
 					int bo = rowOff + b * BLOCK_BYTES;
 					// layout: ql[128] at bo, qh[64] at bo+128, sc[16] at bo+192, d:f16 at bo+208

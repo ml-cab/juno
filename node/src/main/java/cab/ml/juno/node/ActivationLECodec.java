@@ -16,6 +16,7 @@
 
 package cab.ml.juno.node;
 
+import java.lang.foreign.MemorySegment;
 import java.util.stream.IntStream;
 
 /**
@@ -249,15 +250,16 @@ public final class ActivationLECodec {
 
 	// ── F32 raw bytes matVec ──────────────────────────────────────────────────
 
-	public static float[] matVecF32raw(byte[] raw, float[] x, int rowStart, int rowEnd, int cols) {
+	public static float[] matVecF32raw(MemorySegment weights, float[] x, int rowStart, int rowEnd, int cols) {
 		int rows = rowEnd - rowStart;
 		float[] y = new float[rows];
-		// Read floats directly from the raw byte array using bit manipulation.
+		// Read floats directly from the weights byte array using bit manipulation.
 		// Avoids allocating a ByteBuffer wrapper per row inside the parallel lambda
 		// (which caused 2048+ heap allocations per matVec call on large weight shapes).
 		java.util.stream.IntStream.range(0, rows).parallel().forEach(r -> {
 			float acc = 0f;
-			int base = ((rowStart + r) * cols) * 4;
+			final byte[] raw = WeightBytes.row(weights, (long) (rowStart + r) * cols * 4, cols * 4);
+			int base = 0;
 			for (int c = 0; c < cols; c++, base += 4) {
 				int bits = (raw[base]     & 0xFF)
 						| ((raw[base + 1] & 0xFF) << 8)

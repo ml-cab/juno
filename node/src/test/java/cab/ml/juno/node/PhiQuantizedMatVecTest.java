@@ -1,5 +1,6 @@
 package cab.ml.juno.node;
 
+import java.lang.foreign.MemorySegment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
@@ -182,8 +183,8 @@ class PhiQuantizedMatVecTest {
 			// Float32 equivalent would be nelems * 4 = much larger
 			long float32Bytes = (long) nelems * 4;
 
-			assertThat((long) qt.data().length).isEqualTo(expectedQ4KBytes);
-			assertThat((long) qt.data().length).isLessThan(float32Bytes);
+			assertThat(qt.data().byteSize()).isEqualTo(expectedQ4KBytes);
+			assertThat(qt.data().byteSize()).isLessThan(float32Bytes);
 			assertThat(qt.nelems()).isEqualTo(nelems);
 			assertThat(qt.type()).isEqualTo(12); // Q4_K
 		}
@@ -416,7 +417,7 @@ class PhiQuantizedMatVecTest {
 		float[][] X = new float[0][256];
 		float[][] Y = new float[0][1];
 		// Must not throw for an empty batch.
-		LlamaTransformerHandler.sgemmQ5KWeightStationary(new byte[176], X, Y, 0, 1, 256);
+		LlamaTransformerHandler.sgemmQ5KWeightStationary(MemorySegment.ofArray(new byte[176]), X, Y, 0, 1, 256);
 		assertThat(Y).isEmpty();
 	}
 

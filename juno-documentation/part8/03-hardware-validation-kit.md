@@ -25,8 +25,8 @@ Juno's own CUDA and ROCm probe), and lists each probe as runnable or not, with t
 
 | Suite | Contents | Downloads |
 |---|---|---|
-| `quick` | TinyLlama 1.1B: environment, live checks, consistency, grammar, long prompt, CPU hot path, quality, throughput readings, GPU residency and packed K-quant, the launcher; all-MiniLM-L6-v2: the embedding model probe | 661 MiB |
-| `cpu` | Every CPU probe on the kit's models: unit tests, live checks per family, tools, context policy, schedules, LoRA train, play and merge, vision, the three embedding models (`embed.*`) | about 12 GiB |
+| `quick` | TinyLlama 1.1B: environment, live checks, consistency, grammar, long prompt, CPU hot path, quality, throughput readings, load time and memory with weights read and mapped, GPU residency and packed K-quant, the launcher; all-MiniLM-L6-v2: the embedding model probe | 661 MiB |
+| `cpu` | Every CPU probe on the kit's models: unit tests, live checks per family, tools, context policy, schedules, LoRA train, play and merge, vision, the three embedding models (`embed.*`), load time and memory with weights read and mapped (`cpu.mapped-load.*`) | about 12 GiB |
 | `gpu` | The same surfaces on the GPU, and the `gpu` and `rocm` unit-test groups | about 12 GiB |
 | `all` | `cpu` and `gpu` | about 12 GiB |
 | `custom` | `--probes id,...` | as needed |

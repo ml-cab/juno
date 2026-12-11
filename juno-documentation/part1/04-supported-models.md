@@ -43,9 +43,12 @@ the LLaMA and Phi-3 handlers above, moondream2 on Phi-2.
 
 ## Heap sizing
 
-Juno reads GGUF tensors onto the Java heap, so a model only opens if it fits in `-Xmx`. Every
-command that loads a model sizes the heap from the model file unless you choose a value: file
-size x1.5 plus 2 GiB, clamped to 4g..48g. The launcher prints what it picked:
+By default Juno reads a model's weights into memory outside the Java heap, and that memory counts
+against the JVM's direct-memory limit, which equals `-Xmx` unless set: a model only opens if it
+fits in `-Xmx`. With `--mmap-weights on` ([Chapter 3.2](#ch-3-2)) the weights are mapped from the
+file instead and count against neither. Every command that loads a model sizes the heap from the
+model file unless you choose a value: file size x1.5 plus 2 GiB, clamped to 4g..48g. The launcher
+prints what it picked:
 
 ```
 heap=30g derived from model size (override with --heap SIZE or HEAP=SIZE)

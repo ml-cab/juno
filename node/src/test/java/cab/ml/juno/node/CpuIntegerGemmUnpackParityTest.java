@@ -15,6 +15,7 @@
  */
 package cab.ml.juno.node;
 
+import java.lang.foreign.MemorySegment;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
@@ -43,7 +44,7 @@ class CpuIntegerGemmUnpackParityTest {
 	@ValueSource(ints = { 8, 12, 13, 14 })
 	void randomBlocksUnpackExactly(int type) {
 		GgufReader.QuantizedTensor t = CpuIntegerKernelsTestSupport.synthetic(type, ROWS, COLS, new Random(31L + type));
-		assertEveryBlockMatches(type, t.data());
+		assertEveryBlockMatches(type, t.bytes());
 	}
 
 	@ParameterizedTest(name = "type {0}")
@@ -52,7 +53,7 @@ class CpuIntegerGemmUnpackParityTest {
 		// Every weight byte at each of the values that exercise sign, top bit and nibble
 		// edges; the scale bytes keep the synthetic tensor's finite values.
 		for (byte fill : new byte[] { 0x00, (byte) 0xFF, (byte) 0x80, 0x7F, 0x0F, (byte) 0xF0, 0x55, (byte) 0xAA }) {
-			byte[] raw = CpuIntegerKernelsTestSupport.synthetic(type, ROWS, COLS, new Random(fill)).data();
+			byte[] raw = CpuIntegerKernelsTestSupport.synthetic(type, ROWS, COLS, new Random(fill)).bytes();
 			fillWeightBytes(type, raw, fill);
 			assertEveryBlockMatches(type, raw);
 		}
@@ -76,7 +77,7 @@ class CpuIntegerGemmUnpackParityTest {
 			for (int r = 0; r < ROWS; r++) {
 				// tile slot r + 2, so neither the weight nor the factor offset is zero
 				int slot = r + 2;
-				CpuIntegerGemm.unpack(type, raw, r, kb, COLS, w, slot * 256, sc, off, slot * 16);
+				CpuIntegerGemm.unpack(type, MemorySegment.ofArray(raw), r, kb, COLS, w, slot * 256, sc, off, slot * 16);
 				unpackScalar(type, raw, r, kb, COLS, wRef, slot * 256, scRef, offRef, slot * 16);
 			}
 			assertThat(w).as("weights, type %d, block %d", type, kb).isEqualTo(wRef);

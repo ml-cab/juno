@@ -19,6 +19,7 @@ the chapter that explains them.
 | `--dtype FLOAT32\|FLOAT16\|INT8` | `FLOAT16` | cluster, local | `DTYPE` | Activation wire format between nodes. The launchers also accept the shorthands `--float32`, `--float16` (or `--fp16`) and `--int8` |
 | `--byteOrder BE\|LE` | `BE` | cluster | `BYTE_ORDER` | Activation byte order; must match across all JVMs (propagated by the launchers) |
 | `--threads N` | all processors | cluster, local, lora | `JUNO_THREADS` | CPU matmul threads per JVM; cluster nodes default to an even share of the cores. A value that is not a positive integer is refused. See [Chapter 13.7](#ch-13-7) |
+| `--mmap-weights auto\|on\|off` | `auto` | cluster, local, lora | `JUNO_MMAP_WEIGHTS` | How the packed weights are held. `on` maps the model file and the CPU reads the weights in place from the operating system's file cache: loading takes seconds, the Java heap holds no weights, and processes on one file share its memory; the first request reads the file from disk if it is not cached yet. `off` reads every tensor into memory at startup. `auto` is `off`. A value other than these three is refused |
 | `--cpu` | (off) | cluster, local | `JUNO_USE_GPU=false` | Force CPU inference. Does not enable LoRA mode |
 | `--verbose` / `-v` | (off) | cluster, local, lora | | Full logging; the LoRA default is a progress bar |
 | `--jfr DURATION` | (none) | cluster, local, lora | | Java Flight Recording, for example `30s`, `5m`. See [Chapter 7.1](#ch-7-1) |
@@ -155,6 +156,7 @@ Passed as `-Dname=value` (through `JUNO_JVM_OPTS` with the launchers):
 | `juno.gpu.backend=cuda\|rocm\|auto` | GPU vendor selection (default `auto`: CUDA, then ROCm) |
 | `juno.gpu.device=N` | GPU device index (default `0`; the older `juno.cuda.device` is still read) |
 | `juno.threads=N` | Same as `--threads` for an embedding application |
+| `juno.mmapWeights=auto\|on\|off` | Same as `--mmap-weights` for an embedding application |
 | `juno.encoder.batchRows=N` | Most tokens an embedding model stacks into one pass over its weights (default 512; 1 encodes each input alone). See [Chapter 5.5](#ch-5-5) |
 | `juno.cpu.integerKernels=false` | Use the float-activation CPU kernels instead of the integer kernels |
 | `juno.cpu.integerWidth=auto\|128\|256` | Lane width of the CPU integer kernels; `auto` selects 128 |

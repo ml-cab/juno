@@ -15,6 +15,7 @@
  */
 package cab.ml.juno.node;
 
+import java.lang.foreign.MemorySegment;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
@@ -56,7 +57,7 @@ class CpuIntegerWidthParityChecks {
 	void decodeKernelsAgreeAcrossWidths(int type, int rows, int cols) {
 		Random rnd = new Random(31L * type + cols);
 		GgufReader.QuantizedTensor w = CpuIntegerKernelsTest.synthetic(type, rows, cols, rnd);
-		assertDecodeParity(type, w.data(), rows, cols, activation(cols, rnd));
+		assertDecodeParity(type, w.bytes(), rows, cols, activation(cols, rnd));
 	}
 
 	@Test
@@ -82,7 +83,7 @@ class CpuIntegerWidthParityChecks {
 		for (int type : new int[] { 12, 13, 14, 8 }) {
 			Random rnd = new Random(5 + type);
 			int rows = 3, cols = 1024;
-			byte[][] raws = { CpuIntegerKernelsTest.synthetic(type, rows, cols, rnd).data(), extreme(type, rows, cols, (byte) 0xFF),
+			byte[][] raws = { CpuIntegerKernelsTest.synthetic(type, rows, cols, rnd).bytes(), extreme(type, rows, cols, (byte) 0xFF),
 					extreme(type, rows, cols, (byte) 0xAA) };
 			for (byte[] raw : raws)
 				for (int r = 0; r < rows; r++)
@@ -92,8 +93,8 @@ class CpuIntegerWidthParityChecks {
 						Arrays.fill(w128, (short) 0x5A5A);
 						Arrays.fill(w256, (short) 0x5A5A);
 						float[] sc128 = new float[48], sc256 = new float[48], off128 = new float[48], off256 = new float[48];
-						CpuIntegerGemm.unpack(type, raw, r, kb, cols, w128, 256, sc128, off128, 16);
-						CpuIntegerGemm256.unpack(type, raw, r, kb, cols, w256, 256, sc256, off256, 16);
+						CpuIntegerGemm.unpack(type, MemorySegment.ofArray(raw), r, kb, cols, w128, 256, sc128, off128, 16);
+						CpuIntegerGemm256.unpack(type, MemorySegment.ofArray(raw), r, kb, cols, w256, 256, sc256, off256, 16);
 						assertThat(w256).as("type %d row %d block %d weights", type, r, kb).isEqualTo(w128);
 						for (int i = 0; i < 48; i++) {
 							assertThat(Float.floatToRawIntBits(sc256[i])).as("type %d scale %d", type, i)
@@ -123,7 +124,7 @@ class CpuIntegerWidthParityChecks {
 		for (int b = 0; b < batch; b++) {
 			CpuIntegerKernels.Q8Activation a = CpuIntegerKernels.Q8Activation.quantize(X[b], cols);
 			for (int r = 0; r < rows; r++) {
-				double m = gemmTermMagnitude(type, w.data(), r, cols, a);
+				double m = gemmTermMagnitude(type, w.bytes(), r, cols, a);
 				double err = m == 0 ? Math.abs(y256[b][r] - y128[b][r]) : Math.abs(y256[b][r] - y128[b][r]) / m;
 				worst = Math.max(worst, err);
 				assertThat(err).as("b %d row %d (128-bit %s, 256-bit %s, term magnitude %s)", b, r, y128[b][r], y256[b][r], m)
@@ -143,7 +144,7 @@ class CpuIntegerWidthParityChecks {
 		float[] off = new float[16];
 		double m = 0;
 		for (int kb = 0; kb < cols / 256; kb++) {
-			CpuIntegerGemm.unpack(type, raw, r, kb, cols, w, 0, sc, off, 0);
+			CpuIntegerGemm.unpack(type, MemorySegment.ofArray(raw), r, kb, cols, w, 0, sc, off, 0);
 			for (int j = 0; j < 256 / width; j++) {
 				int c0 = kb * 256 + j * width;
 				long dot = 0;

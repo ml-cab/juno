@@ -44,7 +44,7 @@ import cab.ml.juno.kvcache.SessionKvTensor;
  * Prints one line per repetition and a {@code RESULT} line with the median ratio.
  *
  * <p>Usage: {@code ContextShiftStepBench --model <gguf> [--gpu] [--depth N] [--keep N] [--reps N]
- * [--warmup-depth N]}. Driven by {@code juno-test-kit/scripts/performance-tests/context-shift-step-bench.sh}.
+ * [--warmup-depth N]}. Driven by {@code juno-test-kit/scripts/bench/context-shift-step-bench.sh}.
  */
 public final class ContextShiftStepBench {
 

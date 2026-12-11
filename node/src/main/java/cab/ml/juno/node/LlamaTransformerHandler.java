@@ -19,6 +19,7 @@
 
 package cab.ml.juno.node;
 
+import java.lang.foreign.MemorySegment;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.concurrent.ConcurrentHashMap;
@@ -663,7 +664,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 			if (outputProj != null && allLayersGpu) {
 				try {
 					if (Q4KResidentUpload.preferPacked(tryMmq, outputProj))
-						outQ4 = cuda.uploadKQuant(outputProj.data(), V, H, outputProj.type());
+						outQ4 = cuda.uploadKQuant(outputProj.bytes(), V, H, outputProj.type());
 					else
 						outD = cuda.uploadHalf(dequantize(outputProj, V, H), V, H);
 				} catch (IllegalStateException ex) {
@@ -1334,7 +1335,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		if (type == 0)
 			return f32;
 		float[] v = new float[(int) f32.nelems()];
-		java.nio.ByteBuffer.wrap(f32.data()).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(v);
+		f32.data().asByteBuffer().order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(v);
 		return new GgufReader.QuantizedTensor(f32.name(), type, f32.nelems(), LoraMerge.requantize(v, type, 0, 0));
 	}
 
@@ -2377,7 +2378,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 	 * <p>Memory bandwidth: B × weight_bytes (old) → weight_bytes + B × input_bytes
 	 * (new). For B=416, H=2048, that is a ~100× reduction in DRAM weight reads.
 	 */
-	static void sgemmQ4KWeightStationary(byte[] raw, float[][] X, float[][] Y,
+	static void sgemmQ4KWeightStationary(MemorySegment weights, float[][] X, float[][] Y,
 			int rowStart, int rowEnd, int cols) {
 		final int BLOCK_SIZE  = 256;
 		final int BLOCK_BYTES = 144;
@@ -2390,7 +2391,8 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		for (int b = 0; b < B; b++) java.util.Arrays.fill(Y[b], 0, rows, 0f);
 
 		SimdThreadPool.forEachRow(rows, r -> {
-			int rowByteOffset = (rowStart + r) * bytesPerRow;
+			final byte[] raw = WeightBytes.row(weights, (long) (rowStart + r) * bytesPerRow, bytesPerRow);
+			int rowByteOffset = 0;
 			// Per-thread dequant scratch (see dequantScratch), reused across rows and blocks.
 			// 256 floats = 1 KB — stays in L1 cache while multiplied against B inputs.
 			float[] dq = dequantScratch(BLOCK_SIZE);
@@ -2438,7 +2440,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 	 * quantised block once, scales it to floats, dot-products against all B
 	 * inputs, then advances. Same principle as {@link #sgemmQ4KWeightStationary}.
 	 */
-	static void sgemmQ8_0WeightStationary(byte[] raw, float[][] X, float[][] Y,
+	static void sgemmQ8_0WeightStationary(MemorySegment weights, float[][] X, float[][] Y,
 			int rowStart, int rowEnd, int cols) {
 		final int BLOCK_SIZE  = 32;
 		final int BLOCK_BYTES = 34;
@@ -2450,7 +2452,8 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		for (int b = 0; b < B; b++) java.util.Arrays.fill(Y[b], 0, rows, 0f);
 
 		SimdThreadPool.forEachRow(rows, r -> {
-			int rowByteOffset = (rowStart + r) * bytesPerRow;
+			final byte[] raw = WeightBytes.row(weights, (long) (rowStart + r) * bytesPerRow, bytesPerRow);
+			int rowByteOffset = 0;
 			float[] dq = dequantScratch(BLOCK_SIZE);
 
 			for (int blk = 0; blk < blocksPerRow; blk++) {
@@ -2488,7 +2491,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 	 * against one x" with "dequantise once, dot-product against every x in
 	 * the batch".
 	 */
-	static void sgemmQ5KWeightStationary(byte[] raw, float[][] X, float[][] Y,
+	static void sgemmQ5KWeightStationary(MemorySegment weights, float[][] X, float[][] Y,
 			int rowStart, int rowEnd, int cols) {
 		final int BLOCK_SIZE  = 256;
 		final int BLOCK_BYTES = 176;
@@ -2500,7 +2503,8 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		for (int b = 0; b < B; b++) java.util.Arrays.fill(Y[b], 0, rows, 0f);
 
 		SimdThreadPool.forEachRow(rows, r -> {
-			int rowByteOffset = (rowStart + r) * bytesPerRow;
+			final byte[] raw = WeightBytes.row(weights, (long) (rowStart + r) * bytesPerRow, bytesPerRow);
+			int rowByteOffset = 0;
 			// Per-thread dequant scratch (see dequantScratch), reused across rows and blocks.
 			// 256 floats = 1 KB — stays in L1 cache while multiplied against B inputs.
 			float[] dq = dequantScratch(BLOCK_SIZE);
@@ -3319,14 +3323,14 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 
 	private static float[] dequantizeByType(GgufReader.QuantizedTensor t, int rows, int cols) {
 		return switch (t.type()) {
-		case 0  -> dequantizeF32(t.data(), rows, cols);
-		case 1  -> dequantizeF16(t.data(), rows, cols);
-		case 8  -> dequantizeQ8_0(t.data(), rows, cols);
-		case 10 -> dequantizeQ2K(t.data(), rows, cols);
-		case 11 -> dequantizeQ3K(t.data(), rows, cols);
-		case 12 -> GgufKQuantCodec.decodeQ4KRows(t.data(), rows, cols);
-		case 13 -> GgufKQuantCodec.decodeQ5KRows(t.data(), rows, cols);
-		case 14 -> GgufKQuantCodec.decodeQ6KRows(t.data(), rows, cols);
+		case 0  -> dequantizeF32(t.bytes(), rows, cols);
+		case 1  -> dequantizeF16(t.bytes(), rows, cols);
+		case 8  -> dequantizeQ8_0(t.bytes(), rows, cols);
+		case 10 -> dequantizeQ2K(t.bytes(), rows, cols);
+		case 11 -> dequantizeQ3K(t.bytes(), rows, cols);
+		case 12 -> GgufKQuantCodec.decodeQ4KRows(t.bytes(), rows, cols);
+		case 13 -> GgufKQuantCodec.decodeQ5KRows(t.bytes(), rows, cols);
+		case 14 -> GgufKQuantCodec.decodeQ6KRows(t.bytes(), rows, cols);
 		default -> throw new UnsupportedOperationException(
 				"dequantize not implemented for GGUF tensor type " + t.type());
 		};
@@ -3648,12 +3652,13 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 	 * produces bit-identical results to one eagerly dequantized via
 	 * {@code GgufReader.tensor()}.
 	 */
-	private static float[] matVecF16raw(byte[] raw, float[] x, int rowStart, int rowEnd, int cols) {
+	private static float[] matVecF16raw(MemorySegment weights, float[] x, int rowStart, int rowEnd, int cols) {
 		int rows = rowEnd - rowStart;
 		float[] y = new float[rows];
 		CpuThreads.forEach(rows, r -> {
 			float acc = 0f;
-			int base = ((rowStart + r) * cols) * 2;
+			final byte[] raw = WeightBytes.row(weights, (long) (rowStart + r) * cols * 2, cols * 2);
+			int base = 0;
 			for (int c = 0; c < cols; c++, base += 2) {
 				short bits = (short) ((raw[base] & 0xFF) | ((raw[base + 1] & 0xFF) << 8));
 				acc += GgufReader.f16ToF32(bits) * x[c];
@@ -3687,7 +3692,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 	 * (lower nibble) and 4-bit min (upper nibble). 2-bit quants packed 4 per byte.
 	 * Mirrors the reference dequantize_row_q2_K.
 	 */
-	private static float[] matVecQ2Kraw(byte[] raw, float[] x, int rowStart, int rowEnd, int cols) {
+	private static float[] matVecQ2Kraw(MemorySegment weights, float[] x, int rowStart, int rowEnd, int cols) {
 		final int BLOCK_SIZE  = 256;
 		final int BLOCK_BYTES = 84; // 16 + 64 + 2 + 2
 		final int blocksPerRow = cols / BLOCK_SIZE;
@@ -3696,7 +3701,8 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		float[] y = new float[rows];
 
 		CpuThreads.forEach(rows, r -> {
-			int rowByteOffset = (rowStart + r) * bytesPerRow;
+			final byte[] raw = WeightBytes.row(weights, (long) (rowStart + r) * bytesPerRow, bytesPerRow);
+			int rowByteOffset = 0;
 			float acc = 0f;
 			int xBase = 0;
 
@@ -3742,7 +3748,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 	 * elements, each with a signed 6-bit scale (stored biased +32).
 	 * Mirrors the reference dequantize_row_q3_K.
 	 */
-	private static float[] matVecQ3Kraw(byte[] raw, float[] x, int rowStart, int rowEnd, int cols) {
+	private static float[] matVecQ3Kraw(MemorySegment weights, float[] x, int rowStart, int rowEnd, int cols) {
 		final int BLOCK_SIZE  = 256;
 		final int BLOCK_BYTES = 110; // 32 + 64 + 12 + 2
 		final int blocksPerRow = cols / BLOCK_SIZE;
@@ -3751,7 +3757,8 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		float[] y = new float[rows];
 
 		CpuThreads.forEach(rows, r -> {
-			int rowByteOffset = (rowStart + r) * bytesPerRow;
+			final byte[] raw = WeightBytes.row(weights, (long) (rowStart + r) * bytesPerRow, bytesPerRow);
+			int rowByteOffset = 0;
 			float acc = 0f;
 			int   xBase = 0;
 			int[] sc = new int[16];
@@ -3812,14 +3819,14 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 
 	// ── Q4_K raw bytes matVec ─────────────────────────────────────────────────
 
-	private static float[] matVecQ4Kraw(byte[] raw, float[] x, int rowStart, int rowEnd, int cols) {
+	private static float[] matVecQ4Kraw(MemorySegment weights, float[] x, int rowStart, int rowEnd, int cols) {
 		final int BLOCK_SIZE = 256;
 		final int BLOCK_BYTES = 144;
 		final int blocksPerRow = cols / BLOCK_SIZE;
 		final int bytesPerRow = blocksPerRow * BLOCK_BYTES;
 		int rows = rowEnd - rowStart;
 		float[] y = new float[rows];
-		matVecQ4KrawInto(raw, x, rowStart, rowEnd, y, cols);
+		matVecQ4KrawInto(weights, x, rowStart, rowEnd, y, cols);
 		return y;
 	}
 
@@ -3828,7 +3835,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 	 * Same inner loop as {@link #matVecQ4Kraw} — same numerical result, no heap
 	 * allocation.
 	 */
-	private static void matVecQ4KrawInto(byte[] raw, float[] x, int rowStart, int rowEnd,
+	private static void matVecQ4KrawInto(MemorySegment weights, float[] x, int rowStart, int rowEnd,
 			float[] y, int cols) {
 		final int BLOCK_SIZE = 256;
 		final int BLOCK_BYTES = 144;
@@ -3836,7 +3843,8 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		final int bytesPerRow = blocksPerRow * BLOCK_BYTES;
 
 		CpuThreads.forEach(rowEnd - rowStart, r -> {
-			int rowByteOffset = (rowStart + r) * bytesPerRow;
+			final byte[] raw = WeightBytes.row(weights, (long) (rowStart + r) * bytesPerRow, bytesPerRow);
+			int rowByteOffset = 0;
 			float acc = 0f;
 			int xBase = 0;
 
@@ -3885,19 +3893,19 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 
 	// ── Q8_0 raw bytes matVec ─────────────────────────────────────────────────
 
-	private static float[] matVecQ8_0raw(byte[] raw, float[] x, int rowStart, int rowEnd, int cols) {
+	private static float[] matVecQ8_0raw(MemorySegment weights, float[] x, int rowStart, int rowEnd, int cols) {
 		final int BLOCK_SIZE = 32;
 		final int BLOCK_BYTES = 34; // 2 (f16 scale) + 32 (int8)
 		final int blocksPerRow = cols / BLOCK_SIZE;
 		final int bytesPerRow = blocksPerRow * BLOCK_BYTES;
 		int rows = rowEnd - rowStart;
 		float[] y = new float[rows];
-		matVecQ8_0rawInto(raw, x, rowStart, rowEnd, y, cols);
+		matVecQ8_0rawInto(weights, x, rowStart, rowEnd, y, cols);
 		return y;
 	}
 
 	/** Zero-allocation Q8_0 matVec: writes into {@code y[0..rows)}. */
-	private static void matVecQ8_0rawInto(byte[] raw, float[] x, int rowStart, int rowEnd,
+	private static void matVecQ8_0rawInto(MemorySegment weights, float[] x, int rowStart, int rowEnd,
 			float[] y, int cols) {
 		final int BLOCK_SIZE = 32;
 		final int BLOCK_BYTES = 34;
@@ -3905,7 +3913,8 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		final int bytesPerRow = blocksPerRow * BLOCK_BYTES;
 
 		CpuThreads.forEach(rowEnd - rowStart, r -> {
-			int rowByteOffset = (rowStart + r) * bytesPerRow;
+			final byte[] raw = WeightBytes.row(weights, (long) (rowStart + r) * bytesPerRow, bytesPerRow);
+			int rowByteOffset = 0;
 			float acc = 0f;
 			int xBase = 0;
 			for (int b = 0; b < blocksPerRow; b++) {
@@ -3935,7 +3944,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 	 *
 	 * No per-row heap allocations: sc, qh, qs are read directly from raw[].
 	 */
-	private static float[] matVecQ5Kraw(byte[] raw, float[] x, int rowStart, int rowEnd, int cols) {
+	private static float[] matVecQ5Kraw(MemorySegment weights, float[] x, int rowStart, int rowEnd, int cols) {
 		final int BLOCK_SIZE = 256;
 		final int BLOCK_BYTES = 176;
 		final int blocksPerRow = cols / BLOCK_SIZE;
@@ -3944,7 +3953,8 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		float[] y = new float[rows];
 
 		CpuThreads.forEach(rows, r -> {
-			int rowByteOffset = (rowStart + r) * bytesPerRow;
+			final byte[] raw = WeightBytes.row(weights, (long) (rowStart + r) * bytesPerRow, bytesPerRow);
+			int rowByteOffset = 0;
 			float acc = 0f;
 			int xBase = 0;
 
@@ -3996,7 +4006,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 	 *
 	 * No per-row heap allocations: ql, qh, sc are read directly from raw[].
 	 */
-	private static float[] matVecQ6Kraw(byte[] raw, float[] x, int rowStart, int rowEnd, int cols) {
+	private static float[] matVecQ6Kraw(MemorySegment weights, float[] x, int rowStart, int rowEnd, int cols) {
 		final int BLOCK_SIZE = 256;
 		final int BLOCK_BYTES = 210;
 		final int blocksPerRow = cols / BLOCK_SIZE;
@@ -4005,7 +4015,8 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		float[] y = new float[rows];
 
 		CpuThreads.forEach(rows, r -> {
-			int rowByteOffset = (rowStart + r) * bytesPerRow;
+			final byte[] raw = WeightBytes.row(weights, (long) (rowStart + r) * bytesPerRow, bytesPerRow);
+			int rowByteOffset = 0;
 			float acc = 0f;
 			int xBase = 0;
 

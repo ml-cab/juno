@@ -15,6 +15,7 @@
  */
 package cab.ml.juno.node;
 
+import java.lang.foreign.MemorySegment;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.lang.invoke.MethodHandles;
@@ -81,7 +82,7 @@ class CpuQ4kActivationSplitParityTest {
 			x[i] = (float) rnd.nextGaussian();
 		for (int i = 0; i < cols / 128; i++)
 			x[rnd.nextInt(cols)] *= 20f;
-		assertRowsBitIdentical(w.data(), rows, cols, x);
+		assertRowsBitIdentical(w.bytes(), rows, cols, x);
 	}
 
 	@Test
@@ -117,7 +118,7 @@ class CpuQ4kActivationSplitParityTest {
 		for (int r = 0; r < rows; r++) {
 			int off = r * blocksPerRow * 144;
 			float want = q4kRowShipped(raw, off, blocksPerRow, a.q, a.d, a.sum32);
-			float got = CpuIntegerKernels.q4kRow(raw, off, blocksPerRow, a.xe, a.xo, a.d, a.sum32);
+			float got = CpuIntegerKernels.q4kRow(MemorySegment.ofArray(raw), off, blocksPerRow, a.xe, a.xo, a.d, a.sum32);
 			assertThat(Float.floatToRawIntBits(got)).as("row %d of %d x %d (want %s, got %s)", r, rows, cols, want, got)
 					.isEqualTo(Float.floatToRawIntBits(want));
 		}

@@ -38,7 +38,8 @@ warn() { echo -e "${YELLOW}- $*${NC}"; }
 err()  { echo -e "${RED}- $*${NC}" >&2; exit 1; }
 
 # ── Heap sizing ───────────────────────────────────────────────────────────────
-# Juno reads GGUF tensors onto the Java heap, so the whole model has to fit in
+# Juno reads GGUF weights into native memory that counts against the JVM's direct-memory limit, which
+# defaults to -Xmx, so the whole model has to fit in
 # -Xmx. A fixed default therefore caps the model size a command can open at all,
 # and the failure is an OutOfMemoryError from whichever tensor happened to cross
 # the limit rather than anything naming the heap. Size it from the file instead
@@ -270,6 +271,7 @@ cmd_cluster() {
       --int8)             dtype="INT8";      shift   ;;
       --gpu)              use_gpu="true";    shift   ;;
       --threads)          export JUNO_THREADS="$2"; shift 2 ;;
+      --mmap-weights)     export JUNO_MMAP_WEIGHTS="$2"; shift 2 ;;
       --cpu)              use_gpu="false";   shift   ;;
       --health)           health="true";     shift   ;;
       --health-port)      health_port="$2";  shift 2 ;;
@@ -347,6 +349,8 @@ cmd_cluster() {
         echo "    --gpu                      use GPU when available (default)"
         echo "    --cpu                      use CPU only"
         echo "    --threads N                CPU matmul threads per JVM (default: all processors; env JUNO_THREADS)"
+        echo "    --mmap-weights auto|on|off map the model file and read weights in place (default auto = off;"
+        echo "                               off reads them into memory; env JUNO_MMAP_WEIGHTS)"
         echo ""
         echo "  JVM:"
         echo "    --heap SIZE                JVM heap  e.g. 4g 8g 16g"
@@ -567,6 +571,7 @@ cmd_local() {
       --int8)             dtype="INT8";      shift   ;;
       --gpu)              use_gpu="true";    shift   ;;
       --threads)          export JUNO_THREADS="$2"; shift 2 ;;
+      --mmap-weights)     export JUNO_MMAP_WEIGHTS="$2"; shift 2 ;;
       --cpu)              use_gpu="false";   shift   ;;
       --health)           health="true";     shift   ;;
       --health-port)      health_port="$2";  shift 2 ;;
@@ -665,6 +670,8 @@ cmd_local() {
         echo "    --gpu                      use GPU when available (default)"
         echo "    --cpu                      use CPU only"
         echo "    --threads N                CPU matmul threads per JVM (default: all processors; env JUNO_THREADS)"
+        echo "    --mmap-weights auto|on|off map the model file and read weights in place (default auto = off;"
+        echo "                               off reads them into memory; env JUNO_MMAP_WEIGHTS)"
         echo ""
         echo "  JVM:"
         echo "    --heap SIZE                e.g. 4g 8g 16g"
@@ -942,6 +949,7 @@ cmd_lora() {
       --health-port)  health_port="$2";  shift 2 ;;
       --gpu)          use_gpu="true";    shift   ;;
       --threads)          export JUNO_THREADS="$2"; shift 2 ;;
+      --mmap-weights)     export JUNO_MMAP_WEIGHTS="$2"; shift 2 ;;
       --cpu)          use_gpu="false";   shift   ;;
       --cache-type-k) cache_type_k="$2"; shift 2 ;;
       --cache-type-v) cache_type_v="$2"; shift 2 ;;
@@ -1012,6 +1020,8 @@ cmd_lora() {
         echo "    --gpu                   use GPU when available (default)"
         echo "    --cpu                   use CPU only"
         echo "    --threads N                CPU matmul threads per JVM (default: all processors; env JUNO_THREADS)"
+        echo "    --mmap-weights auto|on|off map the model file and read weights in place (default auto = off;"
+        echo "                               off reads them into memory; env JUNO_MMAP_WEIGHTS)"
         echo ""
         echo "  JVM:"
         echo "    --heap SIZE             e.g. 4g 8g 16g  (default: derived from model size)"

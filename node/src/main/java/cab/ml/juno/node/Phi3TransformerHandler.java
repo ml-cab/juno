@@ -399,7 +399,7 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 			DeviceQ4KMatrix[] qkvQ4, DeviceQ4KMatrix[] woQ4, DeviceQ4KMatrix[] gateUpQ4,
 			DeviceQ4KMatrix[] downQ4) {
 		if (Q4KResidentUpload.preferPacked(tryMmq, attnQkv[li])) {
-			qkvQ4[li] = cuda.uploadKQuant(attnQkv[li].data(), H + 2 * kvDim, H, attnQkv[li].type());
+			qkvQ4[li] = cuda.uploadKQuant(attnQkv[li].bytes(), H + 2 * kvDim, H, attnQkv[li].type());
 		} else {
 			float[] qkvF = LlamaTransformerHandler.dequantize(attnQkv[li], H + 2 * kvDim, H);
 			qD[li] = cuda.uploadHalf(rowMajorSlice(qkvF, 0, H, H), H, H);
@@ -408,7 +408,7 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 		}
 		Q4KResidentUpload.uploadInto(cuda, wo[li], H, H, tryMmq, li, woD, woQ4);
 		if (Q4KResidentUpload.preferPacked(tryMmq, ffnGateUp[li])) {
-			gateUpQ4[li] = cuda.uploadKQuant(ffnGateUp[li].data(), 2 * I, H, ffnGateUp[li].type());
+			gateUpQ4[li] = cuda.uploadKQuant(ffnGateUp[li].bytes(), 2 * I, H, ffnGateUp[li].type());
 		} else {
 			float[] gateUpF = LlamaTransformerHandler.dequantize(ffnGateUp[li], 2 * I, H);
 			gD[li] = cuda.uploadHalf(rowMajorSlice(gateUpF, 0, I, H), I, H);
@@ -667,7 +667,7 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 
 	private static void logLayerMemory(int layer, int H, int kvDim, int I, GgufReader.QuantizedTensor qkv,
 			GgufReader.QuantizedTensor wo, GgufReader.QuantizedTensor gateUp, GgufReader.QuantizedTensor down) {
-		long quantBytes = (long) qkv.data().length + wo.data().length + gateUp.data().length + down.data().length;
+		long quantBytes = qkv.data().byteSize() + wo.data().byteSize() + gateUp.data().byteSize() + down.data().byteSize();
 		long float32Bytes = (long) (H + 2L * kvDim) * H * 4 + (long) H * H * 4 + 2L * I * H * 4 + (long) H * I * 4;
 		log.fine(String.format("Layer %d: quantised projection weights %.1f MB  (float32 equiv. would be %.1f MB)",
 				layer, quantBytes / 1e6, float32Bytes / 1e6));

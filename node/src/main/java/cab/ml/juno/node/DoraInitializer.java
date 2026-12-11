@@ -115,7 +115,7 @@ public final class DoraInitializer {
 				throw new IOException("tensor dim too large: " + tensorName);
 			dims[i] = (int) longDims[i];
 		}
-		byte[] raw = reader.tensorRaw(tensorName).data();
+		byte[] raw = reader.tensorRaw(tensorName).bytes();
 		return new LoraAdapterSet.BaseTensorFingerprint(type, dims, sha256(raw));
 	}
 

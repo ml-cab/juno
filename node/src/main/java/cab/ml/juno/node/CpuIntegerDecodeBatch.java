@@ -15,6 +15,8 @@
  */
 package cab.ml.juno.node;
 
+import java.lang.foreign.MemorySegment;
+
 /**
  * The CPU integer matmul for a decode batch, {@code Y[b] = A * X[b]} over Q4_K, Q5_K, Q6_K and Q8_0 weights, where
  * every activation row's result is, bit for bit, what {@link CpuIntegerKernels} gives that row alone at the same lane
@@ -95,7 +97,7 @@ final class CpuIntegerDecodeBatch {
 		act.inUse = true;
 		try {
 			final CpuIntegerKernels.Q8Activation[] a = act.quantize(X, cols);
-			final byte[] raw = A.data();
+			final MemorySegment raw = A.data();
 			switch (A.type()) {
 			case 12 -> {
 				final int blocksPerRow = cols / 256;

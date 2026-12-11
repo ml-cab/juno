@@ -40,7 +40,7 @@ import java.util.stream.IntStream;
  * <li>{@code d-int-gemm}: {@link CpuIntegerGemm}, the cache-blocked Vector API
  * integer matmul.</li>
  * </ul>
- * Run via {@code juno-test-kit/scripts/performance-tests/cpu-prefill-kernel-variants.sh}.
+ * Run via {@code juno-test-kit/scripts/bench/cpu-prefill-kernel-variants.sh}.
  */
 public final class CpuPrefillKernelVariantMicrobench {
 
@@ -78,7 +78,7 @@ public final class CpuPrefillKernelVariantMicrobench {
 		report.append("| Type | B | Variant | Median ms/call | Min to max | GMAC/s | Time vs a | Max rel. diff vs a |\n");
 		report.append("|---|---|---|---|---|---|---|---|\n");
 		for (int type : types) {
-			GgufReader.QuantizedTensor w = synthetic(type, rows, cols, new Random(11 + type));
+			GgufReader.QuantizedTensor w = CpuIntegerKernelsTestSupport.asLoaded(synthetic(type, rows, cols, new Random(11 + type)));
 			for (int batch : batches) {
 				Random rnd = new Random(batch);
 				float[][] X = new float[batch][cols];
@@ -153,7 +153,7 @@ public final class CpuPrefillKernelVariantMicrobench {
 
 	/** Weight-stationary Q4_K with the block dequantized once per row-block and four accumulators per dot. */
 	static void q4kFloatSplit4(GgufReader.QuantizedTensor w, float[][] X, float[][] Y, int rows, int cols) {
-		byte[] raw = w.data();
+		byte[] raw = w.bytes();
 		int blocksPerRow = cols / 256;
 		int bytesPerRow = blocksPerRow * 144;
 		int batch = X.length;
@@ -196,7 +196,7 @@ public final class CpuPrefillKernelVariantMicrobench {
 
 	/** Q4_K integer dots per row over a once-quantized activation; scalar loops. */
 	static void q4kIntScalar(GgufReader.QuantizedTensor w, float[][] X, float[][] Y, int rows, int cols) {
-		byte[] raw = w.data();
+		byte[] raw = w.bytes();
 		int batch = X.length;
 		CpuIntegerKernels.Q8Activation[] a = new CpuIntegerKernels.Q8Activation[batch];
 		IntStream.range(0, batch).parallel().forEach(b -> a[b] = CpuIntegerKernels.Q8Activation.quantize(X[b], cols));
