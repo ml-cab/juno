@@ -348,10 +348,10 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 			boolean microbatch = !tryMmq && LoraMicrobatch.current() > 1;
 			boolean half = !tryMmq && !microbatch && gpu.supportsHalfResident();
 			if (tryMmq)
-				log.info("Fused Q4_K MMQ enabled (mmq=" + MmqOptions.fromEnv().policyLabel()
+				log.info("Fused packed-weight MMQ enabled (mmq=" + MmqOptions.fromEnv().policyLabel()
 						+ ", LoRA playback)");
 			if (tryMmq) {
-				log.info("LoRA handler: uploading projection weights to GPU (Q4_K packed when available)…");
+				log.info("LoRA handler: uploading projection weights to GPU (packed when the type has a fused kernel)…");
 			} else {
 				log.info("LoRA handler: uploading projection weights to GPU ("
 						+ (half ? "FP16" : "FP32")

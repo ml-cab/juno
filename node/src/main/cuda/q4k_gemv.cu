@@ -18,8 +18,8 @@
  *   Q6_K: two 128-element halves n; ql[64n + l] low/high nibbles + 2 qh bits
  *   give elements 128n + l, +32, +64, +96 with int8 scales sc[8n + l/16 + {0,2,4,6}].
  *
- * Q2_K, Q3_K, Q8_0 and Q4_0 (q2k_gemv, q3k_gemv, q8_0_gemv, q4_0_gemv) take the same mapping, one lane per
- * 32-weight Q8_1 block, with their per-lane arithmetic in mmq_lanes.cuh (layouts there).
+ * Q2_K, Q3_K, Q8_0, Q4_0 and IQ4_NL (q2k_gemv, q3k_gemv, q8_0_gemv, q4_0_gemv, iq4_nl_gemv) take the same mapping,
+ * one lane per 32-weight Q8_1 block, with their per-lane arithmetic in mmq_lanes.cuh (layouts there).
  *
  * Mapping (Pascal decode, ncols=1):
  *   - 128 threads = 4 warps per block; warps cooperate on one output row
@@ -373,7 +373,7 @@ q6k_dequant_to_fp16(
     out[(size_t)row * cols + (size_t)b * 256 + e] = __float2half(val);
 }
 
-// ───────────────────── Q2_K, Q3_K, Q8_0, Q4_0 (per-lane arithmetic in mmq_lanes.cuh) ─────────────────────
+// ───────────────── Q2_K, Q3_K, Q8_0, Q4_0, IQ4_NL (per-lane arithmetic in mmq_lanes.cuh) ─────────────────
 
 template <int T>
 static __device__ __forceinline__ void mmq_gemv(
@@ -407,10 +407,12 @@ MMQ_GEMV_ENTRY(q2k_gemv, MMQ_Q2K)
 MMQ_GEMV_ENTRY(q3k_gemv, MMQ_Q3K)
 MMQ_GEMV_ENTRY(q8_0_gemv, MMQ_Q80)
 MMQ_GEMV_ENTRY(q4_0_gemv, MMQ_Q40)
+MMQ_GEMV_ENTRY(iq4_nl_gemv, MMQ_IQ4NL)
 
 /*
- * Dequant to FP16 for the four, as the K-quant dequant kernels above: one block per (row, super-block), one thread
- * per weight, the reference formulas (GgufReader / GgufLegacyQuantCodec), each operation rounded as written.
+ * Dequant to FP16 for the five, as the K-quant dequant kernels above: one block per (row, super-block), one thread
+ * per weight, the reference formulas (GgufReader / GgufLegacyQuantCodec / GgufIqQuantCodec), each operation rounded
+ * as written.
  */
 extern "C" __global__ void
 q2k_dequant_to_fp16(const uint8_t* __restrict__ A, half* __restrict__ out, int rows, int cols) {
@@ -463,5 +465,19 @@ q4_0_dequant_to_fp16(const uint8_t* __restrict__ A, half* __restrict__ out, int 
     const int i = e & 31;
     const int q = i < 16 ? (blk[4 + i] & 15) : (blk[4 + i - 16] >> 4);
     const float val = (float)(q - 8) * mmq_half(blk);
+    out[(size_t)row * cols + (size_t)b * 256 + e] = __float2half(val);
+}
+
+extern "C" __global__ void
+iq4_nl_dequant_to_fp16(const uint8_t* __restrict__ A, half* __restrict__ out, int rows, int cols) {
+    const int row = (int)blockIdx.x, b = (int)blockIdx.y, nb = cols >> 8;
+    if (row >= rows || b >= nb)
+        return;
+    const int e = (int)threadIdx.x;
+    const uint8_t* blk = A + (size_t)row * nb * MMQ_IQ4NL_SLOT + (size_t)b * MMQ_IQ4NL_SLOT + 20 * (e >> 5);
+    const int i = e & 31;
+    const int q = i < 16 ? (blk[4 + i] & 15) : (blk[4 + i - 16] >> 4);
+    const uint32_t word = q < 4 ? IQ4NL_W0 : q < 8 ? IQ4NL_W1 : q < 12 ? IQ4NL_W2 : IQ4NL_W3;
+    const float val = mmq_half(blk) * (float)(int8_t)byte_of(word, q & 3);
     out[(size_t)row * cols + (size_t)b * 256 + e] = __float2half(val);
 }

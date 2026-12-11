@@ -76,9 +76,9 @@ class Q4KResidentUploadTest {
 		assertThat(DeviceQ4KMatrix.supportsType(QuantizationLayout.TYPE_Q4_K)).isTrue();
 		assertThat(DeviceQ4KMatrix.supportsType(QuantizationLayout.TYPE_Q5_K)).isTrue();
 		assertThat(DeviceQ4KMatrix.supportsType(QuantizationLayout.TYPE_Q6_K)).isTrue();
-		for (int t : new int[] { 10, 11, 8, 2 }) // Q2_K, Q3_K, Q8_0, Q4_0
+		for (int t : new int[] { 10, 11, 8, 2, 20 }) // Q2_K, Q3_K, Q8_0, Q4_0, IQ4_NL
 			assertThat(DeviceQ4KMatrix.supportsType(t)).as("type %d", t).isTrue();
-		for (int t : new int[] { 0, 1, 3, 6, 7 }) // F32, F16, Q4_1, Q5_0, Q5_1
+		for (int t : new int[] { 0, 1, 3, 6, 7, 23 }) // F32, F16, Q4_1, Q5_0, Q5_1, IQ4_XS
 			assertThat(DeviceQ4KMatrix.supportsType(t)).as("type %d", t).isFalse();
 	}
 }

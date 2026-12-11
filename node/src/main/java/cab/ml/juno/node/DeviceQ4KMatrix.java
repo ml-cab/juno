@@ -83,7 +83,7 @@ public final class DeviceQ4KMatrix implements AutoCloseable {
 	}
 
 	/**
-	 * Uploads packed bytes ({@code typeId} one of {@link MmqLayout}'s: Q2_K to Q6_K, Q8_0, Q4_0) for a row-major
+	 * Uploads packed bytes ({@code typeId} one of {@link MmqLayout}'s: Q2_K to Q6_K, Q8_0, Q4_0, IQ4_NL) for a row-major
 	 * matrix with {@code cols} divisible by 256, re-slotted into the device layout ({@link MmqLayout#toDevice}).
 	 */
 	public static DeviceQ4KMatrix upload(GpuContext ctx, byte[] raw, int rows, int cols, int typeId) {

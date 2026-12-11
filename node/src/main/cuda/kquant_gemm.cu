@@ -5,7 +5,7 @@
  * Y[c][r] = sum_k A[r][k] * x[c][k] for a batch of activation rows x already
  * packed as Q8_1 (row c's blocks at c * cols/32), by the GEMV module's
  * quantize_q8_1 from FP32 or by quantize_q8_1_half below from FP16. The packed Q4_K / Q5_K / Q6_K weights (and
- * Q2_K, Q3_K, Q8_0, Q4_0, in the device layouts of mmq_lanes.cuh) are never expanded to
+ * Q2_K, Q3_K, Q8_0, Q4_0, IQ4_NL, in the device layouts of mmq_lanes.cuh) are never expanded to
  * floating point in device memory: each block unpacks one 256-element
  * super-block of its weight rows into int8 in shared memory, integer-dots it
  * against the Q8_1 activations with __dp4a, and folds the per-sub-block scales
@@ -29,7 +29,8 @@
  *     32-element Q8_1 block takes two half dots; Q3_K the same. Q2_K's 16-element
  *     sub-blocks add a min each: two half dots less two half sums of the Q8_1 block.
  *     Q8_0 is the affine form with a zero min, Q4_0 with the min 8d (w = d*q - 8d);
- *     both take eight 32-element blocks as one 256-element super-block.
+ *     both take eight 32-element blocks as one 256-element super-block. IQ4_NL unpacks
+ *     each index to its signed value (mmq_lanes.cuh's iq4nl_values) and is then Q8_0.
  *
  * Compile (Pascal+ reference SKU - sm_61 for hardware dp4a):
  *   nvcc -ptx -arch=compute_61 -O3 \
@@ -55,6 +56,7 @@
 #define KG_Q3K 4
 #define KG_Q80 5
 #define KG_Q40 6
+#define KG_IQ4NL 7
 
 static __device__ __forceinline__ int dp4a(int a, int b, int c) {
 #if __CUDA_ARCH__ >= 610
@@ -180,7 +182,7 @@ static __device__ __forceinline__ void unpack_weights(const uint8_t* __restrict_
             ws[2 * t]     = make_float2(d * (float)((int)byte_of(sc, 0) - 32), d * (float)((int)byte_of(sc, 1) - 32));
             ws[2 * t + 1] = make_float2(d * (float)((int)byte_of(sc, 2) - 32), d * (float)((int)byte_of(sc, 3) - 32));
         }
-    } else if (TYPE == KG_Q80 || TYPE == KG_Q40) {
+    } else if (TYPE == KG_Q80 || TYPE == KG_Q40 || TYPE == KG_IQ4NL) {
         /* 32-weight blocks 2t and 2t + 1 of the super-block. */
 #pragma unroll
         for (int jj = 0; jj < 2; jj++) {
@@ -189,6 +191,12 @@ static __device__ __forceinline__ void unpack_weights(const uint8_t* __restrict_
             const float d = mmq_half(bp);
             if (TYPE == KG_Q80) {
                 load8w(bp + 4, v);
+                ws[2 * t + jj] = make_float2(d, 0.f);
+            } else if (TYPE == KG_IQ4NL) {
+                const uint32_t* q = reinterpret_cast<const uint32_t*>(bp + 4);
+#pragma unroll
+                for (int i = 0; i < 4; i++)
+                    iq4nl_values(q[i], v[i], v[4 + i]);
                 ws[2 * t + jj] = make_float2(d, 0.f);
             } else {
                 const uint32_t* q = reinterpret_cast<const uint32_t*>(bp + 4);
@@ -299,7 +307,8 @@ static __device__ __forceinline__ void kq_gemm(
                               : TYPE == KG_Q6K ? Q6K_SLOT_BYTES
                               : TYPE == KG_Q2K ? MMQ_Q2K_SLOT
                               : TYPE == KG_Q3K ? MMQ_Q3K_SLOT
-                              : TYPE == KG_Q80 ? MMQ_Q80_SLOT : MMQ_Q40_SLOT;
+                              : TYPE == KG_Q80 ? MMQ_Q80_SLOT
+                              : TYPE == KG_IQ4NL ? MMQ_IQ4NL_SLOT : MMQ_Q40_SLOT;
 
     __shared__ __align__(16) int wq[KG_TILE_ROWS * KG_W_STRIDE];
     __shared__ __align__(16) float2 ws[KG_TILE_ROWS * KG_S_STRIDE];
@@ -465,3 +474,6 @@ KG_ENTRY(q8_0_gemm_64, KG_Q80, 8)
 KG_ENTRY(q4_0_gemm_16, KG_Q40, 2)
 KG_ENTRY(q4_0_gemm_32, KG_Q40, 4)
 KG_ENTRY(q4_0_gemm_64, KG_Q40, 8)
+KG_ENTRY(iq4_nl_gemm_16, KG_IQ4NL, 2)
+KG_ENTRY(iq4_nl_gemm_32, KG_IQ4NL, 4)
+KG_ENTRY(iq4_nl_gemm_64, KG_IQ4NL, 8)

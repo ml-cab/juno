@@ -1240,8 +1240,8 @@ public final class ConsoleMain {
 		System.out.println("                             env JUNO_THREADS; cluster nodes default to an even share");
 		System.out.println("  --gpu-layers N|all|auto    GPU-resident transformer layers (default: auto)");
 		System.out.println("                             env JUNO_GPU_LAYERS; auto fits until VRAM OOM");
-		System.out.println("  --mmq on|off|auto          Packed Q4_K GPU weights (VRAM fit + measured CUDA decode win vs off; prefill windows over 8 rows multiply the packed weights directly, off multiplies FP16 weights; default: auto; LoRA play when CUDA kernel loads; ignored for LoRA train)");
-		System.out.println("                             env JUNO_MMQ; keeps Q4_K packed on device");
+		System.out.println("  --mmq on|off|auto          Packed quantized GPU weights: Q2_K to Q6_K, Q8_0, Q4_0, IQ4_NL (VRAM fit + measured CUDA decode win vs off; prefill windows over 8 rows multiply the packed weights directly, off multiplies FP16 weights; default: auto; LoRA play when CUDA kernel loads; ignored for LoRA train)");
+		System.out.println("                             env JUNO_MMQ; keeps those types packed on device");
 		System.out.println("  --gpu-attention on|off|auto  GPU-resident attention kernel (measured decode/prefill throughput");
 		System.out.println("                             lever, not a peer-latency claim; default: auto; CUDA only; env JUNO_GPU_ATTENTION).");
 		System.out.println("                             Llama-family, Mistral, Qwen2, Phi-3 and Qwen3; Phi-2 and Qwen3-MoE run on");
@@ -2527,7 +2527,7 @@ public final class ConsoleMain {
 		}
 		if (loraPlayPath != null) {
 			if (cab.ml.juno.node.LoraMmqPolicy.enabledForPlayback(sharedBackend))
-				print(Color.GREEN + "  - Fused Q4_K MMQ enabled (LoRA playback)" + Color.RESET);
+				print(Color.GREEN + "  - Fused packed-weight MMQ enabled (LoRA playback)" + Color.RESET);
 			for (String notice : cab.ml.juno.node.LoraTrainNotices.drain())
 				print(Color.YELLOW + "  - " + notice + Color.RESET);
 		}

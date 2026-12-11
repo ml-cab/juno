@@ -4,8 +4,8 @@
 Juno loads GGUF files (and llamafiles, which wrap a GGUF). Supported weight quantizations: F32,
 F16, BF16, Q8_0, Q4_0, Q4_1, Q5_0, Q5_1, Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, and the importance-quantized
 grid and non-linear formats IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_NL and IQ4_XS. Each
-runs on the CPU and on the GPU; on CUDA, Q2_K to Q6_K, Q8_0 and Q4_0 weights stay packed on the
-device (`--mmq`, [Chapter 2.4](#ch-2-4)) and the others are expanded to FP16 when they are uploaded.
+runs on the CPU and on the GPU; on CUDA, Q2_K to Q6_K, Q8_0, Q4_0 and IQ4_NL weights stay packed on
+the device (`--mmq`, [Chapter 2.4](#ch-2-4)) and the others are expanded to FP16 when they are uploaded.
 On the CPU the IQ formats run the float-activation kernels: each weight row is decoded to floats,
 then multiplied ([Chapter 13.7](#ch-13-7)). A tensor of any other type stops the load with an error
 naming its GGUF tensor type number; `./juno gguf-info` lists such tensors as

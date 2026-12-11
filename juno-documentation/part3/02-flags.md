@@ -44,7 +44,7 @@ the chapter that explains them.
 | Flag | Default | Commands | Env | Description |
 |------|---------|----------|-----|-------------|
 | `--gpu-layers N\|all\|auto` | `auto` | cluster, local | `JUNO_GPU_LAYERS` | Transformer layers resident on the GPU. `auto` uploads as many as fit while keeping memory free for the forward pass; `all` forces every layer (may run out of memory); `0` keeps every layer on the CPU |
-| `--mmq on\|off\|auto` | `auto` | cluster, local | `JUNO_MMQ` | Keep Q2_K to Q6_K, Q8_0 and Q4_0 weights packed on the device (CUDA; Q8_0 and Q4_0 when a row is a multiple of 256 weights). `off` expands them to FP16. See [Chapter 2.4](#ch-2-4) |
+| `--mmq on\|off\|auto` | `auto` | cluster, local | `JUNO_MMQ` | Keep Q2_K to Q6_K, Q8_0, Q4_0 and IQ4_NL weights packed on the device (CUDA; Q8_0, Q4_0 and IQ4_NL when a row is a multiple of 256 weights). `off` expands them to FP16. See [Chapter 2.4](#ch-2-4) |
 | `--gpu-attention on\|off\|auto` | `auto` | cluster, local | `JUNO_GPU_ATTENTION` | Attention on the GPU over a device copy of the KV (CUDA). `off` is the CPU-parity baseline |
 | `--gpu-residency on\|off\|auto` | `auto` | cluster, local | `JUNO_GPU_RESIDENCY` | Run whole decode layers on the device (CUDA, packed weights). `off` keeps the op-at-a-time path |
 | `--prefill single\|batched` | `batched` | cluster, local, lora | | `batched` runs windowed prefill; `single` is the per-token loop, kept for comparison |

@@ -642,7 +642,7 @@ cmd_local() {
         echo "    --parallel N               static micro-batch size (default 1)"
         echo "    --batch-window-ms M        batch window when parallel>1 (default 50)"
         echo "    --gpu-layers N|all|auto    GPU-resident transformer layers (default auto)"
-        echo "    --mmq on|off|auto          packed Q4_K GPU weights (VRAM fit + measured CUDA decode win vs off; default auto)"
+        echo "    --mmq on|off|auto          packed quantized GPU weights (VRAM fit + measured CUDA decode win vs off; default auto)"
         echo "    --gpu-attention on|off|auto  GPU-resident attention kernel (measured decode/prefill throughput"
         echo "                               lever, not a peer-latency claim; default auto; CUDA only)"
         echo "    --gpu-residency on|off|auto  device-resident decode region: the whole layer on the GPU (with"

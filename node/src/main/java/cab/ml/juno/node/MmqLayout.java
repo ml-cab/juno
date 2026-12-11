@@ -18,12 +18,13 @@ package cab.ml.juno.node;
 /**
  * The GGUF tensor types the fused packed-weight kernels multiply ({@link DeviceQ4KMatrix}, {@link Q4KMmqKernel},
  * {@link KQuantGemmKernel}, {@link BatchedDecodeKernels}), and how each is laid out on the device. Every kernel walks
- * a row in 256-weight super-blocks, so a matrix qualifies only when its column count is a multiple of 256; Q8_0 and
- * Q4_0, whose blocks hold 32 weights, take eight blocks as one super-block.
+ * a row in 256-weight super-blocks, so a matrix qualifies only when its column count is a multiple of 256; Q8_0, Q4_0
+ * and IQ4_NL, whose blocks hold 32 weights, take eight blocks as one super-block.
  *
  * <p>Blocks whose file size would leave the kernels' loads unaligned are re-slotted at upload with zero pad bytes the
  * kernels never read: Q3_K (110 to 112 bytes, pad at the end), Q6_K (210 to 224, at the end), and the 32-weight Q8_0
- * (34 to 36) and Q4_0 (18 to 20) blocks, whose two pad bytes follow the FP16 scale so the quants start 4-byte aligned.
+ * (34 to 36), Q4_0 and IQ4_NL (18 to 20) blocks, whose two pad bytes follow the FP16 scale so the quants start 4-byte
+ * aligned.
  * The device layouts are described in {@code mmq_lanes.cuh} and {@code q4k_gemv.cu}.
  */
 enum MmqLayout {
@@ -34,7 +35,8 @@ enum MmqLayout {
 	Q5_K(13, 256, 176, 176, 176),
 	Q6_K(14, 256, 210, 224, 210),
 	Q8_0(8, 32, 34, 36, 2),
-	Q4_0(2, 32, 18, 20, 2);
+	Q4_0(2, 32, 18, 20, 2),
+	IQ4_NL(20, 32, 18, 20, 2);
 
 	/** Weights per row step of every kernel. */
 	static final int SUPER_BLOCK = 256;

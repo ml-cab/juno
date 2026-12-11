@@ -7,7 +7,8 @@
  * A request's reply must not depend on what is batched with it, so each kernel here
  * computes, for every row, what one request's decode computes, bit for bit:
  *
- *   q?k_gemv_rows_NC (and q8_0_ / q4_0_gemv_rows_NC; Q2_K, Q3_K, Q8_0 and Q4_0 through mmq_lanes.cuh)
+ *   q?k_gemv_rows_NC (and q8_0_ / q4_0_ / iq4_nl_gemv_rows_NC; Q2_K, Q3_K, Q8_0, Q4_0 and IQ4_NL through
+ *               mmq_lanes.cuh)
  *               Y[c][r] = sum_k A[r][k] * x[c][k] for up to NC activation rows x
  *               packed as Q8_1 (row c's blocks at c * cols/32), by the same
  *               per-lane accumulation and the same reduction tree as q4k_gemv.cu's
@@ -289,7 +290,7 @@ static __device__ __forceinline__ void kq_gemv_rows(
     reduce_and_store_rows<NC>(acc, lane, warp, row, Y, batch, ldc);
 }
 
-/* Q2_K, Q3_K, Q8_0 and Q4_0: q4k_gemv.cu's mmq_gemv with one accumulator per activation row, the lane's weights
+/* Q2_K, Q3_K, Q8_0, Q4_0 and IQ4_NL: q4k_gemv.cu's mmq_gemv with one accumulator per activation row, the lane's weights
  * loaded once (mmq_lanes.cuh). */
 template <int T, int NC>
 static __device__ __forceinline__ void mmq_gemv_rows(
@@ -344,6 +345,9 @@ MMQ_ROWS_ENTRY(q8_0_gemv_rows_8, MMQ_Q80, 8)
 MMQ_ROWS_ENTRY(q4_0_gemv_rows_2, MMQ_Q40, 2)
 MMQ_ROWS_ENTRY(q4_0_gemv_rows_4, MMQ_Q40, 4)
 MMQ_ROWS_ENTRY(q4_0_gemv_rows_8, MMQ_Q40, 8)
+MMQ_ROWS_ENTRY(iq4_nl_gemv_rows_2, MMQ_IQ4NL, 2)
+MMQ_ROWS_ENTRY(iq4_nl_gemv_rows_4, MMQ_IQ4NL, 4)
+MMQ_ROWS_ENTRY(iq4_nl_gemv_rows_8, MMQ_IQ4NL, 8)
 
 #define GEMV_ROWS_ENTRY(name, TYPE, NC) \
     extern "C" __global__ void __launch_bounds__(KQ_WARPS * 32) \

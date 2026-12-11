@@ -600,10 +600,10 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 	private int uploadFp16Resident(GpuMatVec cuda, int L) {
 		boolean tryMmq = MmqOptions.fromEnv().preferMmq() && cuda.supportsQ4KMmq();
 		if (tryMmq)
-			log.info("Fused Q4_K MMQ enabled (mmq=" + MmqOptions.fromEnv().policyLabel() + ")");
+			log.info("Fused packed-weight MMQ enabled (mmq=" + MmqOptions.fromEnv().policyLabel() + ")");
 		GpuLayerOffload policy = GpuLayerOffload.fromEnv();
 		log.info("Uploading dequantized weights to GPU (FP16 device-resident"
-				+ (tryMmq ? ", Q4_K packed when available" : "")
+				+ (tryMmq ? ", packed when the type has a fused kernel" : "")
 				+ ", gpu-layers="
 				+ policy.policyLabel(cfg.numLayers()) + ")…");
 		int H  = cfg.hiddenDim();

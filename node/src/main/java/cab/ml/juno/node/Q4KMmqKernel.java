@@ -30,7 +30,8 @@ import static java.lang.foreign.ValueLayout.JAVA_INT;
 /**
  * Loads the classpath PTX module {@code q4k_gemv.ptx} and launches the fused
  * packed-weight GEMV kernels ({@code quantize_q8_1}, {@code q4k_gemv}, {@code q5k_gemv},
- * {@code q6k_gemv}, and {@code q2k_gemv}, {@code q3k_gemv}, {@code q8_0_gemv}, {@code q4_0_gemv}; types in
+ * {@code q6k_gemv}, and {@code q2k_gemv}, {@code q3k_gemv}, {@code q8_0_gemv}, {@code q4_0_gemv},
+ * {@code iq4_nl_gemv}; types in
  * {@link MmqLayout}).
  *
  * <p>One module per process; function handles are cached. Requires an active CUDA
@@ -51,9 +52,9 @@ final class Q4KMmqKernel {
 	private static final String ENTRY_Q4K_DEQUANT = "q4k_dequant_to_fp16";
 	private static final String ENTRY_Q5K_DEQUANT = "q5k_dequant_to_fp16";
 	private static final String ENTRY_Q6K_DEQUANT = "q6k_dequant_to_fp16";
-	/** Q2_K, Q3_K, Q8_0, Q4_0 entry prefixes ({@code <prefix>_gemv}, {@code <prefix>_dequant_to_fp16}). */
-	private static final String[] MORE_TYPES = { "q2k", "q3k", "q8_0", "q4_0" };
-	private static final int[] MORE_TYPE_IDS = { 10, 11, 8, 2 };
+	/** Q2_K, Q3_K, Q8_0, Q4_0, IQ4_NL entry prefixes ({@code <prefix>_gemv}, {@code <prefix>_dequant_to_fp16}). */
+	private static final String[] MORE_TYPES = { "q2k", "q3k", "q8_0", "q4_0", "iq4_nl" };
+	private static final int[] MORE_TYPE_IDS = { 10, 11, 8, 2, 20 };
 	private static final int WARPS = 4;
 	private static final int BLOCK_THREADS = WARPS * 32;
 	static final int ROWS_PER_BLOCK = 1;
@@ -118,7 +119,7 @@ final class Q4KMmqKernel {
 			try {
 				Q4KMmqKernel k = loadNew();
 				INSTANCE.set(k);
-				log.info("Packed-weight MMQ kernels loaded from " + RESOURCE + " (Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, Q8_0, Q4_0)");
+				log.info("Packed-weight MMQ kernels loaded from " + RESOURCE + " (Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, Q8_0, Q4_0, IQ4_NL)");
 				return k;
 			} catch (Throwable t) {
 				log.warning("K-quant MMQ kernel unavailable: " + t.getMessage());

@@ -224,9 +224,9 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 		int totalLayers = cfg.numLayers();
 		boolean tryMmq = MmqOptions.fromEnv().preferMmq() && cuda.supportsQ4KMmq();
 		if (tryMmq)
-			log.info("Fused Q4_K MMQ enabled (mmq=" + MmqOptions.fromEnv().policyLabel() + ")");
+			log.info("Fused packed-weight MMQ enabled (mmq=" + MmqOptions.fromEnv().policyLabel() + ")");
 		log.info("Uploading Qwen3 projection weights to GPU (FP16"
-				+ (tryMmq ? ", Q4_K packed when available" : "")
+				+ (tryMmq ? ", packed when the type has a fused kernel" : "")
 				+ ", gpu-layers=" + policy.policyLabel(totalLayers) + ")…");
 		DeviceHalfMatrix[] qD = new DeviceHalfMatrix[L];
 		DeviceHalfMatrix[] kD = new DeviceHalfMatrix[L];

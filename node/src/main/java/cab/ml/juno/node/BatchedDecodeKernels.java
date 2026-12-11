@@ -119,7 +119,7 @@ final class BatchedDecodeKernels {
 		CudaDriverBindings.check(CudaDriverBindings.callInt(drv.cuModuleLoadData, moduleSlot, ptx),
 				"cuModuleLoadData(batched_decode)");
 		MemorySegment module = moduleSlot.get(ADDRESS, 0);
-		String[] types = { "q4k", "q5k", "q6k", "q2k", "q3k", "q8_0", "q4_0" };
+		String[] types = { "q4k", "q5k", "q6k", "q2k", "q3k", "q8_0", "q4_0", "iq4_nl" };
 		MemorySegment[][] gemv = new MemorySegment[types.length][ROW_TILES.length];
 		for (int t = 0; t < types.length; t++)
 			for (int c = 0; c < ROW_TILES.length; c++)
@@ -148,6 +148,7 @@ final class BatchedDecodeKernels {
 			case 11 -> 4; // Q3_K
 			case 8 -> 5;  // Q8_0
 			case 2 -> 6;  // Q4_0
+			case 20 -> 7; // IQ4_NL
 			default -> throw new IllegalArgumentException("No decode batch kernel for GGUF tensor type " + quantType);
 		};
 	}

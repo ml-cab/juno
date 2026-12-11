@@ -18,8 +18,8 @@ package cab.ml.juno.node;
 /**
  * Shared packed K-quant vs FP16-half upload for inference GPU residency.
  *
- * <p>When {@code tryMmq} is true and the tensor is a K-quant with a fused kernel
- * (Q4_K / Q5_K / Q6_K, see {@link DeviceQ4KMatrix#supportsType}), uploads packed
+ * <p>When {@code tryMmq} is true and the tensor's type has a fused kernel and its
+ * columns fill whole 256-weight super-blocks ({@link MmqLayout}), uploads packed
  * device bytes ({@link DeviceQ4KMatrix}). Otherwise dequantises and uploads
  * {@link DeviceHalfMatrix}. Used by Llama / Phi-3 / Qwen3 handlers so the fused
  * MMQ path stays consistent across architectures.

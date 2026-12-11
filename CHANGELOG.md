@@ -1,5 +1,28 @@
 ## Status 
 
+**Session 164** - IQ4_NL weights stay packed on CUDA; a microbenchmark times every packed type against Q4_K
+
+- **Packed IQ4_NL.** `--mmq auto` keeps IQ4_NL weights packed on the device as it does Q2_K to Q6_K, Q8_0 and Q4_0:
+  the decode GEMV, the rows GEMV for batches up to eight and the tiled prefill GEMM, when a row is a multiple of 256
+  weights (they were expanded to FP16 at upload). Each 4-bit code is looked up in the format's 16 values in
+  registers, then multiplied as Q8_0 is. The same rule decides for the Llama output projection, Phi-3's fused
+  projections and LoRA playback. The CUDA sources and their PTX are regenerated; the existing kernels' arithmetic
+  is unchanged.
+- **Microbenchmark.** `PackedMmqMicrobench` (in `node`, run from the shaded jar) times every packed type against
+  Q4_K on the same shapes, for decode, the decode batch and the prefill GEMM, in rounds whose order rotates; with
+  `--route-widths` it compares the tiled GEMM with dequantizing to FP16, window width by width. It replaces
+  `PackedMmqTypesMicrobenchTest`.
+- **Corrected.** The `--mmq` help of the console and the launcher, the LoRA playback notice and the handlers' log
+  lines named Q4_K as the only packed type; they now name the packed types.
+- **Docs.** Chapters 1.4 (IQ4_NL packed on CUDA), 2.4 (the packed types, the table lookup, the 256-weight rule),
+  3.2 and 13.6 (`--mmq`).
+- **Tests.** `PackedIq4NlParityTest` (CUDA: against the CPU IQ4_NL decoder at batch widths 1 to 512, rows bit for
+  bit the lone GEMV, a decode batch wider than eight, activations the 8-bit copy holds exactly giving the exact
+  product, the dequant-to-FP16 route); `PackedMmqMicrobenchTest` (both output formats); `MmqLayoutTest` and
+  `Q4KResidentUploadTest` (IQ4_NL packed, IQ4_XS not).
+
+---
+
 **Session 163** - More GGUF weight formats: Q4_0 to Q5_1 and the IQ family run on the CPU and the GPU; Q2_K, Q3_K, Q8_0 and Q4_0 stay packed on CUDA
 
 - **Block formats.** Q4_1, Q5_0 and Q5_1 load (they were refused at load), and Q4_0 runs (it loaded and failed at

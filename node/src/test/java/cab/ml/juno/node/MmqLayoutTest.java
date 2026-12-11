@@ -49,6 +49,17 @@ class MmqLayoutTest {
 	}
 
 	@Test
+	void iq4NlBlocksTakeQ4_0sDeviceLayout() {
+		byte[] iq = counting(2 * 18);
+		assertThat(MmqLayout.forType(20)).isSameAs(MmqLayout.IQ4_NL);
+		assertThat(MmqLayout.IQ4_NL.toDevice(iq)).containsExactly(MmqLayout.Q4_0.toDevice(iq));
+		assertThat(MmqLayout.IQ4_NL.deviceBytes(4, 256)).isEqualTo(4 * 8 * 20);
+		assertThat(MmqLayout.supports(20, 2048)).isTrue();
+		assertThat(MmqLayout.supports(20, 96)).as("IQ4_NL, 96 columns: three blocks, no super-block").isFalse();
+		assertThat(MmqLayout.supports(23, 2048)).as("IQ4_XS has no packed kernel").isFalse();
+	}
+
+	@Test
 	void q3kAndQ6kArePaddedAtTheEndAndTheOthersKeptAsTheyAre() {
 		byte[] q3 = counting(110);
 		assertThat(MmqLayout.Q3_K.toDevice(q3)).containsExactly(concat(q3, new byte[2]));
