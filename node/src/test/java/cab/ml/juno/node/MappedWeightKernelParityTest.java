@@ -41,6 +41,6 @@ class MappedWeightKernelParityTest {
 		String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 		assertThat(p.waitFor(600, TimeUnit.SECONDS)).as("child JVM finished").isTrue();
 		assertThat(p.exitValue()).as("child JVM exit code; output:%n%s", out).isZero();
-		assertThat(out).as("the child's reading").contains("checks passed: 15");
+		assertThat(out).as("the child's reading").contains("checks passed: 28");
 	}
 }

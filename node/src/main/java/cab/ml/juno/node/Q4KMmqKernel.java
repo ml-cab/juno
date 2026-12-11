@@ -29,8 +29,9 @@ import static java.lang.foreign.ValueLayout.JAVA_INT;
 
 /**
  * Loads the classpath PTX module {@code q4k_gemv.ptx} and launches the fused
- * K-quant GEMV kernels ({@code quantize_q8_1}, {@code q4k_gemv}, {@code q5k_gemv},
- * {@code q6k_gemv}).
+ * packed-weight GEMV kernels ({@code quantize_q8_1}, {@code q4k_gemv}, {@code q5k_gemv},
+ * {@code q6k_gemv}, and {@code q2k_gemv}, {@code q3k_gemv}, {@code q8_0_gemv}, {@code q4_0_gemv}; types in
+ * {@link MmqLayout}).
  *
  * <p>One module per process; function handles are cached. Requires an active CUDA
  * primary context (any prior cudart allocation / {@code cudaSetDevice} is enough).
@@ -50,6 +51,9 @@ final class Q4KMmqKernel {
 	private static final String ENTRY_Q4K_DEQUANT = "q4k_dequant_to_fp16";
 	private static final String ENTRY_Q5K_DEQUANT = "q5k_dequant_to_fp16";
 	private static final String ENTRY_Q6K_DEQUANT = "q6k_dequant_to_fp16";
+	/** Q2_K, Q3_K, Q8_0, Q4_0 entry prefixes ({@code <prefix>_gemv}, {@code <prefix>_dequant_to_fp16}). */
+	private static final String[] MORE_TYPES = { "q2k", "q3k", "q8_0", "q4_0" };
+	private static final int[] MORE_TYPE_IDS = { 10, 11, 8, 2 };
 	private static final int WARPS = 4;
 	private static final int BLOCK_THREADS = WARPS * 32;
 	static final int ROWS_PER_BLOCK = 1;
@@ -68,11 +72,14 @@ final class Q4KMmqKernel {
 	private final MemorySegment fnQ4Dequant; // dequant-to-FP16 CUfunction per quant type
 	private final MemorySegment fnQ5Dequant;
 	private final MemorySegment fnQ6Dequant;
+	private final MemorySegment[] fnMore;        // MORE_TYPES' GEMV
+	private final MemorySegment[] fnMoreDequant; // MORE_TYPES' dequant-to-FP16
 	private final Arena moduleArena;         // keeps module/function slots alive
 
 	private Q4KMmqKernel(MemorySegment module, MemorySegment fnQ8, MemorySegment fnQ4K,
 			MemorySegment fnQ5K, MemorySegment fnQ6K, MemorySegment fnQ4Dequant,
-			MemorySegment fnQ5Dequant, MemorySegment fnQ6Dequant, Arena moduleArena) {
+			MemorySegment fnQ5Dequant, MemorySegment fnQ6Dequant, MemorySegment[] fnMore,
+			MemorySegment[] fnMoreDequant, Arena moduleArena) {
 		this.module = module;
 		this.fnQ8 = fnQ8;
 		this.fnQ4K = fnQ4K;
@@ -81,6 +88,8 @@ final class Q4KMmqKernel {
 		this.fnQ4Dequant = fnQ4Dequant;
 		this.fnQ5Dequant = fnQ5Dequant;
 		this.fnQ6Dequant = fnQ6Dequant;
+		this.fnMore = fnMore;
+		this.fnMoreDequant = fnMoreDequant;
 		this.moduleArena = moduleArena;
 	}
 
@@ -109,7 +118,7 @@ final class Q4KMmqKernel {
 			try {
 				Q4KMmqKernel k = loadNew();
 				INSTANCE.set(k);
-				log.info("K-quant MMQ kernels loaded from " + RESOURCE + " (Q4_K, Q5_K, Q6_K)");
+				log.info("Packed-weight MMQ kernels loaded from " + RESOURCE + " (Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, Q8_0, Q4_0)");
 				return k;
 			} catch (Throwable t) {
 				log.warning("K-quant MMQ kernel unavailable: " + t.getMessage());
@@ -147,8 +156,14 @@ final class Q4KMmqKernel {
 		MemorySegment fnQ4Dequant = getFunction(drv, arena, module, ENTRY_Q4K_DEQUANT);
 		MemorySegment fnQ5Dequant = getFunction(drv, arena, module, ENTRY_Q5K_DEQUANT);
 		MemorySegment fnQ6Dequant = getFunction(drv, arena, module, ENTRY_Q6K_DEQUANT);
+		MemorySegment[] fnMore = new MemorySegment[MORE_TYPES.length];
+		MemorySegment[] fnMoreDequant = new MemorySegment[MORE_TYPES.length];
+		for (int i = 0; i < MORE_TYPES.length; i++) {
+			fnMore[i] = getFunction(drv, arena, module, MORE_TYPES[i] + "_gemv");
+			fnMoreDequant[i] = getFunction(drv, arena, module, MORE_TYPES[i] + "_dequant_to_fp16");
+		}
 		return new Q4KMmqKernel(module, fnQ8, fnQ4K, fnQ5K, fnQ6K,
-				fnQ4Dequant, fnQ5Dequant, fnQ6Dequant, arena);
+				fnQ4Dequant, fnQ5Dequant, fnQ6Dequant, fnMore, fnMoreDequant, arena);
 	}
 
 	private static MemorySegment getFunction(CudaDriverBindings drv, Arena arena, MemorySegment module,
@@ -174,7 +189,7 @@ final class Q4KMmqKernel {
 			case QuantizationLayout.TYPE_Q4_K -> fnQ4K;
 			case QuantizationLayout.TYPE_Q5_K -> fnQ5K;
 			case QuantizationLayout.TYPE_Q6_K -> fnQ6K;
-			default -> throw new IllegalArgumentException("No fused GEMV kernel for GGUF tensor type " + quantType);
+			default -> fnMore[moreIndex(quantType)];
 		};
 	}
 
@@ -183,8 +198,15 @@ final class Q4KMmqKernel {
 			case QuantizationLayout.TYPE_Q4_K -> fnQ4Dequant;
 			case QuantizationLayout.TYPE_Q5_K -> fnQ5Dequant;
 			case QuantizationLayout.TYPE_Q6_K -> fnQ6Dequant;
-			default -> throw new IllegalArgumentException("No dequant kernel for GGUF tensor type " + quantType);
+			default -> fnMoreDequant[moreIndex(quantType)];
 		};
+	}
+
+	private static int moreIndex(int quantType) {
+		for (int i = 0; i < MORE_TYPE_IDS.length; i++)
+			if (MORE_TYPE_IDS[i] == quantType)
+				return i;
+		throw new IllegalArgumentException("No fused GEMV kernel for GGUF tensor type " + quantType);
 	}
 
 	/**
@@ -245,7 +267,7 @@ final class Q4KMmqKernel {
 		Objects.requireNonNull(dA, "dA");
 		Objects.requireNonNull(dQ8, "dQ8");
 		Objects.requireNonNull(dY, "dY");
-		QuantizationLayout.require(quantType).validateMatrix(rows, cols);
+		MmqLayout.require(quantType).validateMatrix(rows, cols);
 		MemorySegment function = functionFor(quantType);
 
 		CudaDriverBindings drv = CudaDriverBindings.instance();
@@ -295,7 +317,7 @@ final class Q4KMmqKernel {
 		Objects.requireNonNull(dOutFp16, "dOutFp16");
 		int rows = A.rows(), cols = A.cols();
 		int quantType = A.quantType();
-		QuantizationLayout.require(quantType).validateMatrix(rows, cols);
+		MmqLayout.require(quantType).validateMatrix(rows, cols);
 		MemorySegment function = dequantFunctionFor(quantType);
 
 		CudaDriverBindings drv = CudaDriverBindings.instance();

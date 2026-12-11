@@ -398,7 +398,7 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 			DeviceHalfMatrix[] gD, DeviceHalfMatrix[] uD, DeviceHalfMatrix[] dD,
 			DeviceQ4KMatrix[] qkvQ4, DeviceQ4KMatrix[] woQ4, DeviceQ4KMatrix[] gateUpQ4,
 			DeviceQ4KMatrix[] downQ4) {
-		if (Q4KResidentUpload.preferPacked(tryMmq, attnQkv[li])) {
+		if (Q4KResidentUpload.preferPacked(tryMmq, attnQkv[li], H)) {
 			qkvQ4[li] = cuda.uploadKQuant(attnQkv[li].bytes(), H + 2 * kvDim, H, attnQkv[li].type());
 		} else {
 			float[] qkvF = LlamaTransformerHandler.dequantize(attnQkv[li], H + 2 * kvDim, H);
@@ -407,7 +407,7 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 			vD[li] = cuda.uploadHalf(rowMajorSlice(qkvF, H + kvDim, kvDim, H), kvDim, H);
 		}
 		Q4KResidentUpload.uploadInto(cuda, wo[li], H, H, tryMmq, li, woD, woQ4);
-		if (Q4KResidentUpload.preferPacked(tryMmq, ffnGateUp[li])) {
+		if (Q4KResidentUpload.preferPacked(tryMmq, ffnGateUp[li], H)) {
 			gateUpQ4[li] = cuda.uploadKQuant(ffnGateUp[li].bytes(), 2 * I, H, ffnGateUp[li].type());
 		} else {
 			float[] gateUpF = LlamaTransformerHandler.dequantize(ffnGateUp[li], 2 * I, H);

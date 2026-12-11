@@ -1,5 +1,41 @@
 ## Status 
 
+**Session 163** - More GGUF weight formats: Q4_0 to Q5_1 and the IQ family run on the CPU and the GPU; Q2_K, Q3_K, Q8_0 and Q4_0 stay packed on CUDA
+
+- **Block formats.** Q4_1, Q5_0 and Q5_1 load (they were refused at load), and Q4_0 runs (it loaded and failed at
+  its first matmul). On the CPU they take the float-activation kernels (`GgufLegacyQuantCodec`: decode and matVec
+  on the weight segments); on CUDA, Q4_1, Q5_0 and Q5_1 are expanded to FP16 at upload.
+- **IQ formats.** IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_NL and IQ4_XS (GGML types 16 to 23
+  and 29) decode bit for bit as the format defines them (`GgufIqQuantCodec`, tables in `GgufIqGrids`): CPU
+  float-activation kernels, FP16 upload on CUDA. A model mixing them with K-quant tensors loads as a whole.
+- **Packed CUDA weights.** `--mmq auto` keeps Q2_K, Q3_K, Q8_0 and Q4_0 packed on the device as it did Q4_K to
+  Q6_K: the decode GEMV, the rows GEMV for batches up to eight and the tiled prefill GEMM (Q8_0 and Q4_0 when a row
+  is a multiple of 256 weights). The same rule decides for the Llama output projection, Phi-3's fused projections
+  and LoRA resident weights. The CUDA sources and their PTX are regenerated; the existing kernels' arithmetic is
+  unchanged.
+- **LoRA training.** The backward pass's transposed product over Q4_0 to Q5_1 and the IQ types decodes each weight
+  row once and spreads it over the threads; it ran one full product per column before, too slow to finish a pass
+  on a 1B model. An adapter trained on an IQ4_XS model, on the CPU and on the GPU with the same losses, plays
+  back on both.
+- **`gguf-info` and JFR.** `gguf-info` and `WeightDequantEvent` name the new types; a type Juno cannot decode
+  prints as `UNKNOWN (unsupported by this reader)` with its type number.
+- **Third-party material.** The IQ lookup tables are copied under the MIT license. Its notice is in the header of
+  `GgufIqGrids` and, in every jar that holds the class, in `META-INF/THIRD-PARTY-NOTICES.txt`; `Legal.md` and
+  chapter 9.1 list it.
+- **Docs.** Chapters 1.4 (the formats on the CPU and the GPU), 2.4 (packed weights and the 256-weight rule, FP16
+  for the rest), 3.2 (`--mmq`), 3.9 (`UNKNOWN` types in `gguf-info`), 8.3 (the kit's suites and model list), 9.1,
+  13.6 and 13.7.
+- **Tests.** `GgufReaderTest`: per new format a hand-computed block checked element by element (for the IQ types
+  the grid lookup, sign pattern and scale nibble) and random blocks against an independent reference
+  (`GgufIqReference`); `GgufIqGridsTest` (SHA-256 of the tables, the sign rule); `GgufLegacyQuantCodecTest` and
+  `GgufIqQuantCodecTest` (matVec is the dot of the decoded rows bit for bit, upload dequantize, row-copy chunks,
+  shapes refused, the training transpose); `MappedWeightKernelParityTest` (the new types on native segments equal
+  the heap); `MmqLayoutTest`, `Q4KResidentUploadTest`; `PackedMmqTypesParityTest` (CUDA: the four packed types at
+  batch widths 1 to 512 against the CPU dequantize), `PackedMmqTypesMicrobenchTest` (device timings, a reading);
+  `ModelLiveRunnerIT` "Every tensor decodes" on each model it is given (`GgufTensorDecodeCheck`).
+
+---
+
 **Session 162** - Mapped weight loading: `--mmap-weights` maps the model file and reads the weights in place
 
 - **Mapped weights.** `--mmap-weights auto|on|off` (env `JUNO_MMAP_WEIGHTS`, `-Djuno.mmapWeights` for an

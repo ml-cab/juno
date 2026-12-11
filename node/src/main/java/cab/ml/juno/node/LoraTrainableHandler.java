@@ -1754,8 +1754,42 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 		case 12 -> transposedQ4K(A.data(), v, rows, cols);
 		case 13 -> transposedQ5K(A.data(), v, rows, cols);
 		case 14 -> transposedQ6K(A.data(), v, rows, cols);
+		case 2, 3, 6, 7 -> transposedByRow(A, v, rows, cols, GgufLegacyQuantCodec::decodeRow);
+		case 16, 17, 18, 19, 20, 21, 22, 23, 29 -> transposedByRow(A, v, rows, cols, GgufIqQuantCodec::decodeRow);
 		default -> transposedFallback(A, v, rows, cols);
 		};
+	}
+
+	/** Decodes row {@code row} of a {@code cols}-column matrix of GGUF tensor type {@code type} into {@code out}. */
+	@FunctionalInterface
+	private interface RowDecoder {
+		void decode(MemorySegment w, int type, int row, int cols, float[] out);
+	}
+
+	/**
+	 * Transpose matVec for a format whose codec decodes whole rows (Q4_0, Q4_1, Q5_0, Q5_1 and the IQ formats): row
+	 * chunks per thread, each row decoded once with the forward product's arithmetic, then scatter-reduced as the
+	 * dedicated cases are.
+	 */
+	private static float[] transposedByRow(GgufReader.QuantizedTensor A, float[] v, int rows, int cols,
+			RowDecoder decoder) {
+		int nT = Math.min(rows, CpuThreads.threads());
+		int rpt = (rows + nT - 1) / nT;
+		float[][] locals = new float[nT][cols];
+		CpuThreads.forEach(nT, tid -> {
+			int rStart = tid * rpt, rEnd = Math.min(rStart + rpt, rows);
+			float[] loc = locals[tid];
+			float[] row = new float[cols];
+			for (int r = rStart; r < rEnd; r++) {
+				float vr = v[r];
+				if (vr == 0f)
+					continue;
+				decoder.decode(A.data(), A.type(), r, cols, row);
+				for (int c = 0; c < cols; c++)
+					loc[c] += row[c] * vr;
+			}
+		});
+		return scatterReduce(locals, cols);
 	}
 
 	/** F32 transpose matVec — parallel scatter-reduce over row chunks. */
@@ -1981,7 +2015,7 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 
 	/**
 	 * Fallback for quantisation types not yet covered by a dedicated case (e.g. F16
-	 * type=1, BF16 type=30, Q4_0 type=2).
+	 * type=1, BF16 type=30).
 	 *
 	 * <p>
 	 * Parallelises over output columns: each thread computes one column of A (via a

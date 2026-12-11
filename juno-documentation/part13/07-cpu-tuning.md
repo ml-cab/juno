@@ -18,6 +18,9 @@ instead: same results, lower throughput. `-Djuno.cpu.integerKernels=false` selec
 kernels explicitly, for comparison. LoRA training's frozen forward always uses the float kernels,
 because its backward pass differentiates that exact product.
 
+Weights in the other quantized formats (Q2_K, Q3_K, Q4_0 to Q5_1 and the IQ formats) always run the
+float-activation kernels: each row is decoded to floats, then multiplied with the activation.
+
 The startup log names the kernels in use (`CPU quantized matmul: ...`).
 
 ## Lane width

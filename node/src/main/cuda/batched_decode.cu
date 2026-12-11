@@ -7,7 +7,7 @@
  * A request's reply must not depend on what is batched with it, so each kernel here
  * computes, for every row, what one request's decode computes, bit for bit:
  *
- *   q?k_gemv_rows_NC
+ *   q?k_gemv_rows_NC (and q8_0_ / q4_0_gemv_rows_NC; Q2_K, Q3_K, Q8_0 and Q4_0 through mmq_lanes.cuh)
  *               Y[c][r] = sum_k A[r][k] * x[c][k] for up to NC activation rows x
  *               packed as Q8_1 (row c's blocks at c * cols/32), by the same
  *               per-lane accumulation and the same reduction tree as q4k_gemv.cu's
@@ -131,6 +131,8 @@ static __device__ __forceinline__ int dp4a2_signed(uint32_t a0, uint32_t a1, con
  * q4k_gemv.cu's reduce_and_store for each of NC accumulators: a warp sum, then the
  * four warps' sums reduced by warp 0. Row c of the result goes to Y[c * ldc + row].
  */
+#include "mmq_lanes.cuh"
+
 template <int NC>
 static __device__ __forceinline__ void reduce_and_store_rows(const float* acc, int lane, int warp, int row,
         float* Y, int batch, int ldc) {
@@ -286,6 +288,62 @@ static __device__ __forceinline__ void kq_gemv_rows(
     }
     reduce_and_store_rows<NC>(acc, lane, warp, row, Y, batch, ldc);
 }
+
+/* Q2_K, Q3_K, Q8_0 and Q4_0: q4k_gemv.cu's mmq_gemv with one accumulator per activation row, the lane's weights
+ * loaded once (mmq_lanes.cuh). */
+template <int T, int NC>
+static __device__ __forceinline__ void mmq_gemv_rows(
+        const uint8_t* __restrict__ A,
+        const uint8_t* __restrict__ xq8,
+        float* __restrict__ Y,
+        int rows, int cols, int batch, int ldc) {
+    const int tid = (int)threadIdx.x;
+    const int lane = tid & 31;
+    const int warp = tid >> 5;
+    const int row = (int)blockIdx.x;
+    if (row >= rows)
+        return;
+    const int nb = cols >> 8;
+    const uint8_t* rp = A + (size_t)row * ((size_t)nb * mmq_slot_bytes<T>());
+    const size_t q8RowBytes = (size_t)(cols >> 5) * Q8_1_BLOCK_BYTES;
+    const int quarter = lane >> 3;
+    const int l = lane & 7;
+    float acc[NC];
+#pragma unroll
+    for (int c = 0; c < NC; c++)
+        acc[c] = 0.f;
+    for (int b = warp * 4 + quarter; b < nb; b += 16) {
+        MmqLane w;
+        mmq_lane_load<T>(rp, b, l, w);
+#pragma unroll
+        for (int c = 0; c < NC; c++) {
+            if (c >= batch)
+                continue;
+            acc[c] += mmq_lane_dot<T>(w, q8_block(xq8 + (size_t)c * q8RowBytes, b * 8 + l));
+        }
+    }
+    reduce_and_store_rows<NC>(acc, lane, warp, row, Y, batch, ldc);
+}
+
+#define MMQ_ROWS_ENTRY(name, T, NC) \
+    extern "C" __global__ void __launch_bounds__(KQ_WARPS * 32) \
+    name(const uint8_t* __restrict__ A, const uint8_t* __restrict__ xq8, float* __restrict__ Y, \
+         int rows, int cols, int batch, int ldc) { \
+        mmq_gemv_rows<T, NC>(A, xq8, Y, rows, cols, batch, ldc); \
+    }
+
+MMQ_ROWS_ENTRY(q2k_gemv_rows_2, MMQ_Q2K, 2)
+MMQ_ROWS_ENTRY(q2k_gemv_rows_4, MMQ_Q2K, 4)
+MMQ_ROWS_ENTRY(q2k_gemv_rows_8, MMQ_Q2K, 8)
+MMQ_ROWS_ENTRY(q3k_gemv_rows_2, MMQ_Q3K, 2)
+MMQ_ROWS_ENTRY(q3k_gemv_rows_4, MMQ_Q3K, 4)
+MMQ_ROWS_ENTRY(q3k_gemv_rows_8, MMQ_Q3K, 8)
+MMQ_ROWS_ENTRY(q8_0_gemv_rows_2, MMQ_Q80, 2)
+MMQ_ROWS_ENTRY(q8_0_gemv_rows_4, MMQ_Q80, 4)
+MMQ_ROWS_ENTRY(q8_0_gemv_rows_8, MMQ_Q80, 8)
+MMQ_ROWS_ENTRY(q4_0_gemv_rows_2, MMQ_Q40, 2)
+MMQ_ROWS_ENTRY(q4_0_gemv_rows_4, MMQ_Q40, 4)
+MMQ_ROWS_ENTRY(q4_0_gemv_rows_8, MMQ_Q40, 8)
 
 #define GEMV_ROWS_ENTRY(name, TYPE, NC) \
     extern "C" __global__ void __launch_bounds__(KQ_WARPS * 32) \

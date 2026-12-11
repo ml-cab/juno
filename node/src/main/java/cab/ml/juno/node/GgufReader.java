@@ -36,7 +36,10 @@ import java.util.logging.Logger;
  *
  * Supported quantisation types: F32 — lossless passthrough F16 — half-precision
  * → float32 (IEEE 754 bit manipulation, no JNI) BF16 — bfloat16 → float32 Q8_0
- * — 8-bit symmetric, block size 32 Q4_0 — 4-bit symmetric, block size 32 Q4_K —
+ * — 8-bit symmetric, block size 32 Q4_0 — 4-bit symmetric, block size 32 Q4_1,
+ * Q5_0, Q5_1 — 4- and 5-bit, block size 32 (GgufLegacyQuantCodec) IQ1_S, IQ2_XXS,
+ * IQ1_M, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_NL, IQ4_XS — grid and non-linear codes
+ * (GgufIqQuantCodec) Q4_K —
  * 4-bit with per-superblock scale/min, block size 256 (Q4_K_M uses this) Q6_K —
  * 6-bit with per-superblock scale, block size 256
  *
@@ -57,6 +60,9 @@ public final class GgufReader implements AutoCloseable {
 	private static final int GGML_TYPE_F32 = 0;
 	private static final int GGML_TYPE_F16 = 1;
 	private static final int GGML_TYPE_Q4_0 = 2;
+	private static final int GGML_TYPE_Q4_1 = 3;
+	private static final int GGML_TYPE_Q5_0 = 6;
+	private static final int GGML_TYPE_Q5_1 = 7;
 	private static final int GGML_TYPE_Q2_K = 10;
 	private static final int GGML_TYPE_Q3_K = 11;
 	private static final int GGML_TYPE_Q8_0 = 8;
@@ -473,11 +479,14 @@ public final class GgufReader implements AutoCloseable {
 		if (k != null) {
 			return k.encodedBytes(nelems);
 		}
+		if (GgufLegacyQuantCodec.handles(type))
+			return GgufLegacyQuantCodec.encodedBytes(type, nelems);
+		if (GgufIqQuantCodec.handles(type))
+			return GgufIqQuantCodec.encodedBytes(type, nelems);
 		return switch (type) {
 		case GGML_TYPE_F32 -> nelems * 4L;
 		case GGML_TYPE_F16, GGML_TYPE_BF16 -> nelems * 2L;
 		case GGML_TYPE_Q8_0 -> (nelems / 32L) * 34L;
-		case GGML_TYPE_Q4_0 -> (nelems / 32L) * 18L;
 		case GGML_TYPE_Q2_K -> (nelems / 256L) * 84L;
 		case GGML_TYPE_Q3_K -> (nelems / 256L) * 110L;
 		default -> throw new UnsupportedOperationException("No byte-size formula for GGUF tensor type " + type);
@@ -517,13 +526,17 @@ public final class GgufReader implements AutoCloseable {
 		case GGML_TYPE_BF16 -> loadBF16(info);
 		case GGML_TYPE_Q8_0 -> loadQ8_0(info);
 		case GGML_TYPE_Q4_0 -> loadQ4_0(info);
+		case GGML_TYPE_Q4_1, GGML_TYPE_Q5_0, GGML_TYPE_Q5_1 -> loadLegacy(info);
 		case GGML_TYPE_Q2_K -> loadQ2_K(info);
 		case GGML_TYPE_Q3_K -> loadQ3_K(info);
 		case GGML_TYPE_Q4_K -> loadQ4_K(info);
 		case GGML_TYPE_Q5_K -> loadQ5_K(info);
 		case GGML_TYPE_Q6_K -> loadQ6_K(info);
-		default -> throw new UnsupportedOperationException(
-				"Unsupported tensor type " + info.type + " for tensor " + info.name);
+		default -> {
+			if (GgufIqQuantCodec.handles(info.type))
+				yield loadIq(info);
+			throw new UnsupportedOperationException("Unsupported tensor type " + info.type + " for tensor " + info.name);
+		}
 		};
 	}
 
@@ -592,6 +605,16 @@ public final class GgufReader implements AutoCloseable {
 				out[oi++] = scale * ((qs[i] >> 4 & 0xF) - 8);
 		}
 		return out;
+	}
+
+	// Q4_1, Q5_0, Q5_1: decoded from the tensor's segment (GgufLegacyQuantCodec, the decoder of the GPU upload path).
+	private float[] loadLegacy(TensorInfo info) throws IOException {
+		return GgufLegacyQuantCodec.decode(tensorRaw(info.name).data(), info.type, info.nelems);
+	}
+
+	// IQ1_S .. IQ4_XS: decoded from the tensor's segment (GgufIqQuantCodec, the decoder of the GPU upload path).
+	private float[] loadIq(TensorInfo info) throws IOException {
+		return GgufIqQuantCodec.decode(tensorRaw(info.name).data(), info.type, info.nelems);
 	}
 
 	// Q2_K: superblocks of 256 elements

@@ -38,6 +38,7 @@ import cab.ml.juno.master.ModelLiveChecks.Suite;
 import cab.ml.juno.node.CpuMatVec;
 import cab.ml.juno.node.ForwardPassHandlerLoader;
 import cab.ml.juno.node.GgufReader;
+import cab.ml.juno.node.GgufTensorDecodeCheck;
 import cab.ml.juno.node.LlamaConfig;
 import cab.ml.juno.node.ShardContext;
 import cab.ml.juno.player.ClusterHarness;
@@ -64,6 +65,10 @@ import cab.ml.juno.player.ClusterHarness;
  * error naming the architecture (see {@code ForwardPassHandlerLoader}), and that a
  * pipeline- or tensor-parallel cluster started with it fails to start with that
  * reason.
+ *
+ * <p>Whatever the architecture, every tensor of every model must open and decode
+ * its first row ({@code GgufTensorDecodeCheck}): a file refused for its architecture
+ * is then known not to be refused for its quantization as well.
  */
 @DisplayName("Model Live Runner")
 class ModelLiveRunnerIT {
@@ -89,6 +94,17 @@ class ModelLiveRunnerIT {
                     }
                     return true;
                 });
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("modelPaths")
+    @DisplayName("Every tensor decodes")
+    void everyTensorDecodes(String modelPath) throws Exception {
+        GgufTensorDecodeCheck.Result r = GgufTensorDecodeCheck.run(Path.of(modelPath));
+        System.out.println("[ModelLiveRunnerIT] " + Path.of(modelPath).getFileName() + ": " + r.tensors()
+                + " tensors decoded, GGUF tensor types " + r.typeCounts());
+        assertTrue(r.failures().isEmpty(), r.failures().size() + " of " + r.tensors()
+                + " tensors do not decode: " + r.failures());
     }
 
     @ParameterizedTest(name = "{0}")

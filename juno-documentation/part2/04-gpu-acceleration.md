@@ -53,7 +53,7 @@ has a flag that turns it off for comparison.
 ```mermaid
 flowchart TB
     W["Weight residency: --gpu-layers (how many layers live on the device)"]
-    P["Packed K-quant weights: --mmq (Q4_K/Q5_K/Q6_K stay packed; integer-dot kernels)"]
+    P["Packed weights: --mmq (Q2_K to Q6_K, Q8_0, Q4_0 stay packed; integer-dot kernels)"]
     A["GPU attention: --gpu-attention (device copy of the KV; streaming online softmax)"]
     D["Decode region: --gpu-residency (a whole layer runs on the device per decoded token)"]
     F["Prefill region (prefill windows of more than 8 positions run each layer on the device)"]
@@ -68,10 +68,13 @@ own buffers: the narrowest prefill window, one request's attention KV copy grown
 and a driver margin. The remaining layers run on the CPU. The upload stops with a log line naming
 the layer and the reserve.
 
-**Packed K-quant weights (`--mmq`).** Q4_K, Q5_K and Q6_K weights stay on the device in their
-GGUF block layout instead of being expanded to FP16. Decode multiplies them with an integer
+**Packed weights (`--mmq`).** Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, Q8_0 and Q4_0 weights stay on the
+device in their GGUF block layout instead of being expanded to FP16 (Q3_K, Q6_K, Q8_0 and Q4_0
+blocks get a few pad bytes each, so every load is aligned). Decode multiplies them with an integer
 dot-product kernel over an 8-bit copy of the activation; prefill windows wider than 8 rows use a
-tiled integer GEMM over the same packed blocks. With `--mmq off` the weights are expanded to FP16
+tiled integer GEMM over the same packed blocks. A matrix stays packed only when its row length is a
+multiple of 256 weights, which every K-quant row is; a Q8_0 or Q4_0 matrix with shorter rows, and
+every Q4_1, Q5_0, Q5_1 and IQ matrix, is expanded to FP16. With `--mmq off` the weights are expanded to FP16
 on load and prefill runs an FP16 GEMM. LoRA training ignores `--mmq` (its frozen weights stay
 FP16/FP32).
 

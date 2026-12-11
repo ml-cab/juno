@@ -393,6 +393,432 @@ class GgufReaderTest {
 		assertThat(out).hasSize(256);
 	}
 
+	// ── Q4_0, Q4_1, Q5_0, Q5_1: 32 weights per block ─────────────────────────
+	//
+	// The published reference formulas (dequantize_row_q4_0 .. dequantize_row_q5_1), for block weight j < 16, with d
+	// the block's FP16 scale, m its FP16 minimum, qs its 16 nibble bytes and qh its 32 high bits (one little-endian
+	// uint32), hb(i) = bit i of qh:
+	//   Q4_0  [d][qs:16]         18 bytes  y[j] = ((qs[j] & 15) - 8) * d               y[j+16] = ((qs[j] >> 4) - 8) * d
+	//   Q4_1  [d][m][qs:16]      20 bytes  y[j] = (qs[j] & 15) * d + m                 y[j+16] = (qs[j] >> 4) * d + m
+	//   Q5_0  [d][qh:4][qs:16]   22 bytes  y[j] = (((qs[j] & 15) | hb(j) << 4) - 16) * d
+	//                                      y[j+16] = (((qs[j] >> 4) | hb(j+16) << 4) - 16) * d
+	//   Q5_1  [d][m][qh:4][qs:16] 24 bytes y[j] = ((qs[j] & 15) | hb(j) << 4) * d + m
+	//                                      y[j+16] = ((qs[j] >> 4) | hb(j+16) << 4) * d + m
+	// The hand-computed blocks below use qs[j] = j | (15 - j) << 4: low nibble j, high nibble 15 - j.
+
+	private static final int Q4_0 = 2, Q4_1 = 3, Q5_0 = 6, Q5_1 = 7;
+
+	@Test
+	@DisplayName("Q4_0 block: hand-computed values, the reference formula, and loadQ4_0 agree with the segment decoder")
+	void q4_0_block_golden_values(@TempDir Path tempDir) throws IOException {
+		// d = 0.5: y[j] = (j - 8) * 0.5, y[j+16] = (15 - j - 8) * 0.5 = (7 - j) * 0.5
+		byte[] raw = legacyBlock(Q4_0, (short) 0x3800, (short) 0, 0);
+		float[] fromReader = readLegacy(tempDir, "q4_0", Q4_0, raw, 32);
+		float[] fromCodec = GgufLegacyQuantCodec.decode(java.lang.foreign.MemorySegment.ofArray(raw), Q4_0, 32);
+
+		assertHand(fromCodec, 0, -4.0f, 8, 0.0f, 15, 3.5f, 16, 3.5f, 23, 0.0f, 31, -4.0f);
+		assertThat(fromCodec).as("segment decoder against the reference formula").isEqualTo(referenceDecode(Q4_0, raw));
+		assertThat(fromReader).as("GgufReader.loadQ4_0 against the segment decoder").isEqualTo(fromCodec);
+	}
+
+	@Test
+	@DisplayName("Q4_1 block: hand-computed values and the reference formula")
+	void q4_1_block_golden_values(@TempDir Path tempDir) throws IOException {
+		// d = 0.25, m = -1: y[j] = j * 0.25 - 1, y[j+16] = (15 - j) * 0.25 - 1
+		byte[] raw = legacyBlock(Q4_1, (short) 0x3400, (short) 0xBC00, 0);
+		float[] fromReader = readLegacy(tempDir, "q4_1", Q4_1, raw, 32);
+
+		assertHand(fromReader, 0, -1.0f, 4, 0.0f, 15, 2.75f, 16, 2.75f, 27, 0.0f, 31, -1.0f);
+		assertThat(fromReader).isEqualTo(referenceDecode(Q4_1, raw));
+		assertThat(GgufLegacyQuantCodec.decode(java.lang.foreign.MemorySegment.ofArray(raw), Q4_1, 32))
+				.isEqualTo(fromReader);
+	}
+
+	@Test
+	@DisplayName("Q5_0 block: hand-computed values and the reference formula")
+	void q5_0_block_golden_values(@TempDir Path tempDir) throws IOException {
+		// d = 0.5, qh = 0x0000FFFF (high bit set for weights 0..15 only):
+		// y[j] = ((j | 16) - 16) * 0.5 = j * 0.5, y[j+16] = ((15 - j) - 16) * 0.5 = (-1 - j) * 0.5
+		byte[] raw = legacyBlock(Q5_0, (short) 0x3800, (short) 0, 0x0000FFFF);
+		float[] fromReader = readLegacy(tempDir, "q5_0", Q5_0, raw, 32);
+
+		assertHand(fromReader, 0, 0.0f, 1, 0.5f, 15, 7.5f, 16, -0.5f, 31, -8.0f);
+		assertThat(fromReader).isEqualTo(referenceDecode(Q5_0, raw));
+		assertThat(GgufLegacyQuantCodec.decode(java.lang.foreign.MemorySegment.ofArray(raw), Q5_0, 32))
+				.isEqualTo(fromReader);
+	}
+
+	@Test
+	@DisplayName("Q5_1 block: hand-computed values and the reference formula")
+	void q5_1_block_golden_values(@TempDir Path tempDir) throws IOException {
+		// d = 0.25, m = 0.5, qh = 0xFFFF0000 (high bit set for weights 16..31 only):
+		// y[j] = j * 0.25 + 0.5, y[j+16] = ((15 - j) | 16) * 0.25 + 0.5 = (31 - j) * 0.25 + 0.5
+		byte[] raw = legacyBlock(Q5_1, (short) 0x3400, (short) 0x3800, 0xFFFF0000);
+		float[] fromReader = readLegacy(tempDir, "q5_1", Q5_1, raw, 32);
+
+		assertHand(fromReader, 0, 0.5f, 15, 4.25f, 16, 8.25f, 31, 4.5f);
+		assertThat(fromReader).isEqualTo(referenceDecode(Q5_1, raw));
+		assertThat(GgufLegacyQuantCodec.decode(java.lang.foreign.MemorySegment.ofArray(raw), Q5_1, 32))
+				.isEqualTo(fromReader);
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest(name = "type {0}")
+	@org.junit.jupiter.params.provider.ValueSource(ints = { Q4_0, Q4_1, Q5_0, Q5_1 })
+	@DisplayName("Random 32-weight blocks: GgufReader and the segment decoder give the reference formula's bits")
+	void legacy_random_blocks_match_reference(int type, @TempDir Path tempDir) throws IOException {
+		java.util.Random rnd = new java.util.Random(40 + type);
+		int blocks = 7;
+		int bb = legacyBlockBytes(type);
+		byte[] raw = new byte[blocks * bb];
+		rnd.nextBytes(raw);
+		for (int b = 0; b < blocks; b++) { // finite scales and minimums
+			putF16(raw, b * bb, (float) rnd.nextGaussian() * 0.02f);
+			if (type == Q4_1 || type == Q5_1)
+				putF16(raw, b * bb + 2, (float) rnd.nextGaussian() * 0.1f);
+		}
+		float[] expected = referenceDecode(type, raw);
+
+		assertThat(readLegacy(tempDir, "rnd" + type, type, raw, blocks * 32)).as("GgufReader.tensor").isEqualTo(expected);
+		assertThat(GgufLegacyQuantCodec.decode(java.lang.foreign.MemorySegment.ofArray(raw), type, blocks * 32))
+				.as("segment decoder").isEqualTo(expected);
+		assertThat(GgufLegacyQuantCodec.encodedBytes(type, blocks * 32)).isEqualTo(raw.length);
+		assertThat(GgufReader.rawByteCount(type, blocks * 32)).isEqualTo(raw.length);
+	}
+
+	private static int legacyBlockBytes(int type) {
+		return switch (type) {
+		case Q4_0 -> 18;
+		case Q4_1 -> 20;
+		case Q5_0 -> 22;
+		case Q5_1 -> 24;
+		default -> throw new IllegalArgumentException("type " + type);
+		};
+	}
+
+	/** One block with qs[j] = j | (15 - j) << 4, scale {@code d}, minimum {@code m} and high bits {@code qh}. */
+	private static byte[] legacyBlock(int type, short d, short m, int qh) {
+		byte[] raw = new byte[legacyBlockBytes(type)];
+		ByteBuffer bb = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+		bb.putShort(d);
+		if (type == Q4_1 || type == Q5_1)
+			bb.putShort(m);
+		if (type == Q5_0 || type == Q5_1)
+			bb.putInt(qh);
+		for (int j = 0; j < 16; j++)
+			bb.put((byte) (j | (15 - j) << 4));
+		return raw;
+	}
+
+	/** The reference formulas above, block by block, written independently of the decoder under test. */
+	private static float[] referenceDecode(int type, byte[] raw) {
+		int bb = legacyBlockBytes(type);
+		int blocks = raw.length / bb;
+		float[] y = new float[blocks * 32];
+		ByteBuffer in = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+		for (int b = 0; b < blocks; b++) {
+			int o = b * bb;
+			float d = GgufReader.f16ToF32(in.getShort(o));
+			float m = (type == Q4_1 || type == Q5_1) ? GgufReader.f16ToF32(in.getShort(o + 2)) : 0f;
+			int qhOff = type == Q5_0 ? o + 2 : o + 4;
+			int qh = (type == Q5_0 || type == Q5_1) ? in.getInt(qhOff) : 0;
+			int qsOff = o + bb - 16;
+			for (int j = 0; j < 16; j++) {
+				int q = raw[qsOff + j] & 0xFF;
+				int lo = q & 15, hi = q >> 4;
+				int hb0 = (qh >>> j) & 1, hb1 = (qh >>> (j + 16)) & 1;
+				float y0, y1;
+				switch (type) {
+				case Q4_0 -> { y0 = (lo - 8) * d; y1 = (hi - 8) * d; }
+				case Q4_1 -> { y0 = lo * d + m; y1 = hi * d + m; }
+				case Q5_0 -> { y0 = ((lo | hb0 << 4) - 16) * d; y1 = ((hi | hb1 << 4) - 16) * d; }
+				default -> { y0 = (lo | hb0 << 4) * d + m; y1 = (hi | hb1 << 4) * d + m; }
+				}
+				y[b * 32 + j] = y0;
+				y[b * 32 + j + 16] = y1;
+			}
+		}
+		return y;
+	}
+
+	private static float[] readLegacy(Path dir, String name, int type, byte[] raw, int nelems) throws IOException {
+		Path gguf = buildMinimalGguf(dir, name, type, nelems, raw);
+		try (GgufReader r = GgufReader.open(gguf)) {
+			return r.tensor(name);
+		}
+	}
+
+	/** Pairs of (index, hand-computed value), each asserted exactly. */
+	private static void assertHand(float[] actual, Object... pairs) {
+		assertThat(actual).hasSize(32);
+		for (int i = 0; i < pairs.length; i += 2) {
+			int idx = (Integer) pairs[i];
+			assertThat(actual[idx]).as("weight %d", idx).isEqualTo((Float) pairs[i + 1]);
+		}
+	}
+
+	private static void putF16(byte[] raw, int off, float v) {
+		short h = Float.floatToFloat16(v);
+		raw[off] = (byte) h;
+		raw[off + 1] = (byte) (h >> 8);
+	}
+
+	// ── IQ formats (GgufIqQuantCodec): hand-computed blocks, then the reference on random blocks ─────────────────
+
+	// Layouts and per-weight formulas: GgufIqReference. A hand-computed block sets the fields of its first sub-block (or
+	// two) to small numbers, leaves the rest zero, and the expected array lists every weight of the block. Each block
+	// uses a grid entry at a high index (above 255 where the format has one), a sign pattern, and a scale nibble or
+	// field, with the grid entries quoted from the published table (GgufIqGrids, checked by GgufIqGridsTest).
+
+	private static final int IQ2_XXS = 16, IQ2_XS = 17, IQ3_XXS = 18, IQ1_S = 19, IQ4_NL = 20, IQ3_S = 21, IQ2_S = 22,
+			IQ4_XS = 23, IQ1_M = 29;
+
+	@Test
+	@DisplayName("IQ4_NL block: every weight hand-computed, and the reference formula")
+	void iq4_nl_block_golden_values(@TempDir Path tempDir) throws IOException {
+		// d = 0.5, qs[j] = j | (15 - j) << 4: y[j] = 0.5 * v[j], y[j + 16] = 0.5 * v[15 - j] for the 16 levels
+		// v = -127 -104 -83 -65 -49 -35 -22 -10 1 13 25 38 53 69 89 113
+		byte[] raw = new byte[18];
+		putF16(raw, 0, 0.5f);
+		for (int j = 0; j < 16; j++)
+			raw[2 + j] = (byte) (j | (15 - j) << 4);
+		float[] half = { -63.5f, -52f, -41.5f, -32.5f, -24.5f, -17.5f, -11f, -5f, 0.5f, 6.5f, 12.5f, 19f, 26.5f,
+				34.5f, 44.5f, 56.5f };
+		float[] expected = new float[32];
+		for (int j = 0; j < 16; j++) {
+			expected[j] = half[j];
+			expected[16 + j] = half[15 - j];
+		}
+		assertIqBlock(tempDir, IQ4_NL, raw, expected);
+	}
+
+	@Test
+	@DisplayName("IQ4_XS block: every weight hand-computed (6-bit scales, -0 for a zero scale), and the reference")
+	void iq4_xs_block_golden_values(@TempDir Path tempDir) throws IOException {
+		// d = 0.25. Scale of sub-block ib: low nibble from scales_l, two high bits from scales_h, minus 32.
+		// ib 0: low 1, high 2 -> 33 - 32 = 1, dl = 0.25; ib 1: low 12, high 1 -> 28 - 32 = -4, dl = -1;
+		// ib 2..7: low 0, high 2 -> 32 - 32 = 0, dl = 0 (0 * v[0] = 0 * -127 = -0.0).
+		// scales_l[0] = 0xC1, scales_h = 0b10_10_10_10_10_10_01_10 = 0xAAA6. qs of ib 0 and 1: j | (15 - j) << 4.
+		byte[] raw = new byte[136];
+		putF16(raw, 0, 0.25f);
+		raw[2] = (byte) 0xA6;
+		raw[3] = (byte) 0xAA;
+		raw[4] = (byte) 0xC1;
+		for (int j = 0; j < 16; j++) {
+			raw[8 + j] = (byte) (j | (15 - j) << 4);
+			raw[24 + j] = (byte) (j | (15 - j) << 4);
+		}
+		float[] quarter = { -31.75f, -26f, -20.75f, -16.25f, -12.25f, -8.75f, -5.5f, -2.5f, 0.25f, 3.25f, 6.25f, 9.5f,
+				13.25f, 17.25f, 22.25f, 28.25f };
+		float[] minusOne = { 127f, 104f, 83f, 65f, 49f, 35f, 22f, 10f, -1f, -13f, -25f, -38f, -53f, -69f, -89f, -113f };
+		float[] expected = new float[256];
+		java.util.Arrays.fill(expected, -0.0f);
+		for (int j = 0; j < 16; j++) {
+			expected[j] = quarter[j];
+			expected[16 + j] = quarter[15 - j];
+			expected[32 + j] = minusOne[j];
+			expected[48 + j] = minusOne[15 - j];
+		}
+		assertIqBlock(tempDir, IQ4_XS, raw, expected);
+	}
+
+	@Test
+	@DisplayName("IQ2_XXS block: every weight hand-computed (grid, parity sign bit, scale nibble), and the reference")
+	void iq2_xxs_block_golden_values(@TempDir Path tempDir) throws IOException {
+		// d = 1. Sub-block 0: grid indices 1, 2, 0, 0; second word 0x30000181: sign indices 1, 3, 0, 0, scale 3.
+		// db = 1 * (0.5 + 3) * 0.25 = 0.875. IQ2XXS[1] = 0x080808080808082b -> 43 8 8 8 8 8 8 8;
+		// IQ2XXS[2] = 0x0808080808081919 -> 25 25 8 8 8 8 8 8; IQ2XXS[0] -> eight 8s.
+		// Sign index 1 -> bits 0 and 7 (odd parity sets bit 7); 3 -> bits 0 and 1.
+		// Sub-blocks 1..7: all zero -> db = 0.5 * 0.25 = 0.125, 0.125 * 8 = 1.
+		byte[] raw = new byte[66];
+		putF16(raw, 0, 1.0f);
+		raw[2] = 1;
+		raw[3] = 2;
+		putLe32(raw, 6, 0x30000181);
+		float[] expected = new float[256];
+		java.util.Arrays.fill(expected, 1.0f);
+		float[] first = { -37.625f, 7, 7, 7, 7, 7, 7, -7, -21.875f, -21.875f, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+				7, 7, 7, 7, 7, 7, 7, 7 };
+		System.arraycopy(first, 0, expected, 0, 32);
+		assertIqBlock(tempDir, IQ2_XXS, raw, expected);
+	}
+
+	@Test
+	@DisplayName("IQ2_XS block: every weight hand-computed (9-bit grid index, sign index, two scale nibbles)")
+	void iq2_xs_block_golden_values(@TempDir Path tempDir) throws IOException {
+		// d = 1, scales[0] = 0x51: groups 0-1 db = (0.5 + 1) * 0.25 = 0.375, groups 2-3 db = (0.5 + 5) * 0.25 = 1.375.
+		// Group words (index | sign index << 9): 1 | 1 << 9, 510, 0, 2 | 127 << 9.
+		// IQ2XS[1] -> 43 8 8 8 8 8 8 8, signs(1) = bits 0 and 7; IQ2XS[510] = 0x2b2b2b2b2b190819 -> 25 8 25 43 43 43 43 43;
+		// IQ2XS[0] -> eight 8s; IQ2XS[2] -> 25 25 8 8 8 8 8 8, signs(127) = all eight bits.
+		// Sub-blocks 1..7: db = 0.125, 0.125 * 8 = 1.
+		byte[] raw = new byte[74];
+		putF16(raw, 0, 1.0f);
+		putLe16(raw, 2, 1 | 1 << 9);
+		putLe16(raw, 4, 510);
+		putLe16(raw, 8, 2 | 127 << 9);
+		raw[66] = 0x51;
+		float[] expected = new float[256];
+		java.util.Arrays.fill(expected, 1.0f);
+		float[] first = { -16.125f, 3, 3, 3, 3, 3, 3, -3, 9.375f, 3, 9.375f, 16.125f, 16.125f, 16.125f, 16.125f, 16.125f,
+				11, 11, 11, 11, 11, 11, 11, 11, -34.375f, -34.375f, -11, -11, -11, -11, -11, -11 };
+		System.arraycopy(first, 0, expected, 0, 32);
+		assertIqBlock(tempDir, IQ2_XS, raw, expected);
+	}
+
+	@Test
+	@DisplayName("IQ2_S block: every weight hand-computed (10-bit grid index from qh, sign bytes, scale nibbles)")
+	void iq2_s_block_golden_values(@TempDir Path tempDir) throws IOException {
+		// d = 1, scales[0] = 0x31: groups 0-1 db = 0.375, groups 2-3 db = (0.5 + 3) * 0.25 = 0.875.
+		// Grid bytes 1, 0, 0, 0; qh[0] = 0x04 adds 256 to group 1's index (bits 2-3 of qh): indices 1, 256, 0, 0.
+		// IQ2S[1] -> 43 8 8 8 8 8 8 8; IQ2S[256] = 0x0819081919191919 -> 25 25 25 25 25 8 25 8; IQ2S[0] -> eight 8s.
+		// Sign bytes 0x81 (weights 0, 7) and 0x02 (weight 1 of group 1). Sub-blocks 1..7: 1.
+		byte[] raw = new byte[82];
+		putF16(raw, 0, 1.0f);
+		raw[2] = 1;
+		raw[34] = (byte) 0x81;
+		raw[35] = 0x02;
+		raw[66] = 0x04;
+		raw[74] = 0x31;
+		float[] expected = new float[256];
+		java.util.Arrays.fill(expected, 1.0f);
+		float[] first = { -16.125f, 3, 3, 3, 3, 3, 3, -3, 9.375f, -9.375f, 9.375f, 9.375f, 9.375f, 3, 9.375f, 3, 7, 7,
+				7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7 };
+		System.arraycopy(first, 0, expected, 0, 32);
+		assertIqBlock(tempDir, IQ2_S, raw, expected);
+	}
+
+	@Test
+	@DisplayName("IQ3_XXS block: every weight hand-computed (two 4-weight grid entries per group, signs, scale)")
+	void iq3_xxs_block_golden_values(@TempDir Path tempDir) throws IOException {
+		// d = 1. Grid bytes of sub-block 0: 1, 5, then 0s; its word 0x20000001: sign index 1 (bits 0, 7), scale 2,
+		// db = (0.5 + 2) * 0.5 = 1.25. IQ3XXS[1] = 0x04040414 -> 20 4 4 4; IQ3XXS[5] = 0x04040c3e -> 62 12 4 4;
+		// IQ3XXS[0] -> 4 4 4 4. Sub-blocks 1..7: db = 0.25, 0.25 * 4 = 1.
+		byte[] raw = new byte[98];
+		putF16(raw, 0, 1.0f);
+		raw[2] = 1;
+		raw[3] = 5;
+		putLe32(raw, 66, 0x20000001);
+		float[] expected = new float[256];
+		java.util.Arrays.fill(expected, 1.0f);
+		float[] first = { -25, 5, 5, 5, 77.5f, 15, 5, -5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
+				5, 5, 5 };
+		System.arraycopy(first, 0, expected, 0, 32);
+		assertIqBlock(tempDir, IQ3_XXS, raw, expected);
+	}
+
+	@Test
+	@DisplayName("IQ3_S block: every weight hand-computed (9-bit grid index from qh, sign byte, two scale nibbles)")
+	void iq3_s_block_golden_values(@TempDir Path tempDir) throws IOException {
+		// d = 0.5, scales[0] = 0x21: sub-block 0 db = 0.5 * (1 + 2 * 1) = 1.5, sub-block 1 db = 0.5 * (1 + 2 * 2) = 2.5,
+		// sub-blocks 2..7 db = 0.5 * 1 = 0.5. Grid bytes 1, 0, ...; qh[0] = 0x02 adds 256 to the second entry of group 0.
+		// IQ3S[1] = 0x01010103 -> 3 1 1 1; IQ3S[256] = 0x05090507 -> 7 5 9 5; IQ3S[0] -> 1 1 1 1.
+		// Sign byte 0x11: weights 0 and 4 of group 0.
+		byte[] raw = new byte[110];
+		putF16(raw, 0, 0.5f);
+		raw[2] = 1;
+		raw[66] = 0x02;
+		raw[74] = 0x11;
+		raw[106] = 0x21;
+		float[] expected = new float[256];
+		java.util.Arrays.fill(expected, 0.5f);
+		java.util.Arrays.fill(expected, 0, 32, 1.5f);
+		java.util.Arrays.fill(expected, 32, 64, 2.5f);
+		float[] group0 = { -4.5f, 1.5f, 1.5f, 1.5f, -10.5f, 7.5f, 13.5f, 7.5f };
+		System.arraycopy(group0, 0, expected, 0, 8);
+		assertIqBlock(tempDir, IQ3_S, raw, expected);
+	}
+
+	@Test
+	@DisplayName("IQ1_S block: every weight hand-computed (11-bit grid index, 3-bit scale, negative delta)")
+	void iq1_s_block_golden_values(@TempDir Path tempDir) throws IOException {
+		// d = 0.5. Sub-block 0: grid bytes 0, 1, 0, 0; qh[0] = 0x9004: index bits 4, 0, 0, 0 (indices 1024, 1, 0, 0),
+		// scale 1 (dl = 0.5 * 3 = 1.5), bit 15 set (delta = -0.125).
+		// IQ1S[1024] = 0x0000000000ff0100 -> 0 1 -1 0 0 0 0 0; IQ1S[1] = 0xffffffffffffff01 -> 1 -1 -1 -1 -1 -1 -1 -1;
+		// IQ1S[0] -> eight -1s. w = 1.5 * (g - 0.125): g = 0 -> -0.1875, 1 -> 1.3125, -1 -> -1.6875.
+		// Sub-blocks 1..7: dl = 0.5, delta = +0.125, index 0: 0.5 * (-1 + 0.125) = -0.4375.
+		byte[] raw = new byte[50];
+		putF16(raw, 0, 0.5f);
+		raw[3] = 1;
+		putLe16(raw, 34, 0x9004);
+		float[] expected = new float[256];
+		java.util.Arrays.fill(expected, -0.4375f);
+		java.util.Arrays.fill(expected, 0, 32, -1.6875f);
+		float[] first = { -0.1875f, 1.3125f, -1.6875f, -0.1875f, -0.1875f, -0.1875f, -0.1875f, -0.1875f, 1.3125f };
+		System.arraycopy(first, 0, expected, 0, first.length);
+		assertIqBlock(tempDir, IQ1_S, raw, expected);
+	}
+
+	@Test
+	@DisplayName("IQ1_M block: every weight hand-computed (scale from four nibbles, 3-bit scales, per-group delta)")
+	void iq1_m_block_golden_values(@TempDir Path tempDir) throws IOException {
+		// d = 0.5 = FP16 0x3800, its nibbles 0, 0, 8, 3 in the top nibbles of scale words 0..3:
+		// words 0x0011, 0x0000, 0x8000, 0x3000. Word 0's low 6 bits: sub-block 0's scales 1 (groups 0-1,
+		// dl = 0.5 * 3 = 1.5) and 2 (groups 2-3, dl = 0.5 * 5 = 2.5); every other 3-bit scale 0 (dl = 0.5).
+		// Grid bytes 0, 1, 0, 0; qh[0] = 0x0C: group 0 index bits 4 (index 1024) and delta bit set (-1/8), group 1
+		// index 1, delta +1/8; qh[1] = 0x80: group 2 index 0, delta +1/8, group 3 index 0, delta -1/8.
+		// IQ1S[1024] -> 0 1 -1 0 0 0 0 0; IQ1S[1] -> 1 -1 -1 -1 -1 -1 -1 -1; IQ1S[0] -> eight -1s.
+		// Group 0: 1.5 * (g - 0.125); group 1: 1.5 * (g + 0.125); group 2: 2.5 * (-0.875) = -2.1875;
+		// group 3: 2.5 * (-1.125) = -2.8125. Sub-blocks 1..7: 0.5 * (-1 + 0.125) = -0.4375.
+		byte[] raw = new byte[56];
+		raw[1] = 1;
+		raw[32] = 0x0C;
+		raw[33] = (byte) 0x80;
+		putLe16(raw, 48, 0x0011);
+		putLe16(raw, 52, 0x8000);
+		putLe16(raw, 54, 0x3000);
+		float[] expected = new float[256];
+		java.util.Arrays.fill(expected, -0.4375f);
+		java.util.Arrays.fill(expected, 16, 24, -2.1875f);
+		java.util.Arrays.fill(expected, 24, 32, -2.8125f);
+		float[] first = { -0.1875f, 1.3125f, -1.6875f, -0.1875f, -0.1875f, -0.1875f, -0.1875f, -0.1875f, 1.6875f,
+				-1.3125f, -1.3125f, -1.3125f, -1.3125f, -1.3125f, -1.3125f, -1.3125f };
+		System.arraycopy(first, 0, expected, 0, first.length);
+		assertIqBlock(tempDir, IQ1_M, raw, expected);
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest(name = "type {0}")
+	@org.junit.jupiter.params.provider.ValueSource(ints = { IQ2_XXS, IQ2_XS, IQ3_XXS, IQ1_S, IQ4_NL, IQ3_S, IQ2_S, IQ4_XS,
+			IQ1_M })
+	@DisplayName("Random IQ blocks: GgufReader and the segment decoder give the reference formula's bits")
+	void iq_random_blocks_match_reference(int type, @TempDir Path tempDir) throws IOException {
+		java.util.Random rnd = new java.util.Random(80 + type);
+		int blocks = 5;
+		int bb = GgufIqReference.blockBytes(type), bw = GgufIqReference.blockWeights(type);
+		byte[] raw = new byte[blocks * bb];
+		rnd.nextBytes(raw);
+		for (int b = 0; b < blocks; b++) // finite block scales
+			GgufIqReference.putScale(type, raw, b * bb, (float) rnd.nextGaussian() * 0.02f);
+		float[] expected = GgufIqReference.decode(type, raw);
+
+		assertThat(readLegacy(tempDir, "iq" + type, type, raw, blocks * bw)).as("GgufReader.tensor").isEqualTo(expected);
+		assertThat(GgufIqQuantCodec.decode(java.lang.foreign.MemorySegment.ofArray(raw), type, blocks * bw))
+				.as("segment decoder").isEqualTo(expected);
+		assertThat(GgufIqQuantCodec.encodedBytes(type, blocks * bw)).isEqualTo(raw.length);
+		assertThat(GgufReader.rawByteCount(type, blocks * bw)).isEqualTo(raw.length);
+	}
+
+	/**
+	 * The block read through {@link GgufReader#tensor} and decoded from a segment both equal {@code expected} element
+	 * by element, and the reference formula gives the same bits.
+	 */
+	private static void assertIqBlock(Path dir, int type, byte[] raw, float[] expected) throws IOException {
+		float[] fromReader = readLegacy(dir, "iq" + type, type, raw, expected.length);
+		float[] fromCodec = GgufIqQuantCodec.decode(java.lang.foreign.MemorySegment.ofArray(raw), type, expected.length);
+		for (int i = 0; i < expected.length; i++)
+			assertThat(fromCodec[i]).as("weight %d", i).isEqualTo(expected[i]);
+		assertThat(GgufIqReference.decode(type, raw)).as("reference formula").isEqualTo(expected);
+		assertThat(fromReader).as("GgufReader.tensor").isEqualTo(fromCodec);
+	}
+
+	private static void putLe16(byte[] raw, int off, int v) {
+		raw[off] = (byte) v;
+		raw[off + 1] = (byte) (v >> 8);
+	}
+
+	private static void putLe32(byte[] raw, int off, int v) {
+		for (int k = 0; k < 4; k++)
+			raw[off + k] = (byte) (v >> (8 * k));
+	}
+
 	// ── Test file builders ────────────────────────────────────────────────────
 
 	/**

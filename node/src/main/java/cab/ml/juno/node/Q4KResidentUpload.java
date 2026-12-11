@@ -29,9 +29,9 @@ public final class Q4KResidentUpload {
 	private Q4KResidentUpload() {
 	}
 
-	/** True when packed K-quant upload should be preferred over FP16. */
-	public static boolean preferPacked(boolean tryMmq, GgufReader.QuantizedTensor quant) {
-		return tryMmq && quant != null && DeviceQ4KMatrix.supportsType(quant.type());
+	/** True when packed upload should be preferred over FP16 for a matrix of {@code cols} columns. */
+	public static boolean preferPacked(boolean tryMmq, GgufReader.QuantizedTensor quant, int cols) {
+		return tryMmq && quant != null && DeviceQ4KMatrix.supports(quant.type(), cols);
 	}
 
 	/**
@@ -40,7 +40,7 @@ public final class Q4KResidentUpload {
 	 */
 	public static Slot upload(GpuMatVec cuda, GgufReader.QuantizedTensor quant, int rows, int cols,
 			boolean tryMmq) {
-		if (preferPacked(tryMmq, quant))
+		if (preferPacked(tryMmq, quant, cols))
 			return Slot.q4(cuda.uploadKQuant(quant.bytes(), rows, cols, quant.type()));
 		return Slot.half(cuda.uploadHalf(LlamaTransformerHandler.dequantize(quant, rows, cols), rows, cols));
 	}

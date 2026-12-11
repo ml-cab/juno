@@ -24,19 +24,22 @@ import org.junit.jupiter.api.Test;
 class Q4KResidentUploadTest {
 
 	@Test
-	@DisplayName("preferPacked requires tryMmq and a K-quant with a fused kernel")
+	@DisplayName("preferPacked requires tryMmq, a type with a fused kernel and whole 256-weight super-blocks per row")
 	void preferPacked_gates() {
 		var q4 = new GgufReader.QuantizedTensor("q4", QuantizationLayout.TYPE_Q4_K, 256, new byte[144]);
 		var q5 = new GgufReader.QuantizedTensor("q5", QuantizationLayout.TYPE_Q5_K, 256, new byte[176]);
 		var q6 = new GgufReader.QuantizedTensor("q6", QuantizationLayout.TYPE_Q6_K, 256, new byte[210]);
-		var q8 = new GgufReader.QuantizedTensor("q8", 8 /* Q8_0 */, 32, new byte[34]);
+		var q8 = new GgufReader.QuantizedTensor("q8", 8 /* Q8_0 */, 256, new byte[8 * 34]);
+		var q41 = new GgufReader.QuantizedTensor("q41", 3 /* Q4_1 */, 256, new byte[8 * 20]);
 
-		assertThat(Q4KResidentUpload.preferPacked(false, q4)).isFalse();
-		assertThat(Q4KResidentUpload.preferPacked(true, null)).isFalse();
-		assertThat(Q4KResidentUpload.preferPacked(true, q8)).isFalse();
-		assertThat(Q4KResidentUpload.preferPacked(true, q4)).isTrue();
-		assertThat(Q4KResidentUpload.preferPacked(true, q5)).isTrue();
-		assertThat(Q4KResidentUpload.preferPacked(true, q6)).isTrue();
+		assertThat(Q4KResidentUpload.preferPacked(false, q4, 256)).isFalse();
+		assertThat(Q4KResidentUpload.preferPacked(true, null, 256)).isFalse();
+		assertThat(Q4KResidentUpload.preferPacked(true, q4, 256)).isTrue();
+		assertThat(Q4KResidentUpload.preferPacked(true, q5, 256)).isTrue();
+		assertThat(Q4KResidentUpload.preferPacked(true, q6, 256)).isTrue();
+		assertThat(Q4KResidentUpload.preferPacked(true, q8, 256)).as("Q8_0, one super-block per row").isTrue();
+		assertThat(Q4KResidentUpload.preferPacked(true, q8, 96)).as("Q8_0, 96 columns").isFalse();
+		assertThat(Q4KResidentUpload.preferPacked(true, q41, 256)).as("Q4_1: no packed kernel").isFalse();
 	}
 
 	@Test
@@ -73,7 +76,9 @@ class Q4KResidentUploadTest {
 		assertThat(DeviceQ4KMatrix.supportsType(QuantizationLayout.TYPE_Q4_K)).isTrue();
 		assertThat(DeviceQ4KMatrix.supportsType(QuantizationLayout.TYPE_Q5_K)).isTrue();
 		assertThat(DeviceQ4KMatrix.supportsType(QuantizationLayout.TYPE_Q6_K)).isTrue();
-		assertThat(DeviceQ4KMatrix.supportsType(8)).isFalse();
-		assertThat(DeviceQ4KMatrix.supportsType(0)).isFalse();
+		for (int t : new int[] { 10, 11, 8, 2 }) // Q2_K, Q3_K, Q8_0, Q4_0
+			assertThat(DeviceQ4KMatrix.supportsType(t)).as("type %d", t).isTrue();
+		for (int t : new int[] { 0, 1, 3, 6, 7 }) // F32, F16, Q4_1, Q5_0, Q5_1
+			assertThat(DeviceQ4KMatrix.supportsType(t)).as("type %d", t).isFalse();
 	}
 }

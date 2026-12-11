@@ -663,7 +663,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 					: policy.residentOutputProjection(totalLayers);
 			if (outputProj != null && allLayersGpu) {
 				try {
-					if (Q4KResidentUpload.preferPacked(tryMmq, outputProj))
+					if (Q4KResidentUpload.preferPacked(tryMmq, outputProj, H))
 						outQ4 = cuda.uploadKQuant(outputProj.bytes(), V, H, outputProj.type());
 					else
 						outD = cuda.uploadHalf(dequantize(outputProj, V, H), V, H);
@@ -3325,12 +3325,14 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		return switch (t.type()) {
 		case 0  -> dequantizeF32(t.bytes(), rows, cols);
 		case 1  -> dequantizeF16(t.bytes(), rows, cols);
+		case 2, 3, 6, 7 -> GgufLegacyQuantCodec.decode(t.data(), t.type(), (long) rows * cols);
 		case 8  -> dequantizeQ8_0(t.bytes(), rows, cols);
 		case 10 -> dequantizeQ2K(t.bytes(), rows, cols);
 		case 11 -> dequantizeQ3K(t.bytes(), rows, cols);
 		case 12 -> GgufKQuantCodec.decodeQ4KRows(t.bytes(), rows, cols);
 		case 13 -> GgufKQuantCodec.decodeQ5KRows(t.bytes(), rows, cols);
 		case 14 -> GgufKQuantCodec.decodeQ6KRows(t.bytes(), rows, cols);
+		case 16, 17, 18, 19, 20, 21, 22, 23, 29 -> GgufIqQuantCodec.decode(t.data(), t.type(), (long) rows * cols);
 		default -> throw new UnsupportedOperationException(
 				"dequantize not implemented for GGUF tensor type " + t.type());
 		};
@@ -3595,12 +3597,14 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		return switch (A.type()) {
 		case 0  -> ActivationCodec.matVecF32raw(A.data(), x, rowStart, rowEnd, cols);
 		case 1  -> matVecF16raw(A.data(), x, rowStart, rowEnd, cols);
+		case 2, 3, 6, 7 -> GgufLegacyQuantCodec.matVec(A.data(), A.type(), x, rowStart, rowEnd, cols);
 		case 8  -> matVecQ8_0raw(A.data(), x, rowStart, rowEnd, cols);
 		case 10 -> matVecQ2Kraw(A.data(), x, rowStart, rowEnd, cols);
 		case 11 -> matVecQ3Kraw(A.data(), x, rowStart, rowEnd, cols);
 		case 12 -> matVecQ4Kraw(A.data(), x, rowStart, rowEnd, cols);
 		case 13 -> matVecQ5Kraw(A.data(), x, rowStart, rowEnd, cols);
 		case 14 -> matVecQ6Kraw(A.data(), x, rowStart, rowEnd, cols);
+		case 16, 17, 18, 19, 20, 21, 22, 23, 29 -> GgufIqQuantCodec.matVec(A.data(), A.type(), x, rowStart, rowEnd, cols);
 		default -> throw new UnsupportedOperationException("Quantized matVec not implemented for GGUF tensor type " + A.type()
 				+ " — add a case branch or convert to float[] first.");
 		};

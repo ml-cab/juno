@@ -66,9 +66,12 @@ public final class DeviceQ4KMatrix implements AutoCloseable {
 
 	/** True when {@code typeId} has a fused device GEMV kernel. */
 	public static boolean supportsType(int typeId) {
-		return typeId == QuantizationLayout.TYPE_Q4_K
-				|| typeId == QuantizationLayout.TYPE_Q5_K
-				|| typeId == QuantizationLayout.TYPE_Q6_K;
+		return MmqLayout.forType(typeId) != null;
+	}
+
+	/** True when a {@code typeId} matrix of {@code cols} columns can be uploaded packed ({@link MmqLayout#supports}). */
+	public static boolean supports(int typeId, int cols) {
+		return MmqLayout.supports(typeId, cols);
 	}
 
 	/**
@@ -80,22 +83,22 @@ public final class DeviceQ4KMatrix implements AutoCloseable {
 	}
 
 	/**
-	 * Uploads packed K-quant bytes ({@code typeId} in Q4_K / Q5_K / Q6_K) for a
-	 * row-major matrix with {@code cols} divisible by {@link QuantizationLayout#QK_K}.
+	 * Uploads packed bytes ({@code typeId} one of {@link MmqLayout}'s: Q2_K to Q6_K, Q8_0, Q4_0) for a row-major
+	 * matrix with {@code cols} divisible by 256, re-slotted into the device layout ({@link MmqLayout#toDevice}).
 	 */
 	public static DeviceQ4KMatrix upload(GpuContext ctx, byte[] raw, int rows, int cols, int typeId) {
 		if (ctx == null)
 			throw new IllegalArgumentException("ctx must not be null");
 		if (!supportsType(typeId))
 			throw new IllegalArgumentException("No fused GEMV kernel for GGUF tensor type " + typeId);
-		QuantizationLayout layout = QuantizationLayout.require(typeId);
+		MmqLayout layout = MmqLayout.require(typeId);
 		layout.validateMatrix(rows, cols);
-		long expected = layout.encodedBytes((long) rows * cols);
+		long expected = layout.fileBytes(rows, cols);
 		if (raw == null || raw.length != expected)
 			throw new IllegalArgumentException(
 					layout.name() + " raw length " + (raw == null ? -1 : raw.length) + " != expected " + expected);
 
-		byte[] deviceBytes = typeId == QuantizationLayout.TYPE_Q6_K ? padQ6KBlocks(raw) : raw;
+		byte[] deviceBytes = layout.toDevice(raw);
 		long deviceLength = deviceBytes.length;
 		GpuBindings gpu = ctx.bindings();
 		MemorySegment dA = gpu.deviceMalloc(ctx.deviceIndex(), deviceLength);
@@ -126,17 +129,7 @@ public final class DeviceQ4KMatrix implements AutoCloseable {
 	 * so every block starts 16-byte aligned; pad bytes are zero and never read.
 	 */
 	static byte[] padQ6KBlocks(byte[] raw) {
-		int blockBytes = QuantizationLayout.Q6_K.blockBytes();
-		if (raw.length % blockBytes != 0)
-			throw new IllegalArgumentException("Q6_K raw length " + raw.length + " not a multiple of " + blockBytes);
-		int blocks = raw.length / blockBytes;
-		long paddedLength = (long) blocks * Q6K_SLOT_BYTES;
-		if (paddedLength > Integer.MAX_VALUE)
-			throw new IllegalArgumentException("Q6_K padded length overflows int for " + blocks + " blocks");
-		byte[] padded = new byte[(int) paddedLength];
-		for (int b = 0; b < blocks; b++)
-			System.arraycopy(raw, b * blockBytes, padded, b * Q6K_SLOT_BYTES, blockBytes);
-		return padded;
+		return MmqLayout.Q6_K.toDevice(raw);
 	}
 
 	public int rows() {

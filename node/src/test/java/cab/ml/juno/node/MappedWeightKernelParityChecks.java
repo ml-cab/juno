@@ -27,7 +27,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 /**
  * Every CPU path that reads packed weights gives bit for bit the same output on weights held in native memory (as a
  * mapped model file is) as on the same bytes in a heap array: the 128-bit integer kernels, the float-activation
- * kernels and dequantization, and the float weight-stationary matmuls. The 256-bit integer kernels share the same
+ * kernels and dequantization (the 32-weight block formats Q4_0, Q4_1, Q5_0 and Q5_1 included), and the float
+ * weight-stationary matmuls. The 256-bit integer kernels share the same
  * weight reads and are checked against the 128-bit ones in {@link CpuIntegerWidthParityChecks}.
  *
  * <p>Run in a child JVM by {@link MappedWeightKernelParityTest}. Production weights are never heap segments; mixing
@@ -74,6 +75,19 @@ class MappedWeightKernelParityChecks {
 		case 11 -> { // Q3_K: hmask 32, qs 64, scales 12, d
 			for (int bo = 0; bo < raw.length; bo += 110)
 				putF16(raw, bo + 108, 0.01f);
+		}
+		case 2, 3, 6, 7 -> { // Q4_0, Q4_1, Q5_0, Q5_1: d first; Q4_1 and Q5_1 then m
+			int bb = GgufLegacyQuantCodec.blockBytes(type);
+			for (int bo = 0; bo < raw.length; bo += bb) {
+				putF16(raw, bo, (float) rnd.nextGaussian() * 0.01f);
+				if (type == 3 || type == 7)
+					putF16(raw, bo + 2, (float) rnd.nextGaussian() * 0.05f);
+			}
+		}
+		case 16, 17, 18, 19, 20, 21, 22, 23, 29 -> { // IQ formats: d first; IQ1_M: in its scale words
+			int bb = GgufIqQuantCodec.blockBytes(type);
+			for (int bo = 0; bo < raw.length; bo += bb)
+				GgufIqReference.putScale(type, raw, bo, (float) rnd.nextGaussian() * 0.01f);
 		}
 		default -> throw new IllegalArgumentException("type " + type);
 		}
@@ -125,7 +139,8 @@ class MappedWeightKernelParityChecks {
 	}
 
 	@ParameterizedTest(name = "type {0}")
-	@CsvSource({ "0", "1", "8", "10", "11", "12", "13", "14" })
+	@CsvSource({ "0", "1", "2", "3", "6", "7", "8", "10", "11", "12", "13", "14", "16", "17", "18", "19", "20", "21", "22",
+			"23", "29" })
 	void float_activation_kernels_and_dequantize_read_native_weights_as_heap_weights(int type) {
 		Random rnd = new Random(100 + type);
 		GgufReader.QuantizedTensor heap = heapTensor(type, rnd);

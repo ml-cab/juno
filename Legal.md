@@ -37,6 +37,18 @@ The full text is in [LICENSE](../LICENSE). SPDX header in every source file:
 There is no "Community Edition vs Enterprise Edition" split. The codebase is one,
 and the license is Apache 2.0 in full.
 
+**Third-party material in the source tree.** One file holds material under another license,
+kept with its notice:
+
+| File | Material | License |
+|---|---|---|
+| `node/src/main/java/cab/ml/juno/node/GgufIqGrids.java` | The lookup tables of GGUF's IQ quantization formats (the grids and the IQ4_NL levels), copied from `ggml-common.h` of the GGML tensor library | MIT, Copyright (c) 2023-2026 The ggml authors; the full notice is in the file's header |
+
+The MIT license requires its copyright and permission notice to stay with every copy of the
+material. The source keeps it in that file's header; every Juno jar that holds the tables (the
+`node` jar and the runnable jars built from it) carries it as `META-INF/THIRD-PARTY-NOTICES.txt`.
+A redistribution of Juno keeps both.
+
 ---
 
 ## 2. Third-Party Model Weights

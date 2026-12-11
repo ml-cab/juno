@@ -119,7 +119,7 @@ final class BatchedDecodeKernels {
 		CudaDriverBindings.check(CudaDriverBindings.callInt(drv.cuModuleLoadData, moduleSlot, ptx),
 				"cuModuleLoadData(batched_decode)");
 		MemorySegment module = moduleSlot.get(ADDRESS, 0);
-		String[] types = { "q4k", "q5k", "q6k" };
+		String[] types = { "q4k", "q5k", "q6k", "q2k", "q3k", "q8_0", "q4_0" };
 		MemorySegment[][] gemv = new MemorySegment[types.length][ROW_TILES.length];
 		for (int t = 0; t < types.length; t++)
 			for (int c = 0; c < ROW_TILES.length; c++)
@@ -144,6 +144,10 @@ final class BatchedDecodeKernels {
 			case QuantizationLayout.TYPE_Q4_K -> 0;
 			case QuantizationLayout.TYPE_Q5_K -> 1;
 			case QuantizationLayout.TYPE_Q6_K -> 2;
+			case 10 -> 3; // Q2_K
+			case 11 -> 4; // Q3_K
+			case 8 -> 5;  // Q8_0
+			case 2 -> 6;  // Q4_0
 			default -> throw new IllegalArgumentException("No decode batch kernel for GGUF tensor type " + quantType);
 		};
 	}
@@ -170,7 +174,7 @@ final class BatchedDecodeKernels {
 			throw new IllegalStateException("DeviceQ4KMatrix is closed");
 		int rows = A.rows();
 		int cols = A.cols();
-		QuantizationLayout.require(A.quantType()).validateMatrix(rows, cols);
+		MmqLayout.require(A.quantType()).validateMatrix(rows, cols);
 		if (batch <= 0)
 			throw new IllegalArgumentException("batch must be positive: " + batch);
 		if (ldc < rows)

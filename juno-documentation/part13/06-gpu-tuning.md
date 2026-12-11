@@ -21,7 +21,7 @@ example for a CPU-parity baseline or to find which setting a problem follows.
 | Setting | What `auto` does | Why you would change it |
 |---|---|---|
 | `--gpu-layers` | Uploads layers until the memory left would not hold the forward pass's buffers | A model larger than the card: choose the split yourself. `0` keeps every layer on the CPU |
-| `--mmq` | Keeps Q4_K/Q5_K/Q6_K weights packed on the device when the CUDA kernel loads | `off` for an FP16-weight comparison run; it uses more device memory |
+| `--mmq` | Keeps Q2_K to Q6_K, Q8_0 and Q4_0 weights packed on the device when the CUDA kernels load | `off` for an FP16-weight comparison run; it uses more device memory |
 | `--gpu-attention` | Runs attention on the device over a copy of the KV | `off` for output identical to the CPU path, or to save the KV copy's memory |
 | `--gpu-residency` | Runs whole decode layers on the device | `off` to compare against the op-at-a-time path |
 

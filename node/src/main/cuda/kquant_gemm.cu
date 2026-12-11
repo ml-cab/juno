@@ -4,7 +4,8 @@
  *
  * Y[c][r] = sum_k A[r][k] * x[c][k] for a batch of activation rows x already
  * packed as Q8_1 (row c's blocks at c * cols/32), by the GEMV module's
- * quantize_q8_1 from FP32 or by quantize_q8_1_half below from FP16. The packed Q4_K / Q5_K / Q6_K weights are never expanded to
+ * quantize_q8_1 from FP32 or by quantize_q8_1_half below from FP16. The packed Q4_K / Q5_K / Q6_K weights (and
+ * Q2_K, Q3_K, Q8_0, Q4_0, in the device layouts of mmq_lanes.cuh) are never expanded to
  * floating point in device memory: each block unpacks one 256-element
  * super-block of its weight rows into int8 in shared memory, integer-dots it
  * against the Q8_1 activations with __dp4a, and folds the per-sub-block scales
@@ -25,7 +26,10 @@
  *   - Q4_K / Q5_K sub-blocks are 32 elements with a scale and a min:
  *       d*sc*d8*dot(q, q8) - dmin*mn*d8*sum(q8)
  *     Q6_K sub-blocks are 16 elements with a signed scale and no min, so each
- *     32-element Q8_1 block takes two half dots.
+ *     32-element Q8_1 block takes two half dots; Q3_K the same. Q2_K's 16-element
+ *     sub-blocks add a min each: two half dots less two half sums of the Q8_1 block.
+ *     Q8_0 is the affine form with a zero min, Q4_0 with the min 8d (w = d*q - 8d);
+ *     both take eight 32-element blocks as one 256-element super-block.
  *
  * Compile (Pascal+ reference SKU - sm_61 for hardware dp4a):
  *   nvcc -ptx -arch=compute_61 -O3 \
@@ -47,6 +51,10 @@
 #define KG_Q4K 0
 #define KG_Q5K 1
 #define KG_Q6K 2
+#define KG_Q2K 3
+#define KG_Q3K 4
+#define KG_Q80 5
+#define KG_Q40 6
 
 static __device__ __forceinline__ int dp4a(int a, int b, int c) {
 #if __CUDA_ARCH__ >= 610
@@ -63,6 +71,12 @@ static __device__ __forceinline__ int dp4a(int a, int b, int c) {
 static __device__ __forceinline__ uint32_t byte_of(uint32_t w, int k) {
     return (w >> (8 * k)) & 0xFFu;
 }
+
+static __device__ __forceinline__ float q8_scale(const uint8_t* blk) {
+    return __half2float(*reinterpret_cast<const half*>(blk));
+}
+
+#include "mmq_lanes.cuh"
 
 /* As q4k_gemv.cu: d, dmin and the (scale, min) pairs of sub-blocks 2g and 2g+1. */
 static __device__ __forceinline__ void kq_affine_scales(uint4 hdr, int g,
@@ -102,6 +116,14 @@ static __device__ __forceinline__ void store8(int* dst, const uint32_t* v) {
     reinterpret_cast<int4*>(dst)[1] = make_int4((int)v[4], (int)v[5], (int)v[6], (int)v[7]);
 }
 
+/* As load8, from a 4-byte aligned address (Q2_K blocks, and the Q8_0 / Q4_0 32-weight blocks). */
+static __device__ __forceinline__ void load8w(const uint8_t* src, uint32_t* v) {
+    const uint32_t* p = reinterpret_cast<const uint32_t*>(src);
+#pragma unroll
+    for (int i = 0; i < 8; i++)
+        v[i] = p[i];
+}
+
 static __device__ __forceinline__ void load8(const uint8_t* src, uint32_t* v) {
     const uint4 a = reinterpret_cast<const uint4*>(src)[0];
     const uint4 b = reinterpret_cast<const uint4*>(src)[1];
@@ -120,9 +142,67 @@ static __device__ __forceinline__ void load8(const uint8_t* src, uint32_t* v) {
  */
 template <int TYPE>
 static __device__ __forceinline__ void unpack_weights(const uint8_t* __restrict__ blk, int t,
-        int* wq, float2* ws) {
+        int* wq, float2* ws, float2* wm) {
     uint32_t lo[8], hi[8];
-    if (TYPE == KG_Q6K) {
+    if (TYPE == KG_Q2K || TYPE == KG_Q3K) {
+        /* Sub-blocks 2t and 2t + 1 = half n, shifts 2j for j = 2p, 2p + 1; two 16-weight scales each. */
+        const int n = t >> 1, p = t & 1;
+        uint32_t q[8], hm[8];
+        if (TYPE == KG_Q2K) {
+            load8w(blk + 16 + 32 * n, q);
+        } else {
+            load8(blk + 32 + 32 * n, q);
+            load8(blk, hm);
+        }
+#pragma unroll
+        for (int jj = 0; jj < 2; jj++) {
+            const int j = 2 * p + jj, sh = 2 * j;
+            uint32_t* v = jj == 0 ? lo : hi;
+#pragma unroll
+            for (int i = 0; i < 8; i++) {
+                const uint32_t q2 = (q[i] >> sh) & 0x03030303u;
+                v[i] = TYPE == KG_Q2K ? q2
+                     : (uint32_t)__vsubss4((int)(q2 | (((hm[i] >> (4 * n + j)) & 0x01010101u) << 2)), 0x04040404);
+            }
+        }
+        store8(wq + 16 * t, lo);
+        store8(wq + 16 * t + 8, hi);
+        if (TYPE == KG_Q2K) {
+            const uint32_t sc = *reinterpret_cast<const uint32_t*>(blk + 4 * t);
+            const float d = mmq_half(blk + 80), dmin = mmq_half(blk + 82);
+            ws[2 * t]     = make_float2(d * (float)(byte_of(sc, 0) & 15), d * (float)(byte_of(sc, 1) & 15));
+            ws[2 * t + 1] = make_float2(d * (float)(byte_of(sc, 2) & 15), d * (float)(byte_of(sc, 3) & 15));
+            wm[2 * t]     = make_float2(dmin * (float)(byte_of(sc, 0) >> 4), dmin * (float)(byte_of(sc, 1) >> 4));
+            wm[2 * t + 1] = make_float2(dmin * (float)(byte_of(sc, 2) >> 4), dmin * (float)(byte_of(sc, 3) >> 4));
+        } else {
+            const uint32_t sc = q3k_scale_word(blk + 96, t);
+            const float d = mmq_half(blk + 108);
+            ws[2 * t]     = make_float2(d * (float)((int)byte_of(sc, 0) - 32), d * (float)((int)byte_of(sc, 1) - 32));
+            ws[2 * t + 1] = make_float2(d * (float)((int)byte_of(sc, 2) - 32), d * (float)((int)byte_of(sc, 3) - 32));
+        }
+    } else if (TYPE == KG_Q80 || TYPE == KG_Q40) {
+        /* 32-weight blocks 2t and 2t + 1 of the super-block. */
+#pragma unroll
+        for (int jj = 0; jj < 2; jj++) {
+            uint32_t* v = jj == 0 ? lo : hi;
+            const uint8_t* bp = blk + (TYPE == KG_Q80 ? 36 : 20) * (2 * t + jj);
+            const float d = mmq_half(bp);
+            if (TYPE == KG_Q80) {
+                load8w(bp + 4, v);
+                ws[2 * t + jj] = make_float2(d, 0.f);
+            } else {
+                const uint32_t* q = reinterpret_cast<const uint32_t*>(bp + 4);
+#pragma unroll
+                for (int i = 0; i < 4; i++) {
+                    v[i] = q[i] & 0x0F0F0F0Fu;
+                    v[4 + i] = (q[i] >> 4) & 0x0F0F0F0Fu;
+                }
+                ws[2 * t + jj] = make_float2(d, 8.f * d);
+            }
+        }
+        store8(wq + 16 * t, lo);
+        store8(wq + 16 * t + 8, hi);
+    } else if (TYPE == KG_Q6K) {
         const int n = t >> 1, p = t & 1;
         uint32_t ql[8], qh[8];
         load8(blk + 64 * n + 32 * p, ql);
@@ -215,12 +295,18 @@ static __device__ __forceinline__ void kq_gemm(
         int rows, int cols, int batch, int ldc) {
     constexpr int TN = NC * KG_WARPS;
     constexpr int BLOCK_BYTES = TYPE == KG_Q4K ? Q4K_BLOCK_BYTES
-                              : TYPE == KG_Q5K ? Q5K_BLOCK_BYTES : Q6K_SLOT_BYTES;
+                              : TYPE == KG_Q5K ? Q5K_BLOCK_BYTES
+                              : TYPE == KG_Q6K ? Q6K_SLOT_BYTES
+                              : TYPE == KG_Q2K ? MMQ_Q2K_SLOT
+                              : TYPE == KG_Q3K ? MMQ_Q3K_SLOT
+                              : TYPE == KG_Q80 ? MMQ_Q80_SLOT : MMQ_Q40_SLOT;
 
     __shared__ __align__(16) int wq[KG_TILE_ROWS * KG_W_STRIDE];
     __shared__ __align__(16) float2 ws[KG_TILE_ROWS * KG_S_STRIDE];
     __shared__ __align__(16) int xq[TN * 64];
     __shared__ __align__(16) float2 xds[TN * 8];
+    /* Q2_K's per-half minimums, the second scale pair of each sub-block; one unused slot for every other type. */
+    __shared__ __align__(16) float2 wm[TYPE == KG_Q2K ? KG_TILE_ROWS * KG_S_STRIDE : 1];
 
     const int tid = (int)threadIdx.x;
     const int lane = tid & 31;
@@ -249,9 +335,14 @@ static __device__ __forceinline__ void kq_gemm(
         /* ── load: weights ── */
         int* wdst = wq + ur * KG_W_STRIDE;
         float2* sdst = ws + ur * KG_S_STRIDE;
+        float2* mdst = TYPE == KG_Q2K ? wm + ur * KG_S_STRIDE : wm;
         if (urow < rows) {
-            unpack_weights<TYPE>(wrow + (size_t)sb * BLOCK_BYTES, ut, wdst, sdst);
+            unpack_weights<TYPE>(wrow + (size_t)sb * BLOCK_BYTES, ut, wdst, sdst, mdst);
         } else {
+            if (TYPE == KG_Q2K) {
+                mdst[2 * ut] = make_float2(0.f, 0.f);
+                mdst[2 * ut + 1] = make_float2(0.f, 0.f);
+            }
             const uint32_t z[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
             store8(wdst + 16 * ut, z);
             store8(wdst + 16 * ut + 8, z);
@@ -305,7 +396,18 @@ static __device__ __forceinline__ void kq_gemm(
                 const int4 x0 = reinterpret_cast<const int4*>(xq + c * 64 + 8 * j)[0];
                 const int4 x1 = reinterpret_cast<const int4*>(xq + c * 64 + 8 * j)[1];
                 const float2 xd = xds[c * 8 + j];
-                if (TYPE == KG_Q6K) {
+                if (TYPE == KG_Q2K) {
+                    const int4 ones = make_int4(0x01010101, 0x01010101, 0x01010101, 0x01010101);
+                    const float s0 = (float)dot4(ones, x0, 0), s1 = (float)dot4(ones, x1, 0);
+                    const float2 ma = wm[lane * KG_S_STRIDE + j];
+                    const float2 mb = wm[(lane + 32) * KG_S_STRIDE + j];
+                    const float da = sa.x * (float)dot4(a0, x0, 0) + sa.y * (float)dot4(a1, x1, 0)
+                                   - ma.x * s0 - ma.y * s1;
+                    const float db = sb2.x * (float)dot4(b0, x0, 0) + sb2.y * (float)dot4(b1, x1, 0)
+                                   - mb.x * s0 - mb.y * s1;
+                    acc[0][k] += xd.x * da;
+                    acc[1][k] += xd.x * db;
+                } else if (TYPE == KG_Q6K || TYPE == KG_Q3K) {
                     const float da = sa.x * (float)dot4(a0, x0, 0) + sa.y * (float)dot4(a1, x1, 0);
                     const float db = sb2.x * (float)dot4(b0, x0, 0) + sb2.y * (float)dot4(b1, x1, 0);
                     acc[0][k] += xd.x * da;
@@ -351,3 +453,15 @@ KG_ENTRY(q5k_gemm_64, KG_Q5K, 8)
 KG_ENTRY(q6k_gemm_16, KG_Q6K, 2)
 KG_ENTRY(q6k_gemm_32, KG_Q6K, 4)
 KG_ENTRY(q6k_gemm_64, KG_Q6K, 8)
+KG_ENTRY(q2k_gemm_16, KG_Q2K, 2)
+KG_ENTRY(q2k_gemm_32, KG_Q2K, 4)
+KG_ENTRY(q2k_gemm_64, KG_Q2K, 8)
+KG_ENTRY(q3k_gemm_16, KG_Q3K, 2)
+KG_ENTRY(q3k_gemm_32, KG_Q3K, 4)
+KG_ENTRY(q3k_gemm_64, KG_Q3K, 8)
+KG_ENTRY(q8_0_gemm_16, KG_Q80, 2)
+KG_ENTRY(q8_0_gemm_32, KG_Q80, 4)
+KG_ENTRY(q8_0_gemm_64, KG_Q80, 8)
+KG_ENTRY(q4_0_gemm_16, KG_Q40, 2)
+KG_ENTRY(q4_0_gemm_32, KG_Q40, 4)
+KG_ENTRY(q4_0_gemm_64, KG_Q40, 8)

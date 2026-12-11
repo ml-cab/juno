@@ -18,6 +18,9 @@
  *   Q6_K: two 128-element halves n; ql[64n + l] low/high nibbles + 2 qh bits
  *   give elements 128n + l, +32, +64, +96 with int8 scales sc[8n + l/16 + {0,2,4,6}].
  *
+ * Q2_K, Q3_K, Q8_0 and Q4_0 (q2k_gemv, q3k_gemv, q8_0_gemv, q4_0_gemv) take the same mapping, one lane per
+ * 32-weight Q8_1 block, with their per-lane arithmetic in mmq_lanes.cuh (layouts there).
+ *
  * Mapping (Pascal decode, ncols=1):
  *   - 128 threads = 4 warps per block; warps cooperate on one output row
  *     (split the K super-blocks). 16 super-blocks in flight per iteration.
@@ -32,6 +35,7 @@
  *     -o ../resources/cab/ml/juno/node/q4k_gemv.ptx q4k_gemv.cu
  */
 #include "kquant_gemv.cuh"
+#include "mmq_lanes.cuh"
 
 // ───────────────────────────── Q8_1 quantize ─────────────────────────────
 
@@ -366,5 +370,98 @@ q6k_dequant_to_fp16(
     float sc = (float)(int8_t)blk[scIdx];
     float val = d * sc * (float)q;
 
+    out[(size_t)row * cols + (size_t)b * 256 + e] = __float2half(val);
+}
+
+// ───────────────────── Q2_K, Q3_K, Q8_0, Q4_0 (per-lane arithmetic in mmq_lanes.cuh) ─────────────────────
+
+template <int T>
+static __device__ __forceinline__ void mmq_gemv(
+        const uint8_t* __restrict__ A, const uint8_t* __restrict__ xq8, float* __restrict__ y, int rows, int cols) {
+    const int tid = (int)threadIdx.x;
+    const int lane = tid & 31;
+    const int warp = tid >> 5;
+    const int row = (int)blockIdx.x;
+    if (row >= rows)
+        return;
+    const int nb = cols >> 8;
+    const uint8_t* rp = A + (size_t)row * ((size_t)nb * mmq_slot_bytes<T>());
+    const int quarter = lane >> 3;
+    const int l = lane & 7;
+    float acc = 0.f;
+    for (int b = warp * 4 + quarter; b < nb; b += 16) {
+        MmqLane w;
+        mmq_lane_load<T>(rp, b, l, w);
+        acc += mmq_lane_dot<T>(w, q8_block(xq8, b * 8 + l));
+    }
+    reduce_and_store(acc, lane, warp, row, rows, y);
+}
+
+#define MMQ_GEMV_ENTRY(name, T) \
+    extern "C" __global__ void __launch_bounds__(KQ_WARPS * 32) \
+    name(const uint8_t* __restrict__ A, const uint8_t* __restrict__ xq8, float* __restrict__ y, int rows, int cols) { \
+        mmq_gemv<T>(A, xq8, y, rows, cols); \
+    }
+
+MMQ_GEMV_ENTRY(q2k_gemv, MMQ_Q2K)
+MMQ_GEMV_ENTRY(q3k_gemv, MMQ_Q3K)
+MMQ_GEMV_ENTRY(q8_0_gemv, MMQ_Q80)
+MMQ_GEMV_ENTRY(q4_0_gemv, MMQ_Q40)
+
+/*
+ * Dequant to FP16 for the four, as the K-quant dequant kernels above: one block per (row, super-block), one thread
+ * per weight, the reference formulas (GgufReader / GgufLegacyQuantCodec), each operation rounded as written.
+ */
+extern "C" __global__ void
+q2k_dequant_to_fp16(const uint8_t* __restrict__ A, half* __restrict__ out, int rows, int cols) {
+    const int row = (int)blockIdx.x, b = (int)blockIdx.y, nb = cols >> 8;
+    if (row >= rows || b >= nb)
+        return;
+    const int e = (int)threadIdx.x;
+    const uint8_t* blk = A + (size_t)row * nb * MMQ_Q2K_SLOT + (size_t)b * MMQ_Q2K_SLOT;
+    const int n = e >> 7, k = e & 127, j = k >> 5, h = (k >> 4) & 1, i = k & 15;
+    const int q = (blk[16 + 32 * n + 16 * h + i] >> (2 * j)) & 3;
+    const int sc = blk[8 * n + 2 * j + h];
+    const float val = mmq_half(blk + 80) * (float)(sc & 15) * (float)q - mmq_half(blk + 82) * (float)(sc >> 4);
+    out[(size_t)row * cols + (size_t)b * 256 + e] = __float2half(val);
+}
+
+extern "C" __global__ void
+q3k_dequant_to_fp16(const uint8_t* __restrict__ A, half* __restrict__ out, int rows, int cols) {
+    const int row = (int)blockIdx.x, b = (int)blockIdx.y, nb = cols >> 8;
+    if (row >= rows || b >= nb)
+        return;
+    const int e = (int)threadIdx.x;
+    const uint8_t* blk = A + (size_t)row * nb * MMQ_Q3K_SLOT + (size_t)b * MMQ_Q3K_SLOT;
+    const int n = e >> 7, k = e & 127, j = k >> 5, h = (k >> 4) & 1, i = k & 15;
+    const int low2 = (blk[32 + 32 * n + 16 * h + i] >> (2 * j)) & 3;
+    const int bit = (blk[16 * h + i] >> (4 * n + j)) & 1;
+    const int s = 8 * n + 2 * j + h;
+    const int sc = (int)byte_of(q3k_scale_word(blk + 96, s >> 2), s & 3) - 32;
+    const float val = mmq_half(blk + 108) * (float)sc * (float)((low2 | bit << 2) - 4);
+    out[(size_t)row * cols + (size_t)b * 256 + e] = __float2half(val);
+}
+
+extern "C" __global__ void
+q8_0_dequant_to_fp16(const uint8_t* __restrict__ A, half* __restrict__ out, int rows, int cols) {
+    const int row = (int)blockIdx.x, b = (int)blockIdx.y, nb = cols >> 8;
+    if (row >= rows || b >= nb)
+        return;
+    const int e = (int)threadIdx.x;
+    const uint8_t* blk = A + (size_t)row * nb * MMQ_Q80_SLOT + (size_t)b * MMQ_Q80_SLOT + 36 * (e >> 5);
+    const float val = mmq_half(blk) * (float)(int8_t)blk[4 + (e & 31)];
+    out[(size_t)row * cols + (size_t)b * 256 + e] = __float2half(val);
+}
+
+extern "C" __global__ void
+q4_0_dequant_to_fp16(const uint8_t* __restrict__ A, half* __restrict__ out, int rows, int cols) {
+    const int row = (int)blockIdx.x, b = (int)blockIdx.y, nb = cols >> 8;
+    if (row >= rows || b >= nb)
+        return;
+    const int e = (int)threadIdx.x;
+    const uint8_t* blk = A + (size_t)row * nb * MMQ_Q40_SLOT + (size_t)b * MMQ_Q40_SLOT + 20 * (e >> 5);
+    const int i = e & 31;
+    const int q = i < 16 ? (blk[4 + i] & 15) : (blk[4 + i - 16] >> 4);
+    const float val = (float)(q - 8) * mmq_half(blk);
     out[(size_t)row * cols + (size_t)b * 256 + e] = __float2half(val);
 }

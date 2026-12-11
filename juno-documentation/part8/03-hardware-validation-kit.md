@@ -26,9 +26,9 @@ Juno's own CUDA and ROCm probe), and lists each probe as runnable or not, with t
 | Suite | Contents | Downloads |
 |---|---|---|
 | `quick` | TinyLlama 1.1B: environment, live checks, consistency, grammar, long prompt, CPU hot path, quality, throughput readings, load time and memory with weights read and mapped, GPU residency and packed K-quant, the launcher; all-MiniLM-L6-v2: the embedding model probe | 661 MiB |
-| `cpu` | Every CPU probe on the kit's models: unit tests, live checks per family, tools, context policy, schedules, LoRA train, play and merge, vision, the three embedding models (`embed.*`), load time and memory with weights read and mapped (`cpu.mapped-load.*`) | about 12 GiB |
-| `gpu` | The same surfaces on the GPU, and the `gpu` and `rocm` unit-test groups | about 12 GiB |
-| `all` | `cpu` and `gpu` | about 12 GiB |
+| `cpu` | Every CPU probe on the kit's models: unit tests, live checks per family, tools, context policy, schedules, LoRA train, play and merge, vision, the three embedding models (`embed.*`), load time and memory with weights read and mapped (`cpu.mapped-load.*`), live checks and quality on Llama-3.2-1B in Q4_0, Q4_1, Q5_0 and Q5_1, live checks on Llama-3.2-1B in the nine IQ formats | about 20 GiB |
+| `gpu` | The same surfaces on the GPU, the `gpu` and `rocm` unit-test groups, and the mean NLL on CUDA against the CPU (`gpu.quality.*`) of the Llama-3.2-1B block-format files and its IQ4_XS and IQ4_NL files | about 16.5 GiB |
+| `all` | `cpu` and `gpu` | about 20 GiB |
 | `custom` | `--probes id,...` | as needed |
 
 `--plan` prints the expected time for the machine it runs on before anything starts.
@@ -58,7 +58,9 @@ host's "Other load" line: CPU and GPU averaged over the probes' time, memory the
 median. A probe during which another program used the GPU names the GPU amounts beside its
 warning.
 
-Models are the six of the kit's list, fetched and verified by Juno's model store
+Models are the kit's list (five text-generation models, Llama-3.2-1B in the four 32-weight block
+formats Q4_0, Q4_1, Q5_0 and Q5_1 and in the nine IQ formats IQ1_S to IQ4_NL (the IQ2_S weights from the
+IQ2_M file), a vision model and three embedding models), fetched and verified by Juno's model store
 ([Chapter 3.11](#ch-3-11)): each is one file in a model repository (the default, `HF`, is the
 Hugging Face Hub), pinned to a commit, a size and a SHA-256; the default model is TinyLlama 1.1B
 Chat Q4_K_M. `./juno-kit.sh --list` shows every model with its repository and download URL and
