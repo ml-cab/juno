@@ -36,22 +36,27 @@ juno.bat test --model-path models\model.gguf
 The `node` module's tests run with `--add-modules jdk.incubator.vector`, which the CPU integer
 kernels need; the build configures this. A test run without it exercises the float kernels.
 
-## Smoke tests on real models
+## Feature checks on real models
 
-End-to-end smoke scripts drive a real server over REST and compare replies, memory and refusals
-across settings. They live in the public [`juno-test-kit`](https://github.com/ml-cab/juno-test-kit)
-repository under `scripts/performance-tests/`:
+End-to-end checks that drive a real server over REST and compare replies, memory and refusals
+across settings are probes of the hardware validation kit ([Chapter 8.3](#ch-8-3)), in the public
+[`juno-test-kit`](https://github.com/ml-cab/juno-test-kit) repository. A probe whose id starts with
+`gpu.` is the same check on the GPU.
 
-| Script | What it checks |
+| Probe | What it checks |
 |---|---|
-| `smoke-consistency.sh` | Replies across surfaces and settings agree |
-| `smoke-long-prompt-prefill.sh` | Long prompts (128, 512, 2048 tokens) on both schedules: HTTP 200, prompt length, streamed text equals unstreamed text; optionally identical greedy answers against an earlier build (`--baseline-jar`) |
-| `smoke-kv-cache.sh` | Shared prompts, idle page reclaim, and a session saved, the server killed, and the session restored on the other schedule (`--gpu` for CUDA) |
-| `smoke-gpu-residency.sh` | The device-resident decode region against `--gpu-residency off`: greedy output, notices, and device memory per request; then cluster mode, pipeline and tensor (CUDA) |
+| `consistency.tinyllama` | Static batching and sessions give the replies of single requests; unsupported architectures are refused |
+| `long-prompt.*` | Prompts of 128, 512 and 2048 tokens on both schedules: streamed text equal to blocking text |
+| `session.save-restore.*` | A session saved after its first turn and restored in a new JVM gives the uninterrupted second turn |
+| `schedule.tinyllama` | Static against continuous: blocking, streamed and prefix-reuse replies, and idle KV pages reclaimed with replies unchanged |
+| `gpu.residency.tinyllama` | The device-resident decode region against `--gpu-residency off`: greedy output, notices, device memory |
+| `grammar.tinyllama`, `tools.qwen2.5-3b` | Constrained decoding and tool calling, and their refusals |
+| `context-policy.*` | Context shift opt-in, the decode-time shift and the limit error |
+| `cpu.hot-path.*`, `gpu.packed-kquant.*` | The CPU integer kernels and the packed K-quant matmul |
 
-The same folder holds smoke scripts for the other feature areas (`smoke-grammar.sh`,
-`smoke-tools.sh`, `smoke-context-policy.sh`, `smoke-cpu-kernels.sh`, `smoke-cpu-hot-path.sh`,
-`smoke-packed-kquant-matmul.sh`); each prints its usage with `--help`.
+One probe runs alone with `./juno-kit.sh --probes <id> --yes`; `--plan` first shows what would run.
+The regression gates that compare two builds are scripts in the same repository, under
+`scripts/gate/` ([Chapter 7.2](#ch-7-2)).
 
 ## See also
 
