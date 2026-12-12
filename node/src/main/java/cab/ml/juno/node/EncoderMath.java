@@ -143,32 +143,25 @@ final class EncoderMath {
 	 * in place on {@code x}.
 	 */
 	static void addAndNorm(float[][] x, float[][] delta, float[] weight, float[] bias, float eps) {
-		for (int i = 0; i < x.length; i++) {
+		CpuThreads.forEach(x.length, i -> {
 			float[] row = x[i];
 			float[] d = delta[i];
 			for (int c = 0; c < row.length; c++)
 				row[c] += d[c];
 			x[i] = Phi2TransformerHandler.layerNorm(row, weight, bias, eps);
-		}
+		});
 	}
 
 	/**
-	 * {@code Y = W X + b} for every row of {@code x}: one batched pass over the weight
-	 * ({@link Phi2TransformerHandler#sgemmQuantBatch}: weight-stationary for Q8_0, the integer GEMM where the
-	 * CPU kernels apply, per row otherwise).
-	 *
-	 * @param w    {@code [rows][cols]} weight in any GGUF type the CPU matmul reads
-	 * @param bias {@code [rows]}, or {@code null}
-	 * @return {@code [x.length][rows]}
+	 * GELU ({@link Phi2TransformerHandler#gelu}, tanh form in double) in place on every value, rows spread over the
+	 * CPU pool; each value is the same function of itself, so the result does not depend on the thread count.
 	 */
-	static float[][] linear(GgufReader.QuantizedTensor w, float[][] x, int rows, int cols, float[] bias) {
-		float[][] y = new float[x.length][rows];
-		Phi2TransformerHandler.sgemmQuantBatch(w, x, y, 0, rows, cols);
-		if (bias != null)
-			for (float[] row : y)
-				for (int r = 0; r < rows; r++)
-					row[r] += bias[r];
-		return y;
+	static void geluInPlace(float[][] u) {
+		CpuThreads.forEach(u.length, i -> {
+			float[] row = u[i];
+			for (int c = 0; c < row.length; c++)
+				row[c] = Phi2TransformerHandler.gelu(row[c]);
+		});
 	}
 
 	/**

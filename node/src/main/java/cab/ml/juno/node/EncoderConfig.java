@@ -67,12 +67,21 @@ public record EncoderConfig(String architecture, int layers, int width, int head
 		if (!(eps > 0f))
 			throw new UnsupportedModelException("Missing or invalid " + p + "attention.layer_norm_epsilon");
 		long poolingType = r.metaLong(p + "pooling_type", -1);
-		PoolingMode pooling = switch ((int) poolingType) {
-		case 1 -> PoolingMode.MEAN;
-		case 2 -> PoolingMode.CLS;
-		default -> throw new UnsupportedModelException(p + "pooling_type " + poolingType
-				+ " is not supported (1 mean, 2 cls)");
-		};
+		PoolingMode pooling;
+		if (RerankEncoder.isReranker(r)) {
+			// a cross-encoder's head reads the first token, whatever pooling the file names (often none)
+			if (poolingType != -1 && poolingType != 0 && poolingType != 2 && poolingType != 4)
+				throw new UnsupportedModelException(p + "pooling_type " + poolingType
+						+ " on a reranker is not supported (absent, 0 none, 2 cls, 4 rank)");
+			pooling = PoolingMode.CLS;
+		} else {
+			pooling = switch ((int) poolingType) {
+			case 1 -> PoolingMode.MEAN;
+			case 2 -> PoolingMode.CLS;
+			default -> throw new UnsupportedModelException(p + "pooling_type " + poolingType
+					+ " is not supported (1 mean, 2 cls)");
+			};
+		}
 		int types = (int) r.metaLong("tokenizer.ggml.token_type_count", 2);
 		if (types < 1)
 			throw new UnsupportedModelException("tokenizer.ggml.token_type_count " + types + " is below 1");

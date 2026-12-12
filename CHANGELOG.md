@@ -1,5 +1,37 @@
 ## Status 
 
+**Session 163** - Cross-encoder scoring and the Unigram tokenizer in the engine; exact, faster text encoders
+
+- **Unigram tokenizer.** Vocabularies declared `tokenizer.ggml.model = t5` (the XLM-RoBERTa family) are read by
+  `UnigramTokenizer`: the file's precompiled character map (`PrecompiledCharsmap`), whitespace handling as the
+  file declares it, and best-path segmentation over the piece scores, with consecutive unknown code points merged
+  into one unknown token. `PairTokenizer.encodePair` builds a cross-encoder's query/document input,
+  `<s> q </s></s> d </s>`. `GgufTokenizer` refuses these vocabularies instead of reading them as SentencePiece BPE.
+- **Cross-encoders.** A `bert` file with a classification head (`cls.output.weight`) loads as a reranker:
+  `RerankEncoder.score(pairs)` returns one relevance logit per query/document pair (`RerankHead`: dense layer and
+  tanh when present, then the output layer). Checked on bge-reranker-base, bge-reranker-v2-m3 and
+  jina-reranker-v2-base-multilingual, whose fused Q/K/V weights and one-row token-type table the `bert` encoder
+  now reads. `TextEncoders.load` refuses a reranker, which produces no embeddings. No endpoint serves rerankers
+  yet.
+- **Text encoders.** Encoders keep their weights as float (`EncoderWeight`) and multiply in float
+  (`EncoderGemm`), with GELU, the SiLU gate and the post-norm steps spread over the CPU pool: embeddings are
+  faster on the CPU, match a float64 reference implementation (cosine 1.000000 on nomic-embed-text, bge-small and
+  all-MiniLM), and no longer depend on `-Djuno.cpu.integerKernels` or on the first call running before JIT
+  compilation. The cost is memory: four bytes per weight (nomic-embed-text about 590 MB of heap, within the
+  store's 1 GB). The token table is read one row at a time from the file's bytes (`EmbeddingRows`), so a
+  250k-piece vocabulary is not expanded to float.
+- **Version.** The release branch builds as 0.1.3 (every module, `juno-bom`).
+- Tests: `UnigramTokenizerTest` (segmentation, unknown runs, both whitespace modes, user-defined pieces,
+  invalid bytes, pair form, a hand-built character map), `UnigramTokenizerParityLiveTest` (token ids equal to a
+  second engine's on 18 pairs per model, long pairs at the context limit included, and character-map texts),
+  `GgufTokenizerUnigramRefusalTest`, `RerankEncoderTest` (head against a double-precision reference, fused and
+  separate Q/K/V equal, batch equal to single, refusals), `RerankParityLiveTest` (scores within 0.001 of the
+  score range of a float64 reference, document order equal to it and to a second engine), `EncoderGemmTest`
+  (ragged shapes against a double reference; each row bit-identical alone, in any batch position, on one thread
+  and before and after JIT compilation); `EncoderParityLiveTest` now holds every encoder to cosine 0.9999.
+
+---
+
 **Session 162** - Several choices (`n`) and token bias (`logit_bias`) on every generating surface
 
 - **Token bias.** `logit_bias` on `/v1/chat/completions`, `sampling.logitBias` on `/v1/inference` and
