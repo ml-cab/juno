@@ -230,6 +230,45 @@ class ThreeNodeClusterIT {
 		}
 	}
 
+	@Test
+	@Order(10)
+	@DisplayName("logit_bias -100 on the greedy token changes the first token on the gRPC pipeline")
+	void logitBiasBansTheGreedyTokenOnTheCluster() {
+		SamplingParams greedy = SamplingParams.deterministic().withMaxTokens(2);
+		List<ChatMessage> prompt = List.of(ChatMessage.user("Bias me."));
+
+		GenerationResult plain = generationLoop.generate(
+				InferenceRequest.of("tinyllama", prompt, greedy, RequestPriority.NORMAL), TokenConsumer.discard());
+		assertThat(plain.tokenIds()).isNotEmpty();
+		int banned = plain.tokenIds().get(0);
+
+		GenerationResult biased = generationLoop.generate(InferenceRequest.of("tinyllama", prompt,
+				greedy.withLogitBias(java.util.Map.of(banned, -100f)), RequestPriority.NORMAL),
+				TokenConsumer.discard());
+
+		assertThat(biased.tokenIds()).isNotEmpty();
+		assertThat(biased.tokenIds().get(0)).isNotEqualTo(banned);
+	}
+
+	@Test
+	@Order(11)
+	@DisplayName("n = 2 with a seed gives two choices on the gRPC pipeline, each equal to its single request")
+	void twoChoicesOnTheCluster() {
+		SamplingParams seeded = SamplingParams.defaults().withMaxTokens(4).withSeed(11L);
+		InferenceRequest base = InferenceRequest.of("tinyllama", List.of(ChatMessage.user("Two answers, please.")),
+				seeded, RequestPriority.NORMAL);
+
+		List<GenerationResult> choices = cab.ml.juno.coordinator.ChoiceFanOut.run(scheduler,
+				cab.ml.juno.coordinator.ChoiceFanOut.requests(base, 2));
+
+		assertThat(choices).hasSize(2);
+		for (int i = 0; i < 2; i++) {
+			GenerationResult single = scheduler.submitAndWait(InferenceRequest.of("tinyllama", base.messages(),
+					seeded.withSeed(11L + i), RequestPriority.NORMAL));
+			assertThat(choices.get(i).tokenIds()).as("choice " + i).isEqualTo(single.tokenIds());
+		}
+	}
+
 	// ── Helper ────────────────────────────────────────────────────────────────
 
 	private static int argmax(float[] logits) {

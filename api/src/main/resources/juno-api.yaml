@@ -66,12 +66,12 @@ info:
     | min_tokens              | sampling.minTokens                | 0–maxTokens; default 0 (model may stop) |
     | frequency_penalty       | sampling.repetitionPenalty        | OpenAI range −2..2; mapped: 1 + penalty/2 (0→1.0, 2→2.0) |
     | stream                  | (route selection)                 | false → blocking JSON; true → SSE chunks|
-    | n                       | —                                 | Only n=1 is supported; other values are rejected with 400 |
+    | n                       | ChoiceFanOut (choices[i])         | 1..--max-choices (default 16); choice i uses seed+i; with x_juno_session_id -> 400 |
     | stop                    | sampling.stopStrings / stopTokenIds | Honored (string or ≤4 strings); finish_reason=stop |
     | presence_penalty        | sampling.presencePenalty          | Honored (−2..2); OpenAI-style presence penalty |
     | seed                    | sampling.seed                     | Honored; seeds stochastic sampling RNG |
     | response_format         | sampling.grammar                  | text/absent unconstrained; json_object and json_schema constrain decode; unsupported schema → 400 |
-    | logit_bias              | —                                 | Not implemented; silently ignored |
+    | logit_bias              | sampling.logitBias                | Honored; token id -> bias in -100..100 (-100 bans the token); ids below the vocabulary size; at most --max-bias-entries entries (default 300; 0 = off); invalid -> 400 |
     | user                    | —                                 | Not implemented; silently ignored |
 
     ## Field mapping — response
@@ -884,11 +884,20 @@ components:
         n:
           type: integer
           minimum: 1
-          maximum: 1
+          maximum: 16
           default: 1
           description: |
-            Number of completions to generate. Juno only supports n=1. Any
-            value other than 1 results in a 400 error.
+            Number of independent choices to generate for the prompt, returned
+            as `choices[i]` with `index` i. The maximum is the server's
+            `--max-choices` (default 16; `1` turns n above 1 off); above it, or
+            n above 1 together with `x_juno_session_id`, is a 400 with
+            `param: n`. With `seed` s, choice i is sampled with seed s + i, so
+            it equals a single request with that seed. `usage.prompt_tokens`
+            counts the prompt once; `completion_tokens` is the sum over the
+            choices. `response_format`, tools and `logit_bias` apply to each
+            choice. Streaming chunks carry `choices[0].index` = i, in the
+            server's `--choices-stream` order (`interleaved` as produced, or
+            `sequential` choice by choice); one `data: [DONE]` ends the stream.
 
         frequency_penalty:
           type: number
@@ -938,8 +947,24 @@ components:
           type: object
           additionalProperties:
             type: number
+            minimum: -100
+            maximum: 100
           description: |
-            Not implemented. Accepted and silently ignored for compatibility.
+            Per-token bias, keyed by token id (as a string). Each value in
+            -100..100 is added to that token's logit after any grammar mask and
+            before the penalties; -100 bans the token. A positive bias never
+            lifts a token a grammar, `response_format` or tool call has masked.
+
+            Fails closed with 400 (`param: logit_bias`): a key that is not a
+            non-negative integer, an id at or above the model's vocabulary size,
+            a value outside -100..100, more entries than the server's
+            `--max-bias-entries` (default 300), or any entry when that limit is
+            0. Works in local and cluster mode and on both schedules: sampling
+            runs where the generation loop runs.
+
+            Maps to: `SamplingParams.logitBias`
+          example:
+            "50256": -100
 
         user:
           type: string

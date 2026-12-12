@@ -239,6 +239,9 @@ cmd_cluster() {
   local kv_page_size="${JUNO_KV_PAGE_SIZE:-}"
   local prefix_cache_tokens="${JUNO_PREFIX_CACHE_TOKENS:-}"
   local session_dir="${JUNO_SESSION_DIR:-}"
+  local max_bias_entries=""
+  local max_choices=""
+  local choices_stream=""
   local grammar_file="${JUNO_GRAMMAR_FILE:-}"
   local json_schema_file="${JUNO_JSON_SCHEMA_FILE:-}"
   local use_gpu="true"
@@ -285,6 +288,9 @@ cmd_cluster() {
       --kv-page-size)     kv_page_size="$2"; shift 2 ;;
       --prefix-cache-tokens) prefix_cache_tokens="$2"; shift 2 ;;
       --session-dir)         session_dir="$2"; shift 2 ;;
+      --max-bias-entries)    max_bias_entries="$2"; shift 2 ;;
+      --max-choices)         max_choices="$2"; shift 2 ;;
+      --choices-stream)      choices_stream="$2"; shift 2 ;;
       --verbose | -v)     verbose="true";    shift   ;;
       --help)
         echo ""
@@ -341,6 +347,9 @@ cmd_cluster() {
         echo "    --prefix-cache-tokens N    prompt positions kept for shared prefixes (default: context; 0 = off)"
         echo "    --session-dir PATH         directory for REST session saves and restores (POST /v1/sessions/{id}/save,"
         echo "                               /restore); without it both answer 400"
+        echo "    --max-bias-entries N       most logit_bias entries per request (default 300; 0 = off)"
+        echo "    --max-choices N            highest n per chat completion (default 16; 1 = off)"
+        echo "    --choices-stream MODE      streaming order with n > 1: interleaved|sequential (default interleaved)"
         echo "    --prefill-batch N          max prompt tokens per prefill window (default 32)"
         echo ""
         echo "  Backend:"
@@ -484,6 +493,9 @@ cmd_cluster() {
     ${kv_page_size_arg} \
     ${prefix_cache_tokens_arg} \
     ${session_dir:+--session-dir "$session_dir"} \
+    ${max_bias_entries:+--max-bias-entries "$max_bias_entries"} \
+    ${max_choices:+--max-choices "$max_choices"} \
+    ${choices_stream:+--choices-stream "$choices_stream"} \
     ${grammar_file_arg} \
     ${json_schema_file_arg} \
     ${health_flag} \
@@ -529,6 +541,9 @@ cmd_local() {
   local kv_page_size="${JUNO_KV_PAGE_SIZE:-}"
   local prefix_cache_tokens="${JUNO_PREFIX_CACHE_TOKENS:-}"
   local session_dir="${JUNO_SESSION_DIR:-}"
+  local max_bias_entries=""
+  local max_choices=""
+  local choices_stream=""
   local prefill_batch="${JUNO_PREFILL_BATCH:-}"
   local spec_type="${JUNO_SPEC_TYPE:-}"
   local context_shift="${JUNO_CONTEXT_SHIFT:-}"
@@ -586,6 +601,9 @@ cmd_local() {
       --kv-page-size)     kv_page_size="$2"; shift 2 ;;
       --prefix-cache-tokens) prefix_cache_tokens="$2"; shift 2 ;;
       --session-dir)         session_dir="$2"; shift 2 ;;
+      --max-bias-entries)    max_bias_entries="$2"; shift 2 ;;
+      --max-choices)         max_choices="$2"; shift 2 ;;
+      --choices-stream)      choices_stream="$2"; shift 2 ;;
       --prefill-batch)    prefill_batch="$2"; shift 2 ;;
       --spec-type)        spec_type="$2";     shift 2 ;;
       --context-shift)    context_shift="$2"; shift 2 ;;
@@ -651,6 +669,9 @@ cmd_local() {
         echo "    --prefix-cache-tokens N    prompt positions kept for shared prefixes (default: context; 0 = off)"
         echo "    --session-dir PATH         directory for REST session saves and restores (POST /v1/sessions/{id}/save,"
         echo "                               /restore); without it both answer 400"
+        echo "    --max-bias-entries N       most logit_bias entries per request (default 300; 0 = off)"
+        echo "    --max-choices N            highest n per chat completion (default 16; 1 = off)"
+        echo "    --choices-stream MODE      streaming order with n > 1: interleaved|sequential (default interleaved)"
         echo "    --prefill-batch N          max prompt tokens per prefill window (default: sized to"
         echo "                               the whole prompt on GPU with --schedule static; 32 otherwise)"
         echo "    --context-shift on|off     when a request fills the context, drop the oldest tokens after"
@@ -822,6 +843,9 @@ cmd_local() {
     ${kv_page_size_arg} \
     ${prefix_cache_tokens_arg} \
     ${session_dir:+--session-dir "$session_dir"} \
+    ${max_bias_entries:+--max-bias-entries "$max_bias_entries"} \
+    ${max_choices:+--max-choices "$max_choices"} \
+    ${choices_stream:+--choices-stream "$choices_stream"} \
     ${prefill_batch_arg} \
     ${spec_type_arg} \
     ${context_shift_arg} \

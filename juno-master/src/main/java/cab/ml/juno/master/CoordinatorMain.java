@@ -81,6 +81,9 @@ import cab.ml.juno.tokenizer.Tokenizer;
  *   JUNO_USE_GPU          "true" / "false" propagated to nodes via LoadShard
  *   JUNO_PARALLEL         static micro-batch size (default: 1)
  *   JUNO_BATCH_WINDOW_MS  batch collect window ms when parallel>1 (default: 50)
+ *   JUNO_MAX_BIAS_ENTRIES most logit_bias entries per request (default: 300; 0 = off)
+ *   JUNO_MAX_CHOICES      highest n per chat completion (default: 16; 1 = off)
+ *   JUNO_CHOICES_STREAM   streaming order with n > 1: interleaved (default) | sequential
  *
  *   Health sidecar (optional — starts alongside the coordinator, not instead of it):
  *   JUNO_HEALTH           "true" to enable the health HTTP sidecar (default: false)

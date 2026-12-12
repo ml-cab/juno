@@ -55,6 +55,41 @@ class SamplingParamsTest {
 	}
 
 	@Test
+	void logit_bias_is_absent_by_default_and_kept_sorted_by_token_id() {
+		assertThat(SamplingParams.defaults().logitBias().isEmpty()).isTrue();
+
+		LogitBias bias = SamplingParams.defaults().withLogitBias(java.util.Map.of(9, 1f, 2, -100f, 5, 100f))
+				.logitBias();
+
+		assertThat(bias.size()).isEqualTo(3);
+		assertThat(new int[] { bias.tokenId(0), bias.tokenId(1), bias.tokenId(2) }).containsExactly(2, 5, 9);
+		assertThat(new float[] { bias.bias(0), bias.bias(1), bias.bias(2) }).containsExactly(-100f, 100f, 1f);
+	}
+
+	@Test
+	void logit_bias_survives_the_other_withers() {
+		SamplingParams p = SamplingParams.defaults().withLogitBias(java.util.Map.of(3, 2f)).withTemperature(0.2f)
+				.withMaxTokens(9).withSeed(1L);
+		assertThat(p.logitBias().size()).isEqualTo(1);
+	}
+
+	@Test
+	void rejects_a_logit_bias_outside_minus_100_to_100() {
+		assertThatThrownBy(() -> SamplingParams.defaults().withLogitBias(java.util.Map.of(1, 100.5f)))
+				.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("-100");
+		assertThatThrownBy(() -> SamplingParams.defaults().withLogitBias(java.util.Map.of(1, -101f)))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> SamplingParams.defaults().withLogitBias(java.util.Map.of(1, Float.NaN)))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void rejects_a_negative_logit_bias_token_id() {
+		assertThatThrownBy(() -> SamplingParams.defaults().withLogitBias(java.util.Map.of(-1, 1f)))
+				.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("token id");
+	}
+
+	@Test
 	void rejects_negative_topK() {
 		assertThatThrownBy(() -> SamplingParams.defaults().withTopK(-1)).isInstanceOf(IllegalArgumentException.class);
 	}

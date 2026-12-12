@@ -22,10 +22,20 @@ class OpenAiAdapterTest {
 	}
 
 	@Test
-	void n_validation_rejects_more_than_one() {
-		assertThat(OpenAiAdapter.validateCompletionsN(null)).isNull();
-		assertThat(OpenAiAdapter.validateCompletionsN(1)).isNull();
-		assertThat(OpenAiAdapter.validateCompletionsN(2)).contains("n must be 1");
+	void n_validation_accepts_one_to_max_choices() {
+		assertThat(OpenAiAdapter.validateCompletionsN(null, 16, false)).isNull();
+		assertThat(OpenAiAdapter.validateCompletionsN(1, 16, false)).isNull();
+		assertThat(OpenAiAdapter.validateCompletionsN(16, 16, false)).isNull();
+		assertThat(OpenAiAdapter.validateCompletionsN(0, 16, false)).contains("n must be");
+		assertThat(OpenAiAdapter.validateCompletionsN(17, 16, false)).contains("16").contains("--max-choices");
+	}
+
+	@Test
+	void n_above_one_is_refused_when_turned_off_or_with_a_session() {
+		assertThat(OpenAiAdapter.validateCompletionsN(2, 1, false)).contains("--max-choices 1");
+		assertThat(OpenAiAdapter.validateCompletionsN(1, 1, false)).isNull();
+		assertThat(OpenAiAdapter.validateCompletionsN(2, 16, true)).contains("x_juno_session_id");
+		assertThat(OpenAiAdapter.validateCompletionsN(1, 16, true)).isNull();
 	}
 
 	@Test

@@ -33,6 +33,7 @@ import cab.ml.juno.coordinator.RequestPriority;
 import cab.ml.juno.coordinator.BatchConfig;
 import cab.ml.juno.coordinator.InferenceApiServer;
 import cab.ml.juno.coordinator.RequestScheduler;
+import cab.ml.juno.coordinator.SamplingFieldOptions;
 import cab.ml.juno.coordinator.ServeBatchOptions;
 import cab.ml.juno.kvcache.CpuKVCache;
 import cab.ml.juno.kvcache.GpuKVCache;
@@ -85,6 +86,10 @@ public final class JunoPlayer implements AutoCloseable {
 	private final cab.ml.juno.coordinator.SessionStore sessions;
 	/** Set when the file is a dedicated embedding model; then every generation field is null. */
 	private final EncoderModel encoderModel;
+	/** Limits for logit bias and choices, on this player's calls and on its API server. */
+	private final SamplingFieldOptions fieldOptions;
+	/** The model's vocabulary size: a biased token id must be below it. */
+	private final int vocabSize;
 
 	private JunoPlayer(EncoderModel encoderModel, SamplingParams samplingParams, String byteOrder) {
 		this.modelId = encoderModel.modelId();
@@ -100,12 +105,14 @@ public final class JunoPlayer implements AutoCloseable {
 		this.contextShift = null;
 		this.sessions = null;
 		this.encoderModel = encoderModel;
+		this.fieldOptions = SamplingFieldOptions.defaults();
+		this.vocabSize = Integer.MAX_VALUE;
 	}
 
 	private JunoPlayer(String modelId, SamplingParams samplingParams, String byteOrder, Tokenizer tokenizer,
 			LocalInferencePipeline pipeline, GenerationLoop loop, RequestScheduler scheduler, ModelRegistry registry,
 			List<ForwardPassHandler> handlers, GpuContext gpuContext, Boolean contextShift,
-			cab.ml.juno.coordinator.SessionStore sessions) {
+			cab.ml.juno.coordinator.SessionStore sessions, SamplingFieldOptions fieldOptions, int vocabSize) {
 		this.modelId = modelId;
 		this.samplingParams = samplingParams;
 		this.byteOrder = byteOrder;
@@ -119,6 +126,8 @@ public final class JunoPlayer implements AutoCloseable {
 		this.contextShift = contextShift;
 		this.sessions = sessions;
 		this.encoderModel = null;
+		this.fieldOptions = fieldOptions;
+		this.vocabSize = vocabSize;
 	}
 
 	/** Whether this player holds a dedicated embedding model (generation methods then throw). */
@@ -147,9 +156,69 @@ public final class JunoPlayer implements AutoCloseable {
 	}
 
 	public GenerationResult chat(List<ChatMessage> messages) {
+		return chat(messages, samplingParams);
+	}
+
+	/**
+	 * One answer with this call's own sampling parameters instead of the
+	 * builder's; the builder's stay in force for every other call.
+	 *
+	 * @throws IllegalArgumentException when the parameters' logit bias names a
+	 *                                  token outside the model's vocabulary or
+	 *                                  has more entries than
+	 *                                  {@link Builder#maxBiasEntries(int)}
+	 */
+	public GenerationResult chat(List<ChatMessage> messages, SamplingParams params) {
 		requireGenerative("chat()");
-		InferenceRequest req = request(modelId, messages, samplingParams, contextShift);
+		requireSamplingFields(params, fieldOptions, vocabSize);
+		InferenceRequest req = request(modelId, messages, params, contextShift);
 		return scheduler.submitAndWait(req);
+	}
+
+	/**
+	 * Several independent answers to one prompt, in index order. With a seed
+	 * {@code s} in {@code params}, answer {@code i} equals
+	 * {@code chat(messages, params.withSeed(s + i))}; without one each answer
+	 * draws its own randomness. The answers run concurrently (batched up to
+	 * {@link Builder#parallel(int)}).
+	 *
+	 * @throws IllegalArgumentException when {@code n} is below 1 or above
+	 *                                  {@link Builder#maxChoices(int)}, or the
+	 *                                  logit bias cannot be honoured
+	 */
+	public List<GenerationResult> choices(List<ChatMessage> messages, int n, SamplingParams params) {
+		requireGenerative("choices()");
+		requireChoices(n, fieldOptions);
+		requireSamplingFields(params, fieldOptions, vocabSize);
+		InferenceRequest req = request(modelId, messages, params, contextShift);
+		return cab.ml.juno.coordinator.ChoiceFanOut.run(scheduler, cab.ml.juno.coordinator.ChoiceFanOut.requests(req, n));
+	}
+
+	static void requireChoices(int n, SamplingFieldOptions options) {
+		if (n < 1)
+			throw new IllegalArgumentException("n must be >= 1, got " + n);
+		if (n > options.maxChoices())
+			throw new IllegalArgumentException("n must be at most " + options.maxChoices() + " (maxChoices), got " + n);
+	}
+
+	/**
+	 * Refuses a logit bias the sampler could not honour, as the REST surfaces do,
+	 * rather than skip the ids it cannot apply.
+	 */
+	static void requireSamplingFields(SamplingParams params, SamplingFieldOptions options, int vocabSize) {
+		if (params == null)
+			throw new IllegalArgumentException("params must not be null");
+		var bias = params.logitBias();
+		if (bias.isEmpty())
+			return;
+		if (!options.logitBiasEnabled())
+			throw new IllegalArgumentException("logit bias is turned off for this player (maxBiasEntries 0)");
+		if (bias.size() > options.maxBiasEntries())
+			throw new IllegalArgumentException("logit bias has " + bias.size() + " entries; this player accepts at most "
+					+ options.maxBiasEntries() + " (maxBiasEntries)");
+		if (bias.maxTokenId() >= vocabSize)
+			throw new IllegalArgumentException("logit bias token id " + bias.maxTokenId()
+					+ " is outside the model's vocabulary (size " + vocabSize + ")");
 	}
 
 	/**
@@ -158,6 +227,7 @@ public final class JunoPlayer implements AutoCloseable {
 	 */
 	public Flow.Publisher<String> streamPublisher(List<ChatMessage> messages) {
 		requireGenerative("streamPublisher()");
+		requireSamplingFields(samplingParams, fieldOptions, vocabSize);
 		InferenceRequest req = request(modelId, messages, samplingParams, contextShift);
 		PublisherTokenConsumer bridge = new PublisherTokenConsumer();
 		scheduler.submit(req, bridge).whenComplete((res, err) -> bridge.finish());
@@ -244,6 +314,7 @@ public final class JunoPlayer implements AutoCloseable {
 		requireGenerative("startApiServer(int) (the generation server; use startEmbeddingApiServer(int))");
 		InferenceApiServer server = new InferenceApiServer(scheduler, modelRegistry, byteOrder);
 		server.setSessionStore(sessions);
+		server.setSamplingFieldOptions(fieldOptions);
 		cab.ml.juno.player.models.ModelStoreRoutes.attach(server);
 		server.start(port);
 		return server;
@@ -280,6 +351,9 @@ public final class JunoPlayer implements AutoCloseable {
 		private Integer prefillBatch = null;
 		private Boolean contextShift = null;
 		private Integer threads = null;
+		private Integer maxBiasEntries = null;
+		private Integer maxChoices = null;
+		private String choicesStream = null;
 		private cab.ml.juno.coordinator.SpeculativeDecodeOptions specOptions =
 				cab.ml.juno.coordinator.SpeculativeDecodeOptions.disabled();
 
@@ -365,7 +439,38 @@ public final class JunoPlayer implements AutoCloseable {
 			return this;
 		}
 
+		/**
+		 * Most logit bias entries per request ({@code --max-bias-entries}); 0
+		 * refuses any bias. Unset: {@code -DJUNO_MAX_BIAS_ENTRIES}, else the
+		 * environment variable, else 300.
+		 */
+		public Builder maxBiasEntries(int maxBiasEntries) {
+			this.maxBiasEntries = maxBiasEntries;
+			return this;
+		}
+
+		/**
+		 * Highest number of choices per request ({@code --max-choices}); 1 refuses
+		 * more than one. Unset: {@code -DJUNO_MAX_CHOICES}, else the environment
+		 * variable, else 16.
+		 */
+		public Builder maxChoices(int maxChoices) {
+			this.maxChoices = maxChoices;
+			return this;
+		}
+
+		/**
+		 * Streaming order of several choices on the API server
+		 * ({@code --choices-stream}): {@code interleaved} (default) or
+		 * {@code sequential}.
+		 */
+		public Builder choicesStream(String choicesStream) {
+			this.choicesStream = choicesStream;
+			return this;
+		}
+
 		public JunoPlayer build() throws IOException {
+			SamplingFieldOptions fieldOptions = SamplingFieldOptions.resolve(maxBiasEntries, maxChoices, choicesStream);
 			System.setProperty("juno.byteOrder", byteOrder);
 			if (threads != null)
 				cab.ml.juno.node.CpuThreads.setThreads(threads);
@@ -442,7 +547,7 @@ public final class JunoPlayer implements AutoCloseable {
 							cab.ml.juno.coordinator.SessionStore.Identity.of(modelPath,
 									loraPlayPath != null ? loraPlayPath.toString() : null));
 			return new JunoPlayer(inferenceModelId, samplingParams, byteOrder, tokenizer, pipeline, loop, scheduler,
-					registry, List.copyOf(handlers), gpuCtx, contextShift, sessions);
+					registry, List.copyOf(handlers), gpuCtx, contextShift, sessions, fieldOptions, config.vocabSize());
 		}
 
 		private static long estimateVramPerLayer(int hiddenDim) {

@@ -62,6 +62,9 @@ All four GPU switches are explained, with what each one does on each model famil
 | `--schedule static\|continuous` | `static` | cluster, local | `JUNO_SCHEDULE` | Serving schedule; cluster launches fall back to `static`. See [Chapter 13.1](#ch-13-1) |
 | `--parallel N` | `1` | cluster, local | `JUNO_PARALLEL` | Static micro-batch size; under `continuous`, the running-set cap (8 when N is 1) |
 | `--batch-window-ms M` | `50` when N > 1 | cluster, local | `JUNO_BATCH_WINDOW_MS` | How long a static batch waits for company after its first request |
+| `--max-bias-entries N` | `300` | cluster, local | `JUNO_MAX_BIAS_ENTRIES` | Most `logit_bias` entries per request; more is HTTP 400. `0` turns `logit_bias` off (any entry is HTTP 400). See [Chapter 5.2](#ch-5-2) |
+| `--max-choices N` | `16` | cluster, local | `JUNO_MAX_CHOICES` | Highest `n` per chat completion; above it is HTTP 400. `1` turns `n` above 1 off. Must be at least 1 |
+| `--choices-stream MODE` | `interleaved` | cluster, local | `JUNO_CHOICES_STREAM` | Streaming order when a request asks for several choices: `interleaved` (chunks as produced, each with its choice index) or `sequential` (choice 0 to its end, then choice 1, ...) |
 | `--cache-type-k f16\|f32\|q8_0\|q4_0` | `f16` | cluster, local, lora | `JUNO_CACHE_TYPE_K` | Element type of the K cache. See [Chapter 13.2](#ch-13-2) |
 | `--cache-type-v f16\|f32\|q8_0\|q4_0` | `f16` | cluster, local, lora | `JUNO_CACHE_TYPE_V` | Element type of the V cache |
 | `--kv-page-size N` | `16` | cluster, local | `JUNO_KV_PAGE_SIZE` | Tokens per KV page under `continuous`; ignored under `static` |

@@ -16,6 +16,8 @@ Juno is a pure-Java distributed LLM inference/fine-tuning engine. Requires JDK 2
 - `./juno test` runs six checks on an embedding model.
 - The model store's entries carry a `capability` (`chat`, `vision`, `embedding`); embedding entries list their pooling, their `dimensions` sizes and the query/document prefixes the model expects. See documentation chapter 3.11.
 
+**Several choices and token bias.** `/v1/chat/completions` honours `n` (several independent answers to one prompt; with `seed` s, answer i equals a single request with seed s + i) and `logit_bias` (ban or favour tokens; previously accepted and ignored), in local mode and on a cluster, on both schedules. `logit_bias` also works on the native `/v1/inference` (`sampling.logitBias`) and `/v1/vision/chat`. New flags `--max-bias-entries` (default 300), `--max-choices` (default 16) and `--choices-stream interleaved|sequential` set the limits; `JunoPlayer.chat(messages, params)` and `choices(messages, n, params)` give the same to the JVM facade. See documentation chapter 5.2.
+
 ### Behaviour changes when upgrading from 0.1.2
 
 - **`/v1/embeddings` vectors are unit length by default**, for chat models too (0.1.2 returned the raw pooled vector). Send `"x_juno_normalize": false` for the raw vector.

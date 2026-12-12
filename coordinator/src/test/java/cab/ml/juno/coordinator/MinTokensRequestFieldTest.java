@@ -100,7 +100,7 @@ class MinTokensRequestFieldTest {
 	@Test
 	@DisplayName("the native surface carries minTokens too")
 	void nativeSurfaceCarriesMinTokens() {
-		var params = nativeServer.buildSamplingParams(new ApiSampling(0.0f, 1, 1.0f, 64, 64, "NORMAL"));
+		var params = nativeServer.buildSamplingParams(new ApiSampling(0.0f, 1, 1.0f, 64, 64, "NORMAL", null));
 
 		assertThat(params.minTokens()).isEqualTo(64);
 		assertThat(params.maxTokens()).isEqualTo(64);
@@ -109,14 +109,14 @@ class MinTokensRequestFieldTest {
 	@Test
 	@DisplayName("the native surface without a minimum leaves the model free to stop")
 	void nativeSurfaceDefaultsToNoMinimum() {
-		assertThat(nativeServer.buildSamplingParams(new ApiSampling(0.0f, 1, 1.0f, 64, null, "NORMAL")).minTokens())
+		assertThat(nativeServer.buildSamplingParams(new ApiSampling(0.0f, 1, 1.0f, 64, null, "NORMAL", null)).minTokens())
 				.isZero();
 	}
 
 	@Test
 	@DisplayName("the native surface rejects a minimum above the maximum")
 	void nativeSurfaceRejectsAMinimumAboveTheMaximum() {
-		assertThatThrownBy(() -> nativeServer.buildSamplingParams(new ApiSampling(0.0f, 1, 1.0f, 8, 64, "NORMAL")))
+		assertThatThrownBy(() -> nativeServer.buildSamplingParams(new ApiSampling(0.0f, 1, 1.0f, 8, 64, "NORMAL", null)))
 				.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("minTokens");
 	}
 }

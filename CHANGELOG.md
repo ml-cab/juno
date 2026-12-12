@@ -1,5 +1,36 @@
 ## Status 
 
+**Session 162** - Several choices (`n`) and token bias (`logit_bias`) on every generating surface
+
+- **Token bias.** `logit_bias` on `/v1/chat/completions`, `sampling.logitBias` on `/v1/inference` and
+  `logit_bias` on `/v1/vision/chat` are honoured instead of ignored: a value in -100..100 is added to the
+  token's logit after any grammar mask, -100 bans the token, and a positive bias never lifts a token a grammar,
+  `response_format` or tool call has masked (`LogitBias`, `LogitBiasStep`, `LogitBiasField`). An id at or above
+  the model's vocabulary size, a value out of range or more entries than `--max-bias-entries` answers 400
+  naming the field. Sampling runs where the generation loop runs, so a cluster applies it with no node change.
+- **Several choices.** `n` from 1 to `--max-choices` on `/v1/chat/completions` returns `choices[i]`; each
+  choice is an ordinary request (`ChoiceFanOut`), batched through `--parallel` on the static schedule and in the
+  running set on the continuous one. With `seed` s, choice i equals a single request with seed s + i. Usage
+  counts the prompt once and sums the completions; `response_format`, tools and `logit_bias` apply per choice.
+  Streaming carries each chunk's choice index, in the `--choices-stream` order (`interleaved` or `sequential`),
+  with one `[DONE]`. `n` above 1 with `x_juno_session_id`, and `n` other than 1 on `/v1/vision/chat`, answer 400.
+- **Flags.** `--max-bias-entries` (default 300; 0 refuses any entry), `--max-choices` (default 16; 1 refuses `n`
+  above 1) and `--choices-stream` on `local` and `cluster`, also as `JUNO_MAX_BIAS_ENTRIES`, `JUNO_MAX_CHOICES`
+  and `JUNO_CHOICES_STREAM` (`SamplingFieldOptions`); an invalid value stops the launcher naming the flag.
+- **JVM facade.** `JunoPlayer.chat(messages, params)` takes per-call sampling parameters and
+  `choices(messages, n, params)` returns several answers; `Builder.maxBiasEntries`, `maxChoices` and
+  `choicesStream`. A bias the sampler could not honour throws instead of being skipped.
+- **Corrected.** `juno-player` tests now run with the `node` module's JVM flags, so the embedding encoder's
+  live test passes when its model file is cached.
+- Tests: `LogitBiasStepTest`, `SamplingParamsTest` (bias validation), `SamplingFieldOptionsTest`,
+  `LogitBiasRequestFieldTest` and `LogitBiasHttpTest` (both REST surfaces, 400s), `ChoiceFanOutTest`,
+  `OpenAiChatChoicesTest` (indexes, seed s + i, usage, both stream orders, `n = 1` equal to absent),
+  `SamplingFieldsContinuousTest`, `SamplingFieldsPlayerTest` (launcher flags, facade checks, vision), and two new
+  `ThreeNodeClusterIT` cases (a ban and two seeded choices over gRPC). Output without either field is
+  byte-identical to the previous release on the CPU, and decode throughput is unchanged.
+
+---
+
 **Session 161** - Dedicated embedding models on the CPU: bge-small, all-MiniLM and nomic-embed-text
 
 - **Embedding models.** `general.architecture` `bert` and `nomic-bert` load as text encoders

@@ -271,6 +271,10 @@ public final class ConsoleMain {
 	private static String sessionDir = null; // null → env or none (session save/restore refused)
 	private static Integer parallel = null; // null → env or default 1
 	private static Long batchWindowMs = null; // null → env or default when parallel > 1
+	private static Integer maxBiasEntries = null; // null → -D / env or default 300
+	private static Integer maxChoices = null; // null → -D / env or default 16
+	private static String choicesStream = null; // null → -D / env or default interleaved
+	private static cab.ml.juno.coordinator.SamplingFieldOptions samplingFieldOptions;
 	private static String grammarFile = null;
 	private static String jsonSchemaFile = null;
 	private static GbnfGrammar cliGrammar = null;
@@ -356,6 +360,24 @@ public final class ConsoleMain {
 		return temperature < 1e-6f ? params.withGreedy(true) : params;
 	}
 
+	/** The resolved {@code --max-bias-entries}, {@code --max-choices} and {@code --choices-stream}. */
+	static cab.ml.juno.coordinator.SamplingFieldOptions samplingFieldOptions() {
+		if (samplingFieldOptions == null)
+			samplingFieldOptions = cab.ml.juno.coordinator.SamplingFieldOptions.resolve(maxBiasEntries, maxChoices,
+					choicesStream);
+		return samplingFieldOptions;
+	}
+
+	private static int parseIntFlag(String[] args, int i, String flag) {
+		if (i >= args.length)
+			throw new IllegalArgumentException(flag + " requires an integer");
+		try {
+			return Integer.parseInt(args[i].strip());
+		} catch (NumberFormatException e) {
+			throw new IllegalArgumentException(flag + " must be an integer, got: " + args[i]);
+		}
+	}
+
 	public static void main(String[] args) throws Exception {
 		AnsiSupport.enable();
 		applyLoraEnvDefaults();
@@ -394,6 +416,13 @@ public final class ConsoleMain {
 			System.exit(1);
 		}
 		loadCliGrammarOrExit();
+		try {
+			samplingFieldOptions = cab.ml.juno.coordinator.SamplingFieldOptions.resolve(maxBiasEntries, maxChoices,
+					choicesStream);
+		} catch (IllegalArgumentException e) {
+			System.err.println("ERROR: " + e.getMessage());
+			System.exit(1);
+		}
 
 		// LoRA forces single in-process node
 		if (loraMode) {
@@ -986,6 +1015,17 @@ public final class ConsoleMain {
 				if (i + 1 < args.length)
 					batchWindowMs = Long.parseLong(args[++i]);
 				break;
+			case "--max-bias-entries":
+				maxBiasEntries = parseIntFlag(args, ++i, "--max-bias-entries");
+				break;
+			case "--max-choices":
+				maxChoices = parseIntFlag(args, ++i, "--max-choices");
+				break;
+			case "--choices-stream":
+				if (i + 1 >= args.length)
+					throw new IllegalArgumentException("--choices-stream requires interleaved or sequential");
+				choicesStream = args[++i];
+				break;
 			case "--grammar-file":
 				if (i + 1 < args.length)
 					grammarFile = args[++i];
@@ -1270,6 +1310,12 @@ public final class ConsoleMain {
 		System.out.println("                             env JUNO_PARALLEL; 8 suits a local API server, keep 1 on a cluster");
 		System.out.println("  --batch-window-ms M        When parallel>1, a static batch dispatches M ms after its first");
 		System.out.println("                             request, or when full (default: 50); env JUNO_BATCH_WINDOW_MS");
+		System.out.println("  --max-bias-entries N       Most logit_bias entries per API request (default: 300; 0 = off,");
+		System.out.println("                             any entry answers 400); env JUNO_MAX_BIAS_ENTRIES");
+		System.out.println("  --max-choices N            Highest n per chat completion (default: 16; 1 = off); choices");
+		System.out.println("                             above --parallel queue; env JUNO_MAX_CHOICES");
+		System.out.println("  --choices-stream MODE      Streaming order with n > 1: interleaved (chunks as produced,");
+		System.out.println("                             each with its index; default) or sequential; env JUNO_CHOICES_STREAM");
 		System.out.println("  --pType pipeline|tensor    Parallelism type (default: pipeline)");
 		System.out.println("  --dtype FLOAT32|FLOAT16    Activation wire format (default: FLOAT16)");
 		System.out.println("  --max-tokens N             Max generated tokens (default: 200)");
@@ -2567,6 +2613,7 @@ public final class ConsoleMain {
 			ModelRegistry registry = buildLocalModelRegistry(config, modelPath);
 			var apiServer = new cab.ml.juno.coordinator.InferenceApiServer(scheduler, registry, byteOrder, cliGrammar,
 					embeddingsEnabled, PoolingMode.parse(pooling));
+			apiServer.setSamplingFieldOptions(samplingFieldOptions());
 			registerVisionRoutes(apiServer, scheduler, registry, visionBuilt);
 			configureSessionStore(apiServer, scheduler);
 			cab.ml.juno.player.models.ModelStoreRoutes.attach(apiServer);
@@ -2702,7 +2749,7 @@ public final class ConsoleMain {
 			return;
 		}
 		VisionChatHandler visionChatHandler = new VisionChatHandler(scheduler, registry, built.encoder(),
-				built.visionHandler());
+				built.visionHandler(), samplingFieldOptions());
 		apiServer.addRoutes(app -> {
 			app.post("/v1/vision/chat", visionChatHandler::handleBlocking);
 			app.post("/v1/vision/chat/stream", visionChatHandler::handleStreaming);
@@ -2854,6 +2901,7 @@ public final class ConsoleMain {
 			ModelRegistry registry = buildLocalModelRegistry(config, modelPath);
 			var apiServer = new cab.ml.juno.coordinator.InferenceApiServer(scheduler, registry, byteOrder, cliGrammar,
 					embeddingsEnabled, PoolingMode.parse(pooling));
+			apiServer.setSamplingFieldOptions(samplingFieldOptions());
 			configureSessionStore(apiServer, scheduler);
 			cab.ml.juno.player.models.ModelStoreRoutes.attach(apiServer);
 			apiServer.start(apiPort);

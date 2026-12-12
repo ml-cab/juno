@@ -673,6 +673,21 @@ components:
             minimum, because a caller who asked for a stop asked for it
             unconditionally.
           example: 64
+        logitBias:
+          type: object
+          additionalProperties:
+            type: number
+            minimum: -100
+            maximum: 100
+          description: |
+            Per-token bias, keyed by token id (as a string). Each value in
+            -100..100 is added to that token's logit after any grammar mask;
+            -100 bans the token. An id at or above the model's vocabulary size,
+            a value out of range, more entries than the server's
+            --max-bias-entries (default 300), or any entry when that limit is 0
+            is rejected with 400 naming logitBias.
+          example:
+            "2": -100
         priority:
           type: string
           enum: [HIGH, NORMAL, LOW]

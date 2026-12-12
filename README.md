@@ -48,7 +48,7 @@ Features:
   shared across requests ([KV Cache](https://ml.cab/juno-documentation/kv-cache/)); context shifting and sliding-window attention
   ([Context Length](https://ml.cab/juno-documentation/context-length/)); sessions saved and restored over REST
   ([Sessions](https://ml.cab/juno-documentation/sessions/)); speculative decoding ([Speculative Decoding](https://ml.cab/juno-documentation/speculative-decoding/)).
-- **API:** `stop`, `seed`, `presence_penalty`, `min_tokens`; JSON mode, JSON Schema and GBNF grammars;
+- **API:** `stop`, `seed`, `presence_penalty`, `min_tokens`, `n` (several choices), `logit_bias`; JSON mode, JSON Schema and GBNF grammars;
   function calling ([Structured Output and Tools](https://ml.cab/juno-documentation/structured-output-and-tools/)); `POST /v1/embeddings`
   with unit-length vectors and `dimensions` ([Embeddings API](https://ml.cab/juno-documentation/embeddings-api/)).
 - **Models:** GGUF-embedded chat templates, `--hf` downloads from the Hugging Face Hub, `gguf-info`,

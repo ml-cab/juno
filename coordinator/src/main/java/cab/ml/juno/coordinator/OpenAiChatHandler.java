@@ -49,6 +49,7 @@ public final class OpenAiChatHandler {
 	private final ModelRegistry modelRegistry;
 	private final java.util.function.LongConsumer latencyCallback;
 	private final GbnfGrammar defaultGrammar;
+	private volatile SamplingFieldOptions fieldOptions = SamplingFieldOptions.resolve(null, null, null);
 
 	public OpenAiChatHandler(RequestScheduler scheduler, ModelRegistry modelRegistry,
 			java.util.function.LongConsumer latencyCallback) {
@@ -63,6 +64,21 @@ public final class OpenAiChatHandler {
 		this.defaultGrammar = defaultGrammar;
 	}
 
+	/**
+	 * Limits for {@code logit_bias} and {@code n} ({@code --max-bias-entries},
+	 * {@code --max-choices}, {@code --choices-stream}). Without a call the
+	 * handler resolves them from system properties and the environment.
+	 */
+	public void setSamplingFieldOptions(SamplingFieldOptions options) {
+		if (options == null)
+			throw new IllegalArgumentException("options must not be null");
+		this.fieldOptions = options;
+	}
+
+	SamplingFieldOptions samplingFieldOptions() {
+		return fieldOptions;
+	}
+
 	public void handleChatCompletion(Context ctx) {
 		OaiChatCompletionRequest body;
 		try {
@@ -73,7 +89,8 @@ public final class OpenAiChatHandler {
 			return;
 		}
 
-		String nError = OpenAiAdapter.validateCompletionsN(body.n());
+		boolean withSession = body.xJunoSessionId() != null && !body.xJunoSessionId().isBlank();
+		String nError = OpenAiAdapter.validateCompletionsN(body.n(), fieldOptions.maxChoices(), withSession);
 		if (nError != null) {
 			openAiError(ctx, 400, "invalid_request_error", "invalid_request", nError, "n");
 			return;
@@ -132,7 +149,10 @@ public final class OpenAiChatHandler {
 
 		SamplingParams sampling;
 		try {
-			sampling = buildSamplingParams(body, stopStrings, toolsReq);
+			sampling = buildSamplingParams(body, stopStrings, toolsReq, vocabSize(modelId));
+		} catch (LogitBiasField.InvalidLogitBiasException e) {
+			openAiError(ctx, 400, "invalid_request_error", "invalid_request", e.getMessage(), "logit_bias");
+			return;
 		} catch (IllegalArgumentException e) {
 			openAiError(ctx, 400, "invalid_request_error", "invalid_request", e.getMessage(), null);
 			return;
@@ -156,6 +176,17 @@ public final class OpenAiChatHandler {
 				cab.ml.juno.kvcache.ServeScheduleOptions.fromEnv())) {
 			openAiError(ctx, 400, "invalid_request_error", "invalid_request", ContinuousLoraPolicy.ERROR,
 					"x_juno_loras");
+			return;
+		}
+
+		int n = body.n() == null ? 1 : body.n();
+		if (n > 1) {
+			if (!Boolean.TRUE.equals(body.stream()))
+				handleBlockingChoices(ctx, request, modelId, disclosureEnabled, toolsReq, n);
+			else if (toolsReq.active())
+				handleStreamingToolsChoices(ctx, request, modelId, disclosureEnabled, toolsReq, n);
+			else
+				handleStreamingChoices(ctx, request, modelId, disclosureEnabled, n);
 			return;
 		}
 
@@ -323,6 +354,264 @@ public final class OpenAiChatHandler {
 		}
 	}
 
+	// ── Several choices (n > 1) ─────────────────────────────────────────────
+
+	/** Blocking: every choice in index order; usage counts the prompt once. */
+	private void handleBlockingChoices(Context ctx, InferenceRequest request, String modelId,
+			boolean disclosureEnabled, OpenAiTools.ParsedRequest toolsReq, int n) {
+		try {
+			long start = System.currentTimeMillis();
+			List<GenerationResult> results = ChoiceFanOut.run(scheduler, ChoiceFanOut.requests(request, n));
+			latencyCallback.accept(System.currentTimeMillis() - start);
+
+			List<Map<String, Object>> choices = new ArrayList<>(n);
+			int completionTokens = 0;
+			long latencyMs = 0;
+			for (int i = 0; i < results.size(); i++) {
+				GenerationResult result = results.get(i);
+				List<Map<String, Object>> toolCalls = parseToolCalls(result, toolsReq);
+				Map<String, Object> choice = new LinkedHashMap<>();
+				choice.put("index", i);
+				choice.put("message", OpenAiTools.assistantMessage(result.text(), toolCalls));
+				choice.put("finish_reason", OpenAiTools.finishReason(result.stopReason(), !toolCalls.isEmpty()));
+				choices.add(choice);
+				completionTokens += result.generatedTokens();
+				latencyMs = Math.max(latencyMs, result.latency().toMillis());
+			}
+			int promptTokens = results.get(0).promptTokens();
+			Map<String, Object> root = new LinkedHashMap<>();
+			root.put("id", OpenAiAdapter.chatCompletionId(request.requestId()));
+			root.put("object", "chat.completion");
+			root.put("created", request.receivedAt().getEpochSecond());
+			root.put("model", modelId);
+			root.put("choices", choices);
+			root.put("usage", Map.of("prompt_tokens", promptTokens, "completion_tokens", completionTokens,
+					"total_tokens", promptTokens + completionTokens));
+			root.put("x_juno_latency_ms", latencyMs);
+			if (disclosureEnabled)
+				root.put(AiDisclosure.FIELD_NAME, AiDisclosure.DISCLOSURE_TEXT);
+			ctx.header("X-Juno-Latency-Ms", Long.toString(latencyMs));
+			ctx.status(200).json(root);
+		} catch (RequestScheduler.QueueFullException e) {
+			queueFull(ctx, e);
+		} catch (Exception e) {
+			openAiError(ctx, 500, "internal_error", "internal_error",
+					e.getMessage() != null ? e.getMessage() : "Unexpected error", null);
+		}
+	}
+
+	/** A piece of a choice's text, or its end ({@code result} or {@code error} set). */
+	private record ChoiceEvent(int index, String piece, GenerationResult result, Throwable error) {
+		boolean isEnd() {
+			return result != null || error != null;
+		}
+	}
+
+	/**
+	 * Hands pieces to the writing thread and never blocks, so a choice may join a
+	 * static micro-batch.
+	 */
+	private record ChoiceConsumer(int index, java.util.concurrent.BlockingQueue<ChoiceEvent> events)
+			implements TokenConsumer {
+		@Override
+		public void onToken(String piece, int tokenId, int position) {
+			events.add(new ChoiceEvent(index, piece != null ? piece : "", null, null));
+		}
+
+		@Override
+		public boolean batchEligible() {
+			return true;
+		}
+	}
+
+	/**
+	 * Streaming: every choice generates in parallel; one thread writes the
+	 * chunks, each carrying its choice index, in the {@code --choices-stream}
+	 * order: {@code interleaved} as produced, {@code sequential} choice 0 to its
+	 * end, then choice 1, and so on (later choices are buffered meanwhile).
+	 */
+	private void handleStreamingChoices(Context ctx, InferenceRequest request, String modelId,
+			boolean disclosureEnabled, int n) {
+		String completionId = OpenAiAdapter.chatCompletionId(request.requestId());
+		long created = request.receivedAt().getEpochSecond();
+		var events = new java.util.concurrent.LinkedBlockingQueue<ChoiceEvent>();
+		List<java.util.concurrent.CompletableFuture<GenerationResult>> futures;
+		long start = System.currentTimeMillis();
+		try {
+			futures = ChoiceFanOut.submitAll(scheduler::submit, ChoiceFanOut.requests(request, n),
+					i -> new ChoiceConsumer(i, events));
+		} catch (RequestScheduler.QueueFullException e) {
+			queueFull(ctx, e);
+			return;
+		}
+		for (int i = 0; i < n; i++) {
+			int index = i;
+			futures.get(i).whenComplete((r, e) -> events.add(new ChoiceEvent(index, null, r, e)));
+		}
+
+		ctx.res().setContentType("text/event-stream");
+		ctx.res().setCharacterEncoding("UTF-8");
+		ctx.res().setHeader("Cache-Control", "no-cache");
+		ctx.res().setHeader("X-Accel-Buffering", "no");
+		final java.io.PrintWriter writer;
+		try {
+			writer = ctx.res().getWriter();
+		} catch (IOException e) {
+			ChoiceFanOut.cancelAll(futures);
+			openAiError(ctx, 500, "internal_error", "internal_error", "Could not open response writer", null);
+			return;
+		}
+
+		boolean sequential = fieldOptions.choicesStream() == SamplingFieldOptions.ChoicesStream.SEQUENTIAL;
+		var chunks = new ChoiceChunks(writer, completionId, created, modelId, disclosureEnabled);
+		try {
+			if (!sequential) {
+				for (int i = 0; i < n; i++)
+					chunks.role(i);
+			} else {
+				chunks.role(0);
+			}
+			List<List<ChoiceEvent>> held = new ArrayList<>(n);
+			for (int i = 0; i < n; i++)
+				held.add(new ArrayList<>());
+			int current = 0;
+			int ended = 0;
+			while (ended < n) {
+				ChoiceEvent ev = events.take();
+				if (ev.error() != null) {
+					ChoiceFanOut.cancelAll(futures);
+					log.warning("OpenAI streaming error in choice " + ev.index() + ": " + ev.error());
+					return;
+				}
+				if (!sequential) {
+					chunks.write(ev);
+					if (ev.isEnd())
+						ended++;
+					continue;
+				}
+				if (ev.index() != current) {
+					held.get(ev.index()).add(ev);
+					continue;
+				}
+				chunks.write(ev);
+				while (ev.isEnd()) {
+					ended++;
+					if (++current >= n)
+						break;
+					chunks.role(current);
+					ev = null;
+					for (ChoiceEvent heldEv : held.get(current)) {
+						chunks.write(heldEv);
+						ev = heldEv;
+					}
+					held.get(current).clear();
+					if (ev == null || !ev.isEnd())
+						break;
+				}
+			}
+			latencyCallback.accept(System.currentTimeMillis() - start);
+			writer.write("data: [DONE]\n\n");
+			writer.flush();
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			ChoiceFanOut.cancelAll(futures);
+		} catch (Exception e) {
+			ChoiceFanOut.cancelAll(futures);
+			log.warning("OpenAI streaming error: " + e.getMessage());
+		}
+	}
+
+	/** Writes the chunks of several choices; the first chunk carries the disclosure. */
+	private static final class ChoiceChunks {
+		private final java.io.PrintWriter writer;
+		private final String id;
+		private final long created;
+		private final String modelId;
+		private boolean disclosurePending;
+
+		ChoiceChunks(java.io.PrintWriter writer, String id, long created, String modelId, boolean disclosure) {
+			this.writer = writer;
+			this.id = id;
+			this.created = created;
+			this.modelId = modelId;
+			this.disclosurePending = disclosure;
+		}
+
+		void role(int index) throws IOException {
+			chunk(index, Map.of("role", "assistant", "content", ""), null);
+		}
+
+		void write(ChoiceEvent ev) throws IOException {
+			if (ev.result() != null)
+				chunk(ev.index(), Map.of("content", ""), OpenAiAdapter.toOpenAiFinishReason(ev.result().stopReason()));
+			else
+				chunk(ev.index(), Map.of("content", ev.piece()), null);
+		}
+
+		void chunk(int index, Map<String, Object> delta, String finish) throws IOException {
+			Map<String, Object> root = chunkRoot(id, created, modelId, List.of(chunkChoice(index, delta, finish)));
+			if (disclosurePending) {
+				root.put(AiDisclosure.FIELD_NAME, AiDisclosure.DISCLOSURE_TEXT);
+				disclosurePending = false;
+			}
+			writeSseChunk(writer, root);
+		}
+	}
+
+	/**
+	 * Streaming with tools: tool calls are parsed from a complete reply, so every
+	 * choice is generated first and then streamed in index order.
+	 */
+	private void handleStreamingToolsChoices(Context ctx, InferenceRequest request, String modelId,
+			boolean disclosureEnabled, OpenAiTools.ParsedRequest toolsReq, int n) {
+		List<GenerationResult> results;
+		long start = System.currentTimeMillis();
+		try {
+			results = ChoiceFanOut.run(scheduler, ChoiceFanOut.requests(request, n));
+		} catch (RequestScheduler.QueueFullException e) {
+			queueFull(ctx, e);
+			return;
+		} catch (Exception e) {
+			openAiError(ctx, 500, "internal_error", "internal_error",
+					e.getMessage() != null ? e.getMessage() : "Unexpected error", null);
+			return;
+		}
+		latencyCallback.accept(System.currentTimeMillis() - start);
+		ctx.res().setContentType("text/event-stream");
+		ctx.res().setCharacterEncoding("UTF-8");
+		ctx.res().setHeader("Cache-Control", "no-cache");
+		ctx.res().setHeader("X-Accel-Buffering", "no");
+		try {
+			java.io.PrintWriter writer = ctx.res().getWriter();
+			var chunks = new ChoiceChunks(writer, OpenAiAdapter.chatCompletionId(request.requestId()),
+					request.receivedAt().getEpochSecond(), modelId, disclosureEnabled);
+			for (int i = 0; i < results.size(); i++) {
+				GenerationResult result = results.get(i);
+				chunks.role(i);
+				List<Map<String, Object>> toolCalls = parseToolCalls(result, toolsReq);
+				String finish = OpenAiTools.finishReason(result.stopReason(), !toolCalls.isEmpty());
+				if (!toolCalls.isEmpty()) {
+					List<Map<String, Object>> indexed = new ArrayList<>(toolCalls.size());
+					for (int t = 0; t < toolCalls.size(); t++) {
+						Map<String, Object> tc = new LinkedHashMap<>(toolCalls.get(t));
+						tc.put("index", t);
+						indexed.add(tc);
+					}
+					Map<String, Object> delta = new LinkedHashMap<>();
+					delta.put("tool_calls", indexed);
+					chunks.chunk(i, delta, finish);
+				} else {
+					chunks.chunk(i, Map.of("content", result.text() != null ? result.text() : ""), null);
+					chunks.chunk(i, Map.of("content", ""), finish);
+				}
+			}
+			writer.write("data: [DONE]\n\n");
+			writer.flush();
+		} catch (IOException e) {
+			log.warning("OpenAI streaming error: " + e.getMessage());
+		}
+	}
+
 	private static void writeChunkQuietly(java.io.Writer writer, Map<String, Object> chunk) {
 		try {
 			writeSseChunk(writer, chunk);
@@ -406,8 +695,18 @@ public final class OpenAiChatHandler {
 		return res.modelId();
 	}
 
+	/** The loaded model's vocabulary size, the exclusive upper bound of a biased token id. */
+	private int vocabSize(String modelId) {
+		return modelRegistry.getModel(modelId).map(ModelDescriptor::vocabSize).orElse(Integer.MAX_VALUE);
+	}
+
 	SamplingParams buildSamplingParams(OaiChatCompletionRequest body, String[] stopStrings,
 			OpenAiTools.ParsedRequest toolsReq) {
+		return buildSamplingParams(body, stopStrings, toolsReq, Integer.MAX_VALUE);
+	}
+
+	SamplingParams buildSamplingParams(OaiChatCompletionRequest body, String[] stopStrings,
+			OpenAiTools.ParsedRequest toolsReq, int vocabSize) {
 		SamplingParams p = SamplingParams.defaults();
 		Integer maxTok = body.maxCompletionTokens() != null ? body.maxCompletionTokens() : body.maxTokens();
 		if (maxTok != null)
@@ -434,7 +733,7 @@ public final class OpenAiChatHandler {
 		GbnfGrammar grammar = OpenAiResponseFormat.compile(body.responseFormat(), body.xJunoGrammar(), defaultGrammar);
 		GbnfGrammar toolGrammar = OpenAiTools.grammar(toolsReq);
 		p = p.withGrammar(toolGrammar != null ? toolGrammar : grammar);
-		return p;
+		return p.withLogitBias(LogitBiasField.parse(body.logitBias(), fieldOptions.maxBiasEntries(), vocabSize));
 	}
 
 	private static List<Map<String, Object>> parseToolCalls(GenerationResult result, OpenAiTools.ParsedRequest toolsReq) {
@@ -519,7 +818,8 @@ public final class OpenAiChatHandler {
 			@JsonProperty("x_juno_session_id") String xJunoSessionId, @JsonProperty("x_juno_top_k") Integer xJunoTopK,
 			@JsonProperty("x_juno_disclosure") Boolean xJunoDisclosure, @JsonProperty("x_juno_loras") JsonNode xJunoLoras,
 			@JsonProperty("x_juno_grammar") String xJunoGrammar,
-			@JsonProperty("x_juno_context_shift") Boolean xJunoContextShift) {
+			@JsonProperty("x_juno_context_shift") Boolean xJunoContextShift,
+			@JsonProperty("logit_bias") JsonNode logitBias) {
 	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)

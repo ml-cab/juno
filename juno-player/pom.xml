@@ -91,6 +91,25 @@
 		<plugins>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<!-- The same runtime flags as the node module's tests: the embedding
+					encoder (BertEncoderHandler) and the CPU integer kernels need
+					jdk.incubator.vector at run time, so JunoPlayerEncoderLiveTest fails
+					without it whenever its model file is cached. The timestamp flags make
+					JFR read the operating-system clock (see the node module). -->
+					<argLine>
+						--enable-native-access=ALL-UNNAMED
+						--add-opens java.base/java.lang=ALL-UNNAMED
+						--add-opens java.base/java.nio=ALL-UNNAMED
+						--add-modules jdk.incubator.vector
+						-XX:+UnlockExperimentalVMOptions
+						-XX:-UseFastUnorderedTimeStamps
+					</argLine>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-compiler-plugin</artifactId>
 				<configuration>
 					<source>${maven.compiler.release}</source>
