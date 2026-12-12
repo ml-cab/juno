@@ -22,6 +22,9 @@
   `choicesStream`. A bias the sampler could not honour throws instead of being skipped.
 - **Corrected.** `juno-player` tests now run with the `node` module's JVM flags, so the embedding encoder's
   live test passes when its model file is cached.
+- **Contributing guide.** Creating a release branch now bumps the version in the same commit
+  (`mvn versions:set`, and the test kit's parent version), with a check and the reason: a branch left at the
+  previous version makes local installs overwrite that published release in the local Maven repository.
 - Tests: `LogitBiasStepTest`, `SamplingParamsTest` (bias validation), `SamplingFieldOptionsTest`,
   `LogitBiasRequestFieldTest` and `LogitBiasHttpTest` (both REST surfaces, 400s), `ChoiceFanOutTest`,
   `OpenAiChatChoicesTest` (indexes, seed s + i, usage, both stream orders, `n = 1` equal to absent),

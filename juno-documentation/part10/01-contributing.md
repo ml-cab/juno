@@ -80,11 +80,23 @@ Create a new Release in the Git UI, attaching the version tag and a description 
 
 ### Step 5. Prepare the next release branch e.g. release-0.1.1
 
+Bump the version in the same commit that creates the branch, before any feature work lands on it:
+
 ```bash
 git checkout -b release-0.1.1 main
-// Change all the versions in all the pom.xml be set to `same next version` release-0.1.1
-git commit -m "bump-up versions for release-0.1.1"
+mvn versions:set -DnewVersion=0.1.1 -DgenerateBackupPoms=false   # every module and juno-bom
+git commit -am "bump-up versions for release-0.1.1"
 git push origin release-0.1.1
+```
+
+Do the same on the `release-0.1.1` branch of `juno-test-kit`: set its `<parent>` version to `0.1.1`.
+
+```{important}
+A release branch that still carries the previous version is a hazard: every local `mvn install` on it
+overwrites the published artifacts of the last release in `~/.m2` with unreleased code, and anything
+built against that version (the cookbook, an embedding application) silently picks the unreleased code
+up on that machine while a clean machine gets the real release. Check after creating the branch:
+`grep -m1 '<version>' pom.xml` must print the new version.
 ```
 
 All subsequent feature branches target `release-0.1.1` from this point forward.
