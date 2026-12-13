@@ -11,11 +11,16 @@ set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Prefer shaded runnable (juno-player-*-shaded.jar); fall back to legacy juno-player.jar.
+# Prefer the shaded runnable of the checkout's own version (juno-player-<version>-shaded.jar, the version read from
+# pom.xml as run.bat reads it): after a version change target/ can still hold the previous version's jar, and that
+# must not run. Otherwise any shaded jar, then the legacy juno-player.jar.
+JUNO_VERSION="$(grep -m1 -oE '<version>[0-9][^<]*' "$DIR/pom.xml" 2>/dev/null | sed 's/<version>//')"
 shopt -s nullglob
 _JUNO_SHADED=( "$DIR/juno-player/target/"juno-player-*-shaded.jar )
 shopt -u nullglob
-if [[ ${#_JUNO_SHADED[@]} -gt 0 ]]; then
+if [[ -n "$JUNO_VERSION" && -f "$DIR/juno-player/target/juno-player-${JUNO_VERSION}-shaded.jar" ]]; then
+  JUNO_PLAYER_JAR="$DIR/juno-player/target/juno-player-${JUNO_VERSION}-shaded.jar"
+elif [[ ${#_JUNO_SHADED[@]} -gt 0 ]]; then
   JUNO_PLAYER_JAR="${_JUNO_SHADED[0]}"
 else
   JUNO_PLAYER_JAR="$DIR/juno-player/target/juno-player.jar"
@@ -1324,7 +1329,7 @@ cmd_gguf_info() {
   [[ -z "$mmproj" || -f "$mmproj" ]] || err "mmproj file not found: $mmproj"
 
   shopt -s nullglob
-  local candidates=( "$DIR/juno-player/target/"juno-player-*-shaded.jar "$DIR/juno-player/target/juno-player.jar" )
+  local candidates=( "$JUNO_PLAYER_JAR" "$DIR/juno-player/target/"juno-player-*-shaded.jar "$DIR/juno-player/target/juno-player.jar" )
   shopt -u nullglob
   local juno_player_jar=""
   for f in "${candidates[@]}"; do
@@ -1556,7 +1561,7 @@ cmd_merge() {
   [[ -n "$model" ]] || err "Model path is required.\n  Usage: $0 merge --model-path /path/to/model.gguf\n     or: MODEL_PATH=/path/to/model.gguf $0 merge"
 
   shopt -s nullglob
-  local candidates=( "$DIR/juno-player/target/"juno-player-*-shaded.jar "$DIR/juno-player/target/juno-player.jar" )
+  local candidates=( "$JUNO_PLAYER_JAR" "$DIR/juno-player/target/"juno-player-*-shaded.jar "$DIR/juno-player/target/juno-player.jar" )
   shopt -u nullglob
   local juno_player_jar=""
   for f in "${candidates[@]}"; do
@@ -1618,7 +1623,7 @@ cmd_lora_import() {
   [[ -n "$out" ]] || err "Output .lora path is required.\n  Usage: $0 lora-import --gguf adapter.gguf --out x.lora"
 
   shopt -s nullglob
-  local candidates=( "$DIR/juno-player/target/"juno-player-*-shaded.jar "$DIR/juno-player/target/juno-player.jar" )
+  local candidates=( "$JUNO_PLAYER_JAR" "$DIR/juno-player/target/"juno-player-*-shaded.jar "$DIR/juno-player/target/juno-player.jar" )
   shopt -u nullglob
   local juno_player_jar=""
   for f in "${candidates[@]}"; do
