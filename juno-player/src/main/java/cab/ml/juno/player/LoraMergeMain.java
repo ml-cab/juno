@@ -87,7 +87,7 @@ public final class LoraMergeMain {
 		}
 		if (cab.ml.juno.node.ModelFileGate.isEncoder(model)) {
 			System.err.println("ERROR: " + EncoderSurfaces.decide(EncoderSurfaces.Mode.MERGE,
-					new EncoderSurfaces.Flags(false, false, null, null, false, null, null, null), model.getFileName().toString()).refusal());
+					new EncoderSurfaces.Flags(false, false, null, null, false, null, null, null), model.getFileName().toString(), cab.ml.juno.node.RerankEncoder.isReranker(model)).refusal());
 			System.exit(1);
 		}
 

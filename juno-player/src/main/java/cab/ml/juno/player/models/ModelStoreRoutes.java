@@ -93,6 +93,18 @@ public final class ModelStoreRoutes {
 		server.addRoutes(new ModelStoreRoutes(store)::register);
 	}
 
+	/** {@link #attach(cab.ml.juno.coordinator.InferenceApiServer)} for the server of a reranker. */
+	public static void attach(cab.ml.juno.coordinator.RerankApiServer server) {
+		ModelStore store;
+		try {
+			store = ModelStore.open();
+		} catch (IOException e) {
+			throw new java.io.UncheckedIOException(
+					"cannot open the model store at " + ModelStore.defaultDir() + ": " + e.getMessage(), e);
+		}
+		server.addRoutes(new ModelStoreRoutes(store)::register);
+	}
+
 	public void register(Javalin app) {
 		app.get("/v1/store/models", this::list);
 		app.get("/v1/store/models/{id}", ctx -> ctx.json(describe(model(ctx))));

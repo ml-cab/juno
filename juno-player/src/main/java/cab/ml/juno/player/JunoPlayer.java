@@ -86,6 +86,8 @@ public final class JunoPlayer implements AutoCloseable {
 	private final cab.ml.juno.coordinator.SessionStore sessions;
 	/** Set when the file is a dedicated embedding model; then every generation field is null. */
 	private final EncoderModel encoderModel;
+	/** Set when the file is a reranker (cross-encoder); then every generation field is null. */
+	private final RerankModel rerankModel;
 	/** Limits for logit bias and choices, on this player's calls and on its API server. */
 	private final SamplingFieldOptions fieldOptions;
 	/** The model's vocabulary size: a biased token id must be below it. */
@@ -105,6 +107,26 @@ public final class JunoPlayer implements AutoCloseable {
 		this.contextShift = null;
 		this.sessions = null;
 		this.encoderModel = encoderModel;
+		this.rerankModel = null;
+		this.fieldOptions = SamplingFieldOptions.defaults();
+		this.vocabSize = Integer.MAX_VALUE;
+	}
+
+	private JunoPlayer(RerankModel rerankModel, SamplingParams samplingParams, String byteOrder) {
+		this.modelId = rerankModel.modelId();
+		this.samplingParams = samplingParams;
+		this.byteOrder = byteOrder;
+		this.tokenizer = rerankModel.tokenizer();
+		this.pipeline = null;
+		this.loop = null;
+		this.scheduler = null;
+		this.modelRegistry = null;
+		this.handlers = List.of();
+		this.gpuContext = null;
+		this.contextShift = null;
+		this.sessions = null;
+		this.encoderModel = null;
+		this.rerankModel = rerankModel;
 		this.fieldOptions = SamplingFieldOptions.defaults();
 		this.vocabSize = Integer.MAX_VALUE;
 	}
@@ -126,6 +148,7 @@ public final class JunoPlayer implements AutoCloseable {
 		this.contextShift = contextShift;
 		this.sessions = sessions;
 		this.encoderModel = null;
+		this.rerankModel = null;
 		this.fieldOptions = fieldOptions;
 		this.vocabSize = vocabSize;
 	}
@@ -139,6 +162,10 @@ public final class JunoPlayer implements AutoCloseable {
 	 * @throws UnsupportedOperationException naming the model when it is a dedicated embedding model
 	 */
 	private void requireGenerative(String what) {
+		if (rerankModel != null)
+			throw new UnsupportedOperationException(modelId + " is a reranker: it scores query/document pairs and "
+					+ "generates no text, so " + what + " is not available. Use rerank(query, documents) or "
+					+ "startRerankApiServer(int).");
 		if (encoderModel != null)
 			throw new UnsupportedOperationException(modelId + " is an embedding model: it generates no text, so "
 					+ what + " is not available. Use embed(String) or startEmbeddingApiServer(int).");
@@ -254,6 +281,9 @@ public final class JunoPlayer implements AutoCloseable {
 	 * @throws IllegalArgumentException when the text is blank, or longer than an embedding model's context
 	 */
 	public float[] embed(String text) {
+		if (rerankModel != null)
+			throw new UnsupportedOperationException(modelId + " is a reranker: it produces no embeddings. Use "
+					+ "rerank(query, documents).");
 		if (text == null || text.isBlank())
 			throw new IllegalArgumentException("text must not be blank");
 		if (encoderModel != null)
@@ -270,9 +300,51 @@ public final class JunoPlayer implements AutoCloseable {
 	 * @throws UnsupportedOperationException for a chat model: use {@link #startApiServer(int)}
 	 */
 	public cab.ml.juno.coordinator.EncoderApiServer startEmbeddingApiServer(int port) {
+		if (rerankModel != null)
+			throw new UnsupportedOperationException(modelId + " is a reranker: use startRerankApiServer(int)");
 		if (encoderModel == null)
 			throw new UnsupportedOperationException(modelId + " is a text-generation model: use startApiServer(int)");
 		cab.ml.juno.coordinator.EncoderApiServer server = encoderModel.apiServer();
+		cab.ml.juno.player.models.ModelStoreRoutes.attach(server);
+		server.start(port);
+		return server;
+	}
+
+	/** The loaded reranker, or null (package-visible for the console's tests). */
+	RerankModel rerankModel() {
+		return rerankModel;
+	}
+
+	/** Whether this player holds a reranker (generation and embedding methods then throw). */
+	public boolean isReranker() {
+		return rerankModel != null;
+	}
+
+	/**
+	 * Every document scored against the query by a reranker, highest first (equal scores in input order); each
+	 * score is the model's raw relevance logit.
+	 *
+	 * @throws UnsupportedOperationException when this player does not hold a reranker
+	 * @throws IllegalArgumentException      when the query or a document is blank, there are no documents, or a
+	 *                                       query/document pair is longer than the model's context
+	 */
+	public List<RerankModel.Ranked> rerank(String query, List<String> documents) {
+		if (rerankModel == null)
+			throw new UnsupportedOperationException(modelId + " is not a reranker: rerank(query, documents) needs a "
+					+ "cross-encoder model file");
+		return rerankModel.rerank(query, documents);
+	}
+
+	/**
+	 * Starts the REST server of a reranker ({@code POST /v1/rerank}, the model list, the model store).
+	 *
+	 * @throws UnsupportedOperationException when this player does not hold a reranker
+	 */
+	public cab.ml.juno.coordinator.RerankApiServer startRerankApiServer(int port) {
+		if (rerankModel == null)
+			throw new UnsupportedOperationException(modelId + " is not a reranker: use "
+					+ (encoderModel != null ? "startEmbeddingApiServer(int)" : "startApiServer(int)"));
+		cab.ml.juno.coordinator.RerankApiServer server = rerankModel.apiServer();
 		cab.ml.juno.player.models.ModelStoreRoutes.attach(server);
 		server.start(port);
 		return server;
@@ -480,10 +552,13 @@ public final class JunoPlayer implements AutoCloseable {
 			// The architecture first, so it is the reason given when a file fails more than one check.
 			cab.ml.juno.node.ModelFileGate.requireLoadable(modelPath);
 			if (cab.ml.juno.node.ModelFileGate.isEncoder(modelPath)) {
+				boolean reranker = cab.ml.juno.node.RerankEncoder.isReranker(modelPath);
 				if (loraPlayPath != null)
 					throw new cab.ml.juno.node.UnsupportedModelException(modelPath.getFileName()
-							+ " is an embedding model (text encoder): loraPlay applies adapters to text generation "
-							+ "and is not supported for it.");
+							+ (reranker ? " is a reranker" : " is an embedding model (text encoder)")
+							+ ": loraPlay applies adapters to text generation and is not supported for it.");
+				if (reranker)
+					return new JunoPlayer(RerankModel.load(modelPath), samplingParams, byteOrder);
 				return new JunoPlayer(EncoderModel.load(modelPath),
 						samplingParams, byteOrder);
 			}

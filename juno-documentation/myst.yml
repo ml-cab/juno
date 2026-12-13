@@ -52,6 +52,7 @@ project:
         - file: part5/03-error-handling.md
         - file: part5/04-openapi-spec.md
         - file: part5/05-embeddings-api.md
+        - file: part5/06-rerank-api.md
     - title: "6. Deployment"
       children:
         - file: part6/01-on-prem-cluster.md

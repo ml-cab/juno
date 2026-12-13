@@ -15,7 +15,6 @@
  */
 package cab.ml.juno.node;
 
-import java.util.stream.IntStream;
 
 /**
  * The operations a text encoder needs and no decoder has. LayerNorm with bias and the tanh GELU are
@@ -78,19 +77,28 @@ final class EncoderMath {
 	/**
 	 * {@link #attendBidirectional} for several inputs stacked in one row block: row {@code i} of segment
 	 * {@code [starts[s], starts[s + 1])} attends to the rows of its own segment only. A row's result is computed
-	 * the same way whatever else is in the block, so it equals the input's result alone. Rows run in parallel;
-	 * dot products and the weighted sum use the preferred float vector width.
+	 * the same way whatever else is in the block, whatever the thread count and before or after JIT compilation,
+	 * so it equals the input's result alone.
+	 *
+	 * <p>Per segment and head, attention is two products on {@link EncoderGemm}: the scores
+	 * {@code S = (Q / sqrt(headDim)) K^T} (the head's keys as the weight), a softmax per row, then
+	 * {@code O = P V} (the head's values, transposed, as the weight). The softmax subtracts the row maximum and
+	 * takes the exponential from exactly specified lane operations (no {@code VectorOperators.EXP}, whose
+	 * compiled and interpreted forms differ in the last bits). Peak extra memory: one head's {@code m x m} scores.
 	 */
-	static float[][] attendSegments(float[][] q, float[][] k, float[][] v, int[] starts, int heads, int headDim) {
-		int n = q.length;
-		int width = heads * headDim;
+	/** Segments shorter than this run row by row ({@link #attendRows}); longer ones as two products per head. */
+	static final int ROWWISE_BELOW = 512;
+
+	/**
+	 * Attention for the rows {@code rows} (all in segments shorter than {@link #ROWWISE_BELOW}): per row and head, a
+	 * dot product per key, a float softmax with {@code Math.exp}, and the weighted sum of values; rows over
+	 * {@link CpuThreads}. Fastest for short inputs, where the product path's per-head setup does not pay off.
+	 */
+	private static void attendRows(float[][] q, float[][] k, float[][] v, int[] starts, int[] seg, int[] rows, int heads,
+			int headDim, float[][] out) {
 		float scale = (float) (1.0 / Math.sqrt(headDim));
-		int[] seg = new int[n];
-		for (int s = 0; s + 1 < starts.length; s++)
-			java.util.Arrays.fill(seg, starts[s], starts[s + 1], s);
-		float[][] out = new float[n][width];
-		IntStream range = IntStream.range(0, n);
-		(n >= 32 ? range.parallel() : range).forEach(i -> {
+		CpuThreads.forEach(rows.length, r -> {
+			int i = rows[r];
 			int a = starts[seg[i]], b = starts[seg[i] + 1];
 			float[] scores = new float[b - a];
 			float[] qi = q[i];
@@ -135,7 +143,133 @@ final class EncoderMath {
 				}
 			}
 		});
+	}
+
+	static float[][] attendSegments(float[][] q, float[][] k, float[][] v, int[] starts, int heads, int headDim) {
+		int n = q.length;
+		int width = heads * headDim;
+		float scale = (float) (1.0 / Math.sqrt(headDim));
+		float[][] out = new float[n][width];
+		int segments = starts.length - 1;
+		int[] seg = new int[n];
+		for (int s = 0; s < segments; s++)
+			java.util.Arrays.fill(seg, starts[s], starts[s + 1], s);
+		int shortRows = 0;
+		for (int i = 0; i < n; i++)
+			if (starts[seg[i] + 1] - starts[seg[i]] < ROWWISE_BELOW)
+				shortRows++;
+		if (shortRows > 0) {
+			int[] rows = new int[shortRows];
+			for (int i = 0, r = 0; i < n; i++)
+				if (starts[seg[i] + 1] - starts[seg[i]] < ROWWISE_BELOW)
+					rows[r++] = i;
+			attendRows(q, k, v, starts, seg, rows, heads, headDim, out);
+		}
+		int[] longSegs = java.util.stream.IntStream.range(0, segments)
+				.filter(s -> starts[s + 1] - starts[s] >= ROWWISE_BELOW).toArray();
+		int pairs = longSegs.length * heads;
+		// Many (segment, head) pairs: one task each, its products then run inline on that thread (the pool inlines
+		// nested calls). Few: one after another, each product spread over the pool. Same bits either way.
+		java.util.function.IntConsumer one = sh -> {
+				int s = longSegs[sh / heads], h = sh % heads;
+				int a = starts[s], m = starts[s + 1] - a;
+				int o = h * headDim;
+				float[] kh = new float[m * headDim];
+				float[] vt = new float[headDim * m];
+				float[][] qh = new float[m][headDim];
+				for (int j = 0; j < m; j++) {
+					float[] kj = k[a + j], vj = v[a + j], qj = q[a + j];
+					System.arraycopy(kj, o, kh, j * headDim, headDim);
+					for (int d = 0; d < headDim; d++) {
+						vt[d * m + j] = vj[o + d];
+						qh[j][d] = qj[o + d] * scale;
+					}
+				}
+				float[][] p = EncoderGemm.linear(new EncoderWeight(kh, m, headDim), qh, null);
+				CpuThreads.forEach(m, i -> softmaxInPlace(p[i]));
+				// (inline when this pair already runs as a pool task)
+				float[][] oh = EncoderGemm.linear(new EncoderWeight(vt, headDim, m), p, null);
+				for (int i = 0; i < m; i++)
+					System.arraycopy(oh[i], 0, out[a + i], o, headDim);
+		};
+		if (pairs >= 2 * CpuThreads.threads())
+			CpuThreads.forEach(pairs, one);
+		else
+			for (int sh = 0; sh < pairs; sh++)
+				one.accept(sh);
 		return out;
+	}
+
+	private static final jdk.incubator.vector.VectorSpecies<Integer> I = jdk.incubator.vector.IntVector.SPECIES_PREFERRED;
+	private static final float LOG2E = 1.44269504088896341f;
+	/** ln 2 split in two (Cody-Waite): r = x + m * LN2_HI + m * LN2_LO for m = -n, m * LN2_HI exact for m <= 127. */
+	private static final float LN2_HI = 0.693359375f, LN2_LO = -2.12194440e-4f;
+	/** Minimax coefficients of (e^r - 1 - r) / r^2 on |r| <= ln2 / 2 (single precision). */
+	private static final float EXP_C1 = 5.0000001201e-1f, EXP_C2 = 1.6666665459e-1f, EXP_C3 = 4.1665795894e-2f,
+			EXP_C4 = 8.3334519073e-3f, EXP_C5 = 1.3981999507e-3f, EXP_C6 = 1.9875691500e-4f;
+
+	/**
+	 * {@code row = exp(row - max) / sum} in place. The exponential, for x = row - max <= 0: x = n ln2 + r with
+	 * n = round(x / ln2), a degree-6 polynomial for e^r, then 2^n through the exponent bits; below -87 it is 0. Only
+	 * exactly specified lane operations, so interpreted and compiled code give the same bits; lanes are summed in a
+	 * fixed order.
+	 */
+	static void softmaxInPlace(float[] row) {
+		int m = row.length, lanes = F.length(), bound = F.loopBound(m);
+		float max = Float.NEGATIVE_INFINITY;
+		for (float x : row)
+			if (x > max)
+				max = x;
+		float[] lane = new float[lanes];
+		jdk.incubator.vector.FloatVector sumAcc = jdk.incubator.vector.FloatVector.zero(F);
+		int j = 0;
+		for (; j < bound; j += lanes) {
+			jdk.incubator.vector.FloatVector x = jdk.incubator.vector.FloatVector.fromArray(F, row, j).sub(max);
+			jdk.incubator.vector.VectorMask<Float> under = x.compare(jdk.incubator.vector.VectorOperators.LT, -87f);
+			jdk.incubator.vector.FloatVector xc = x.max(-87f);
+			jdk.incubator.vector.IntVector ni = (jdk.incubator.vector.IntVector) xc.mul(-LOG2E).add(0.5f)
+					.convertShape(jdk.incubator.vector.VectorOperators.F2I, I, 0);
+			jdk.incubator.vector.FloatVector nf = (jdk.incubator.vector.FloatVector) ni
+					.convertShape(jdk.incubator.vector.VectorOperators.I2F, F, 0);
+			jdk.incubator.vector.FloatVector r = nf.fma(jdk.incubator.vector.FloatVector.broadcast(F, LN2_HI), xc)
+					.add(nf.mul(LN2_LO));
+			jdk.incubator.vector.FloatVector poly = r
+					.fma(jdk.incubator.vector.FloatVector.broadcast(F, EXP_C6), jdk.incubator.vector.FloatVector.broadcast(F, EXP_C5))
+					.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C4))
+					.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C3))
+					.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C2))
+					.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C1))
+					.fma(r.mul(r), r.add(1f));
+			jdk.incubator.vector.FloatVector pow2 = (jdk.incubator.vector.FloatVector) ni.neg().add(127)
+					.lanewise(jdk.incubator.vector.VectorOperators.LSHL, 23).reinterpretAsFloats();
+			jdk.incubator.vector.FloatVector e = poly.mul(pow2).blend(0f, under);
+			e.intoArray(row, j);
+			sumAcc = e.add(sumAcc);
+		}
+		jdk.incubator.vector.FloatVector.zero(F).add(sumAcc).intoArray(lane, 0);
+		float sum = 0f;
+		for (int l = 0; l < lanes; l++)
+			sum += lane[l];
+		for (; j < m; j++) {
+			float e = expScalar(row[j] - max);
+			row[j] = e;
+			sum += e;
+		}
+		float inv = 1f / sum;
+		for (int i = 0; i < m; i++)
+			row[i] *= inv;
+	}
+
+	/** The lane exponential of {@link #softmaxInPlace} for one value, step for step (fma, same constants). */
+	static float expScalar(float x) {
+		if (x < -87f)
+			return 0f;
+		int ni = (int) (x * -LOG2E + 0.5f);
+		float nf = ni;
+		float r = Math.fma(nf, LN2_HI, x) + nf * LN2_LO;
+		float poly = Math.fma(Math.fma(Math.fma(Math.fma(Math.fma(Math.fma(r, EXP_C6, EXP_C5), r, EXP_C4), r, EXP_C3), r,
+				EXP_C2), r, EXP_C1), r * r, r + 1f);
+		return poly * Float.intBitsToFloat((127 - ni) << 23);
 	}
 
 	/**

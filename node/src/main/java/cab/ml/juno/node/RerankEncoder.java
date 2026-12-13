@@ -25,7 +25,7 @@ import java.util.List;
  * encoder runs as for embeddings, then {@link RerankHead} scores the first token. Pairs are token ids in the
  * vocabulary's pair form (the tokenizer builds them). Immutable after load, safe for concurrent calls.
  */
-public final class RerankEncoder {
+public final class RerankEncoder implements PairScorer {
 
 	private final TextEncoder encoder;
 	private final RerankHead head;
@@ -69,12 +69,18 @@ public final class RerankEncoder {
 		return encoder.config();
 	}
 
+	@Override
+	public int contextLength() {
+		return encoder.config().contextLength();
+	}
+
 	/**
 	 * One score per pair, in order; each equals the score of that pair alone.
 	 *
 	 * @throws IllegalArgumentException when a pair is empty, longer than the context, or names an id outside the
 	 *                                  vocabulary
 	 */
+	@Override
 	public float[] score(List<int[]> pairs) {
 		List<float[][]> states = encoder.encodeBatch(pairs);
 		List<float[]> first = new ArrayList<>(states.size());

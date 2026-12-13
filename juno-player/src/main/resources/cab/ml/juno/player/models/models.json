@@ -81,6 +81,42 @@
       "heap": "1g",
       "capability": "embedding",
       "pooling": "mean"
+    },
+    {
+      "id": "bge-reranker-base",
+      "title": "bge-reranker-base Q8_0 (reranker)",
+      "repository": "HF",
+      "repo": "sinjab/bge-reranker-base-Q8_0-GGUF",
+      "revision": "420d754d6edd3c518a75730cd301aa1c7cb6c0b2",
+      "file": "bge-reranker-base-Q8_0.gguf",
+      "bytes": 303769248,
+      "sha256": "af4a1ad931f860e70954339065cee8158744aa36f2aea62962c024a1b6852794",
+      "heap": "2g",
+      "capability": "rerank"
+    },
+    {
+      "id": "bge-reranker-v2-m3",
+      "title": "bge-reranker-v2-m3 Q8_0 (reranker, multilingual)",
+      "repository": "HF",
+      "repo": "gpustack/bge-reranker-v2-m3-GGUF",
+      "revision": "3093af03b1a635e67b084b1d8c03c5f5e020fd05",
+      "file": "bge-reranker-v2-m3-Q8_0.gguf",
+      "bytes": 635676416,
+      "sha256": "a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3",
+      "heap": "3g",
+      "capability": "rerank"
+    },
+    {
+      "id": "jina-reranker-v2-base-multilingual",
+      "title": "jina-reranker-v2-base-multilingual Q8_0 (reranker, multilingual)",
+      "repository": "HF",
+      "repo": "gpustack/jina-reranker-v2-base-multilingual-GGUF",
+      "revision": "09a0e5b9f3d193a4f1e771ba6ceccdf1153d3a9a",
+      "file": "jina-reranker-v2-base-multilingual-Q8_0.gguf",
+      "bytes": 305339552,
+      "sha256": "4dba405265ce8f00a4c6fa29d483585c11f5020ff37d61a1161c4e9be6348c18",
+      "heap": "2g",
+      "capability": "rerank"
     }
   ]
 }

@@ -97,7 +97,7 @@ public final class LoraTrainer implements AutoCloseable {
 		cab.ml.juno.node.ModelFileGate.requireLoadable(modelPath);
 		if (cab.ml.juno.node.ModelFileGate.isEncoder(modelPath))
 			throw new cab.ml.juno.node.UnsupportedModelException(EncoderSurfaces.decide(EncoderSurfaces.Mode.LORA_TRAIN,
-					new EncoderSurfaces.Flags(false, false, null, null, false, null, null, null), modelPath.getFileName().toString()).refusal());
+					new EncoderSurfaces.Flags(false, false, null, null, false, null, null, null), modelPath.getFileName().toString(), cab.ml.juno.node.RerankEncoder.isReranker(modelPath)).refusal());
 		try (GgufReader r = GgufReader.open(modelPath)) {
 			cfg = LlamaConfig.from(r);
 			tokenizer = GgufTokenizer.load(r);

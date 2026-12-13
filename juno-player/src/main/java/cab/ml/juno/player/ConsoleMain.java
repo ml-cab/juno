@@ -573,18 +573,19 @@ public final class ConsoleMain {
 	}
 
 	/**
-	 * An embedding model (encoder file): local mode serves it ({@code POST /v1/embeddings} with
-	 * {@code --api-port}, and the embed console); every surface that generates text, and every flag that cannot
+	 * An embedding model or a reranker (encoder file): local mode serves it ({@code POST /v1/embeddings} or
+	 * {@code POST /v1/rerank} with {@code --api-port}, and the embed or rerank console); every surface that generates text, and every flag that cannot
 	 * apply, refuses it in one "ERROR:" line with exit status 1 or prints one notice ({@link EncoderSurfaces}).
 	 */
 	private static void runEncoder() throws Exception {
 		Path file = Path.of(modelPath);
 		EncoderSurfaces.Mode mode = loraMode ? EncoderSurfaces.Mode.LORA_TRAIN
 				: localMode ? EncoderSurfaces.Mode.LOCAL : EncoderSurfaces.Mode.CLUSTER;
+		boolean reranker = cab.ml.juno.node.RerankEncoder.isReranker(file);
 		EncoderSurfaces.Decision decision = EncoderSurfaces.decide(mode,
 				new EncoderSurfaces.Flags(loraPlayPath != null, mmprojPath != null, schedule, prefillBatch, useGpu,
 						gpuLayers, parallel, pooling),
-				file.getFileName().toString());
+				file.getFileName().toString(), reranker);
 		if (decision.refusal() != null) {
 			System.err.println("ERROR: " + decision.refusal());
 			System.exit(1);
@@ -592,8 +593,20 @@ public final class ConsoleMain {
 		for (String notice : decision.notices())
 			print(Color.YELLOW + "  - " + notice + Color.RESET);
 		if (jfrDuration != null)
-			print(Color.YELLOW + "  - --jfr: the recording covers text generation; it is not started for an embedding model."
-					+ Color.RESET);
+			print(Color.YELLOW + "  - --jfr: the recording covers text generation; it is not started for "
+					+ (reranker ? "a reranker." : "an embedding model.") + Color.RESET);
+		if (reranker) {
+			RerankModel rerank = RerankModel.load(file);
+			print(Color.GREEN + "  - " + RerankConsole.startupLine(rerank, apiPort) + Color.RESET);
+			if (apiPort > 0) {
+				cab.ml.juno.coordinator.RerankApiServer server = rerank.apiServer();
+				cab.ml.juno.player.models.ModelStoreRoutes.attach(server);
+				server.start(apiPort);
+				Runtime.getRuntime().addShutdownHook(Thread.ofVirtual().unstarted(server::stop));
+			}
+			RerankConsole.loop(rerank, System.out);
+			return;
+		}
 		EncoderModel model = EncoderModel.load(file);
 		print(Color.GREEN + "  - " + EncoderConsole.startupLine(model, apiPort) + Color.RESET);
 		if (apiPort > 0) {

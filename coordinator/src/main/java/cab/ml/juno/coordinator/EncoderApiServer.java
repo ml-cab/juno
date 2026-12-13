@@ -30,7 +30,8 @@ import io.javalin.http.Context;
  * The REST server of a dedicated embedding model: {@code POST /v1/embeddings} and the model list. The routes
  * that generate text answer 400 on every request, naming the model, instead of 404:
  * {@code /v1/chat/completions} with the OpenAI error {@code model_is_embedding_only}, {@code /v1/inference} and
- * {@code /v1/inference/stream} with the native error {@code MODEL_IS_EMBEDDING_ONLY}.
+ * {@code /v1/inference/stream} with the native error {@code MODEL_IS_EMBEDDING_ONLY}; {@code /v1/rerank} answers
+ * {@code model_is_not_reranker}.
  * {@link #addRoutes} takes extra routes (the model store) as {@link InferenceApiServer#addRoutes} does.
  */
 public final class EncoderApiServer {
@@ -57,6 +58,7 @@ public final class EncoderApiServer {
 			config.showJavalinBanner = false;
 		});
 		app.post("/v1/embeddings", embeddings::handleEmbeddings);
+		app.post("/v1/rerank", ctx -> RerankHandler.refuseNotReranker(ctx, embeddings.modelId() + " is an embedding model"));
 		app.post("/v1/chat/completions", this::refuseChat);
 		app.post("/v1/inference", this::refuseNative);
 		app.post("/v1/inference/stream", this::refuseNative);

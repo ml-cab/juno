@@ -165,6 +165,16 @@ class EncoderApiServerTest {
 	}
 
 	@Test
+	@DisplayName("POST /v1/rerank answers 400: an embedding model is not a reranker")
+	void rerankRefused() throws Exception {
+		HttpResponse<String> r = post("/rerank", "{\"query\": \"q\", \"documents\": [\"a\"]}");
+		assertThat(r.statusCode()).isEqualTo(400);
+		JsonNode err = JSON.readTree(r.body()).get("error");
+		assertThat(err.get("code").asText()).isEqualTo("model_is_not_reranker");
+		assertThat(err.get("message").asText()).contains("tiny-encoder");
+	}
+
+	@Test
 	@DisplayName("the model list shows the model with its capability")
 	void modelsList() throws Exception {
 		HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(BASE + "/models")).GET().build(),

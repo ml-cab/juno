@@ -164,7 +164,8 @@ public final class CoordinatorMain {
 		if (cab.ml.juno.node.ModelFileGate.isEncoder(Path.of(modelPath))) {
 			System.err.println("ERROR: " + cab.ml.juno.player.EncoderSurfaces.decide(
 					cab.ml.juno.player.EncoderSurfaces.Mode.COORDINATOR, new cab.ml.juno.player.EncoderSurfaces.Flags(false, false, null, null, false, null, null, null),
-					Path.of(modelPath).getFileName().toString()).refusal());
+					Path.of(modelPath).getFileName().toString(),
+					cab.ml.juno.node.RerankEncoder.isReranker(Path.of(modelPath))).refusal());
 			System.exit(1);
 		}
 		try (GgufReader reader = GgufReader.open(Path.of(modelPath))) {

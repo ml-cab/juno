@@ -156,6 +156,7 @@ public final class InferenceApiServer {
 		app.post("/v1/inference/stream", this::handleStreamingInference);
 		app.post("/v1/chat/completions", openAiChatHandler::handleChatCompletion);
 		app.post("/v1/embeddings", embeddingsHandler::handleEmbeddings);
+		app.post("/v1/rerank", ctx -> RerankHandler.refuseNotReranker(ctx, "This server serves a text-generation model"));
 
 		// ── Sessions ──────────────────────────────────────────────────────────
 		new SessionRoutes(sessionStore != null ? sessionStore : SessionStore.withoutDirectory(scheduler)).register(app);

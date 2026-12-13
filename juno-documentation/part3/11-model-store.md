@@ -20,8 +20,12 @@ Face Hub at `https://huggingface.co`), pinned to a commit, a size and a SHA-256,
 | `nomic-embed-text-v1.5` | nomic-embed-text v1.5 Q8_0, embedding model, `nomic-embed-text-v1.5.Q8_0.gguf` ([Chapter 5.5](#ch-5-5)) | 139 MiB |
 | `bge-small-en-v1.5` | bge-small-en v1.5 Q8_0, embedding model, `bge-small-en-v1.5-q8_0.gguf` | 35 MiB |
 | `all-minilm-l6-v2` | all-MiniLM-L6-v2 Q8_0, embedding model, `all-MiniLM-L6-v2-Q8_0.gguf` | 24 MiB |
+| `bge-reranker-base` | bge-reranker-base Q8_0, reranker, `bge-reranker-base-Q8_0.gguf` ([Chapter 5.6](#ch-5-6)) | 290 MiB |
+| `bge-reranker-v2-m3` | bge-reranker-v2-m3 Q8_0, multilingual reranker, `bge-reranker-v2-m3-Q8_0.gguf` | 606 MiB |
+| `jina-reranker-v2-base-multilingual` | jina-reranker-v2-base-multilingual Q8_0, multilingual reranker, `jina-reranker-v2-base-multilingual-Q8_0.gguf` | 291 MiB |
 
-Every entry has a `capability`: `chat` (the default when a list names none), `vision` or `embedding`. An
+Every entry has a `capability`: `chat` (the default when a list names none), `vision`, `embedding` or
+`rerank` (a cross-encoder, served on `/v1/rerank`). An
 embedding entry also lists its `pooling` (`mean` or `cls`), the sizes `dimensions` accepts on
 `/v1/embeddings` (nomic-embed-text: 768, 512, 256, 128, 64; the others none), and the prefixes the model
 expects, which Juno does not add: nomic-embed-text `search_query: ` / `search_document: `, bge-small a query

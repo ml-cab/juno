@@ -19,7 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * What each entry point does with a dedicated embedding model (an encoder file): local mode runs it, every
+ * What each entry point does with a dedicated embedding model or a reranker (an encoder file): local mode runs it, every
  * surface that generates text refuses it with one message, and flags that cannot apply either refuse or print
  * one notice. A pure decision, so every row is tested without a model file.
  */
@@ -54,10 +54,16 @@ public final class EncoderSurfaces {
 	}
 
 	public static Decision decide(Mode mode, Flags f, String modelName) {
-		String what = modelName + " is an embedding model (text encoder): ";
+		return decide(mode, f, modelName, false);
+	}
+
+	/** {@link #decide(Mode, Flags, String)} for an embedding model ({@code reranker} false) or a reranker. */
+	public static Decision decide(Mode mode, Flags f, String modelName, boolean reranker) {
+		String what = modelName + (reranker ? " is a reranker (cross-encoder): " : " is an embedding model (text encoder): ");
+		String kind = reranker ? "rerankers" : "embedding models";
 		String refusal = switch (mode) {
 		case CLUSTER -> what + "cluster mode generates text across nodes; serve it with ./juno local "
-				+ "(POST /v1/embeddings, embed console).";
+				+ (reranker ? "(POST /v1/rerank, rerank console)." : "(POST /v1/embeddings, embed console).");
 		case LORA_TRAIN -> what + "LoRA training tunes text generation; serve it with ./juno local.";
 		case MERGE -> what + "merge bakes a LoRA adapter into a text-generation model; serve it with ./juno local.";
 		case COORDINATOR -> what + "the standalone coordinator serves text generation; serve it with ./juno local.";
@@ -76,13 +82,15 @@ public final class EncoderSurfaces {
 		if (refusal == null) {
 			if (f.useGpu() && f.gpuLayers() != null && !f.gpuLayers().strip().equals("0"))
 				notices.add("--gpu-layers " + f.gpuLayers().strip()
-						+ ": embedding models run on the CPU in this release; no layer is offloaded.");
+						+ ": " + kind + " run on the CPU in this release; no layer is offloaded.");
 			if (f.parallel() != null && f.parallel() > 1)
-				notices.add("--parallel " + f.parallel() + ": embedding requests run each on its own request thread, "
-						+ "not in decode batches; the value does not apply.");
+				notices.add("--parallel " + f.parallel() + ": " + (reranker ? "rerank" : "embedding")
+						+ " requests run each on its own request thread, not in decode batches; the value does not apply.");
 			if (f.pooling() != null)
-				notices.add("--pooling " + f.pooling() + ": the model's own pooling is the server default for an "
-						+ "embedding model; send x_juno_pooling per request to override it.");
+				notices.add("--pooling " + f.pooling() + (reranker
+						? ": a reranker scores the first token through its classification head; the value does not apply."
+						: ": the model's own pooling is the server default for an embedding model; send x_juno_pooling "
+								+ "per request to override it."));
 		}
 		return new Decision(refusal, List.copyOf(notices));
 	}

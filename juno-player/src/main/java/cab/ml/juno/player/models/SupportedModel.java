@@ -36,8 +36,11 @@ public record SupportedModel(String id, String title, String repository, String 
 		long bytes, String sha256, String heap, String capability, String pooling, List<Integer> dimensions,
 		String queryPrefix, String documentPrefix) {
 
-	/** What a model does: {@code chat} (the default), {@code vision} or {@code embedding}. */
-	public static final Set<String> CAPABILITIES = Set.of("chat", "vision", "embedding");
+	/**
+	 * What a model does: {@code chat} (the default), {@code vision}, {@code embedding} or {@code rerank} (a
+	 * cross-encoder scoring query/document pairs, served by {@code POST /v1/rerank}).
+	 */
+	public static final Set<String> CAPABILITIES = Set.of("chat", "vision", "embedding", "rerank");
 
 	/**
 	 * @throws IllegalArgumentException for an unknown capability, an embedding model without {@code pooling}

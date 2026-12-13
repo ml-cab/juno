@@ -30,6 +30,7 @@ info:
     |---------------------------------|----------------------|
     | POST /v1/chat/completions       | Full (blocking + SSE)|
     | POST /v1/embeddings             | Local mode: on for embedding models, opt-in (`--embeddings`) for chat models |
+    | POST /v1/rerank                 | Local mode, reranker (cross-encoder) models; Juno extension with no OpenAI equivalent |
     | GET  /v1/models                 | Full                 |
     | GET  /v1/models/{model}         | Full                 |
 
@@ -131,6 +132,15 @@ info:
     data: [DONE]
     ```
 
+    ## Reranking
+
+    `POST /v1/rerank` scores documents against a query with a reranker
+    (cross-encoder: bge-reranker-base, bge-reranker-v2-m3,
+    jina-reranker-v2-base-multilingual), served by `./juno local` on such a
+    model; on that server the routes that generate text or embeddings answer
+    `400 model_is_rerank_only`, and every other server answers
+    `POST /v1/rerank` with `400 model_is_not_reranker`. CPU, local mode only.
+
     ## Embeddings
 
     `POST /v1/embeddings` — see the path definition below for the full
@@ -173,6 +183,8 @@ tags:
     description: OpenAI-compatible chat completions
   - name: embeddings
     description: OpenAI-compatible embeddings extraction
+  - name: rerank
+    description: Juno-specific reranking with a cross-encoder (query/document relevance scores)
   - name: models
     description: Model discovery
   - name: store
@@ -298,7 +310,8 @@ paths:
           description: |
             Invalid request (missing messages, n > 1, etc.), or the server
             serves a dedicated embedding model (`model_is_embedding_only`,
-            naming the model; it answers `POST /v1/embeddings` only)
+            naming the model; it answers `POST /v1/embeddings` only) or a
+            reranker (`model_is_rerank_only`; it answers `POST /v1/rerank` only)
           content:
             application/json:
               schema:
@@ -540,6 +553,64 @@ paths:
 
   # ── Embeddings ────────────────────────────────────────────────────────────
 
+  /rerank:
+    post:
+      tags: [rerank]
+      operationId: createRerank
+      summary: Score documents against a query with a reranker
+      description: |
+        Juno extension (no OpenAI equivalent; the request and response follow
+        the common rerank shape). Every document is read together with the
+        query by a cross-encoder, which returns one relevance score per
+        document; results come back highest score first, equal scores in
+        request order, cut to `top_n`. `relevance_score` is the model's raw
+        logit: higher is more relevant, it is not a probability and its range
+        depends on the model.
+
+        A query/document pair longer than the model's context (special tokens
+        included) answers `400 context_length_exceeded` naming the document
+        and the limit; nothing is truncated. The embedding fields
+        (`dimensions`, `x_juno_pooling`, `x_juno_normalize`,
+        `encoding_format`) answer 400 naming the field. Runs on the request's
+        own thread, outside the generation scheduler; CPU, local mode only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RerankRequest'
+            example:
+              query: "What is a panda?"
+              documents: ["hi", "The giant panda is a bear species endemic to China."]
+              top_n: 1
+      responses:
+        '200':
+          description: The documents by score, highest first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RerankResponse'
+              example:
+                object: list
+                model: bge-reranker-base
+                results:
+                  - index: 1
+                    relevance_score: 2.48
+                usage:
+                  prompt_tokens: 31
+                  total_tokens: 31
+        '400':
+          description: |
+            A missing or blank `query`, no `documents`, a blank document or one
+            that is neither a string nor `{"text": string}`, `top_n` below 1, an
+            embedding field, a pair over the model's context
+            (`context_length_exceeded`), or a server whose model is not a
+            reranker (`model_is_not_reranker`); `param` names the field
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /embeddings:
     post:
       tags: [embeddings]
@@ -622,8 +693,9 @@ paths:
             Invalid request body, empty/blank input, invalid `x_juno_pooling`,
             embeddings disabled (`embeddings_disabled`), an unsupported
             pipeline (`embeddings_unsupported`, e.g. `cluster` mode), an input
-            over the model's context (`context_length_exceeded`), or a
-            `dimensions` the model does not publish (`param: dimensions`)
+            over the model's context (`context_length_exceeded`), a
+            `dimensions` the model does not publish (`param: dimensions`), or a
+            server that serves a reranker (`model_is_rerank_only`)
           content:
             application/json:
               schema:
@@ -1460,6 +1532,70 @@ components:
             `false`: the raw pooled vector. Cannot be combined with
             `dimensions`.
 
+    RerankRequest:
+      type: object
+      required: [query, documents]
+      properties:
+        model:
+          type: string
+          description: Optional; the server answers with the model it serves (a different name is logged once)
+        query:
+          type: string
+          description: Non-blank query text
+        documents:
+          type: array
+          minItems: 1
+          description: The documents to score, each a non-blank string or an object with a `text` string
+          items:
+            oneOf:
+              - type: string
+              - type: object
+                required: [text]
+                properties:
+                  text:
+                    type: string
+        top_n:
+          type: integer
+          minimum: 1
+          description: How many results to return (default all; larger than the document count returns all)
+        return_documents:
+          type: boolean
+          default: false
+          description: Include each result's document text
+    RerankResponse:
+      type: object
+      required: [object, model, results, usage]
+      properties:
+        object:
+          type: string
+          enum: [list]
+        model:
+          type: string
+        results:
+          type: array
+          items:
+            type: object
+            required: [index, relevance_score]
+            properties:
+              index:
+                type: integer
+                description: The document's position in the request
+              relevance_score:
+                type: number
+                description: The model's raw relevance logit; higher is more relevant
+              document:
+                type: object
+                properties:
+                  text:
+                    type: string
+        usage:
+          type: object
+          properties:
+            prompt_tokens:
+              type: integer
+              description: Tokens of every query/document pair, special tokens included
+            total_tokens:
+              type: integer
     EmbeddingsResponse:
       type: object
       required: [object, data, model, usage]

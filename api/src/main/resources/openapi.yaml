@@ -90,7 +90,8 @@ paths:
           description: |
             The server serves a dedicated embedding model, which generates no
             text (`error: MODEL_IS_EMBEDDING_ONLY`, naming the model; it
-            answers `POST /v1/embeddings` only)
+            answers `POST /v1/embeddings` only), or a reranker
+            (`error: MODEL_IS_RERANK_ONLY`; it answers `POST /v1/rerank` only)
           content:
             application/json:
               schema:
@@ -145,7 +146,8 @@ paths:
           description: |
             The server serves a dedicated embedding model, which generates no
             text (`error: MODEL_IS_EMBEDDING_ONLY`, naming the model; it
-            answers `POST /v1/embeddings` only)
+            answers `POST /v1/embeddings` only), or a reranker
+            (`error: MODEL_IS_RERANK_ONLY`; it answers `POST /v1/rerank` only)
           content:
             application/json:
               schema:
@@ -1196,8 +1198,8 @@ components:
           description: Why the last download failed, when `failed`
         capability:
           type: string
-          enum: [chat, vision, embedding]
-          description: What the model does; an entry that names none is a chat model.
+          enum: [chat, vision, embedding, rerank]
+          description: What the model does (`rerank`, a cross-encoder served by `POST /v1/rerank`); an entry that names none is a chat model.
         pooling:
           type: string
           enum: [mean, cls]

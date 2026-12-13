@@ -71,7 +71,7 @@ class BidirectionalAttentionTest {
 	}
 
 	@ParameterizedTest(name = "n = {0}")
-	@ValueSource(ints = { 1, 7, 64, 300 })
+	@ValueSource(ints = { 1, 7, 64, 300, 511, 512, 700 })
 	void matchesOracle(int n) {
 		float[][] q = random(n, 1), k = random(n, 2), v = random(n, 3);
 		float[][] got = EncoderMath.attendBidirectional(q, k, v, HEADS, HEAD_DIM);
@@ -99,7 +99,7 @@ class BidirectionalAttentionTest {
 	}
 
 	@ParameterizedTest(name = "segments {0}")
-	@ValueSource(strings = { "0,5", "0,1,9,40", "0,33,64" })
+	@ValueSource(strings = { "0,5", "0,1,9,40", "0,33,64", "0,20,600", "0,530,1100" })
 	@DisplayName("segmented: each segment attends only within itself, as if alone")
 	void segmentsAreIndependent(String startsCsv) {
 		int[] cuts = java.util.Arrays.stream(startsCsv.split(",")).mapToInt(Integer::parseInt).toArray();
@@ -115,5 +115,39 @@ class BidirectionalAttentionTest {
 			for (int i = a; i < b; i++)
 				assertThat(got[i]).as("row " + i).containsExactly(alone[i - a]);
 		}
+	}
+
+	@org.junit.jupiter.api.Test
+	@DisplayName("the first call gives the bits of a call after JIT compilation (the exponential included)")
+	void coldEqualsWarm() {
+		float[][] q = random(21, 7), k = random(21, 8), v = random(21, 9);
+		float[][] cold = EncoderMath.attendBidirectional(q, k, v, HEADS, HEAD_DIM);
+		float[][] warm = cold;
+		for (int i = 0; i < 5_000; i++)
+			warm = EncoderMath.attendBidirectional(q, k, v, HEADS, HEAD_DIM);
+		for (int i = 0; i < q.length; i++)
+			assertThat(warm[i]).as("row " + i).containsExactly(cold[i]);
+	}
+
+	@org.junit.jupiter.api.Test
+	@DisplayName("the softmax exponential is within 2 ulp-scale of exp on [-87, 0], 0 below, 1 at 0")
+	void exponentialAccuracy() {
+		double worst = 0;
+		for (int i = 0; i <= 870_000; i++) {
+			float x = -i / 10_000f;
+			double rel = Math.abs(EncoderMath.expScalar(x) - Math.exp(x)) / Math.exp(x);
+			worst = Math.max(worst, rel);
+		}
+		assertThat(worst).as("worst relative error").isLessThan(3e-7);
+		assertThat(EncoderMath.expScalar(0f)).isEqualTo(1f);
+		assertThat(EncoderMath.expScalar(-88f)).isZero();
+		assertThat(EncoderMath.expScalar(Float.NEGATIVE_INFINITY)).isZero();
+		float[] row = { 0f, Float.NEGATIVE_INFINITY, -1f, -2f, -3f, -4f, -5f, -6f, -7f, -8f, -9f };
+		EncoderMath.softmaxInPlace(row);
+		double sum = 0;
+		for (float f : row)
+			sum += f;
+		assertThat(sum).isCloseTo(1.0, org.assertj.core.data.Offset.offset(1e-6));
+		assertThat(row[1]).isZero();
 	}
 }

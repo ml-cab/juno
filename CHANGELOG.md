@@ -1,5 +1,37 @@
 ## Status 
 
+**Session 164** - Rerankers served: `POST /v1/rerank`, `JunoPlayer.rerank`, the rerank console; long encoder inputs faster
+
+- **Rerank endpoint.** `./juno local` on a reranker (bge-reranker-base, bge-reranker-v2-m3,
+  jina-reranker-v2-base-multilingual) serves `POST /v1/rerank`: `query`, `documents` (strings or `{"text": ...}`),
+  `top_n`, `return_documents`; results highest score first, equal scores in request order, `relevance_score` the
+  model's raw logit, `usage` the tokens of every pair (`RerankHandler`, `RerankApiServer`). A query/document pair
+  over the model's context answers 400 `context_length_exceeded` naming the document, its tokens and the limit;
+  a blank query or document, no documents, `top_n` below 1 and the embedding fields answer 400 naming the field.
+  On a reranker server chat and embeddings answer 400 `model_is_rerank_only` (`MODEL_IS_RERANK_ONLY` on the native
+  routes); every other server answers `/v1/rerank` with 400 `model_is_not_reranker`. Chapter 5.6, both API specs.
+- **Console, CLI and JVM facade.** A rerank console (`query || document || ...`) with its startup line;
+  `./juno cluster`, `./juno lora`, `./juno merge`, `--lora-play`, `--mmproj-path`, `--schedule continuous` and
+  `--prefill-batch` refuse a reranker in one `ERROR:` line naming it as a reranker; `--gpu-layers`, `--parallel` and
+  `--pooling` print a notice. `JunoPlayer.rerank(query, documents)` and `startRerankApiServer(port)`; `chat()` and
+  `embed()` on a reranker, and `rerank()` on any other model, throw naming the model. `./juno test` runs five
+  reranker checks (`RerankLiveChecks`).
+- **Model store.** Capability `rerank`; the three rerankers in Juno's list with pinned files and heaps 2g, 3g, 2g.
+- **Long encoder inputs.** Inputs of 512 tokens and more attend through two float products per head with a
+  softmax between, instead of one key at a time: a 4000-token pair on bge-reranker-v2-m3 several times faster,
+  short inputs unchanged. Every row's result stays independent of the batch, the thread count and JIT
+  compilation; the softmax exponential is built from exactly specified lane operations for that reason.
+- **Corrected.** `./juno` ran the first `juno-player-*-shaded.jar` in `target/`, so after a version change it could
+  silently run the previous version's build; it now runs the jar of the version in `pom.xml`, as `juno.bat` does.
+  The embeddings chapter no longer says encoders run on the integer kernels.
+- Tests: `RerankApiServerTest` (ordering, ties, `top_n`, every refusal by field, over-context, other routes, model
+  list), `JunoPlayerRerankLiveTest` (ranking against the float64 reference, refusals, console line, server),
+  `EncoderApiServerTest` and `EmbeddingsDisabledTest` (`/v1/rerank` refused), `EncoderSurfacesTest` (reranker
+  wording), `ModelCatalogTest` (capability and list), `BidirectionalAttentionTest` (both attention paths against a
+  double reference up to 700 rows, long and mixed segments, first call equal to later calls, exponential accuracy).
+
+---
+
 **Session 163** - Cross-encoder scoring and the Unigram tokenizer in the engine; exact, faster text encoders
 
 - **Unigram tokenizer.** Vocabularies declared `tokenizer.ggml.model = t5` (the XLM-RoBERTa family) are read by

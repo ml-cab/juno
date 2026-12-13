@@ -89,6 +89,7 @@ in any viewer that supports it, rather than as fixed-width ASCII art.
 - **5.3.** [Error Handling](part5/03-error-handling.md)
 - **5.4.** [OpenAPI Spec](part5/04-openapi-spec.md)
 - **5.5.** [Embeddings API](part5/05-embeddings-api.md)
+- **5.6.** [Rerank API](part5/06-rerank-api.md)
 
 **Part 6. Deployment**
 
