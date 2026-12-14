@@ -50,12 +50,16 @@ Features:
   ([Sessions](https://ml.cab/juno-documentation/sessions/)); speculative decoding ([Speculative Decoding](https://ml.cab/juno-documentation/speculative-decoding/)).
 - **API:** `stop`, `seed`, `presence_penalty`, `min_tokens`, `n` (several choices), `logit_bias`; JSON mode, JSON Schema and GBNF grammars;
   function calling ([Structured Output and Tools](https://ml.cab/juno-documentation/structured-output-and-tools/)); `POST /v1/embeddings`
-  with unit-length vectors and `dimensions` ([Embeddings API](https://ml.cab/juno-documentation/embeddings-api/)).
+  with unit-length vectors and `dimensions` ([Embeddings API](https://ml.cab/juno-documentation/embeddings-api/));
+  `POST /v1/rerank` with cross-encoder rerankers ([Rerank API](https://ml.cab/juno-documentation/rerank-api/)).
 - **Models:** GGUF-embedded chat templates, `--hf` downloads from the Hugging Face Hub, `gguf-info`,
   pre-tokenizer splits; Qwen2/Qwen2.5 and Qwen3 fully supported; embedding models (`bert`: bge-small,
   all-MiniLM; `nomic-bert`: nomic-embed-text) on the CPU; unverified architectures refused at load
   ([Supported Models](https://ml.cab/juno-documentation/supported-models/)).
-- **LoRA:** several adapters at once with scales, and GGUF-LoRA import.
+- **LoRA:** several adapters at once with scales, GGUF-LoRA import, adapters picked per request
+  (`--lora-serve` and `x_juno_loras`, [Inference with a Trained Adapter](https://ml.cab/juno-documentation/inference-with-adapter/)),
+  and a dataset report and adapter profile written with training
+  ([Training Guide](https://ml.cab/juno-documentation/training-guide/)).
 - **Hardware validation kit:** one command runs Juno's checks and readings on your machine and packs one
   results zip; see the [`juno-test-kit`](https://github.com/ml-cab/juno-test-kit) repository.
 
@@ -94,7 +98,7 @@ String reply = lc.chat("Hello, how are you?");
 Full API and streaming examples: [1.3 Quickstart: JVM Embedding](https://ml.cab/juno-documentation/quickstart-jvm-embedding/)
 and [4.6 Programmatic API](https://ml.cab/juno-documentation/programmatic-api/).
 Cookbook: [juno-cookbook](https://github.com/ml-cab/juno-cookbook/tree/main) (in-process chat, LoRA tuning,
-a Spring Boot proxy), described in [Part 14. Cookbook](https://ml.cab/juno-documentation/cookbook/).
+a Spring Boot proxy, an adapter router, private retrieval-augmented answers), described in [Part 14. Cookbook](https://ml.cab/juno-documentation/cookbook/).
 
 ### 2.2 Local player and LoRA
 
@@ -153,12 +157,20 @@ Import a GGUF LoRA adapter into Juno's `.lora` format, or play back one or more 
 ./juno local --hf TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF:Q4_K_M --lora-play adapter.lora:0.5,other.lora:1.0
 ```
 
+Or load several adapters and let each request name its own (`x_juno_loras` on chat completions):
+
+```
+./juno local --hf TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF:Q4_K_M --api-port 8080 \
+  --lora-serve billing=billing.lora,tone=tone.lora:0.5
+```
+
 ![Juno local console running TinyLlama-1.1B, with CPU and memory usage shown alongside](assets/juno-local-demo.gif)
 
 See [1.2 Quickstart: Local](https://ml.cab/juno-documentation/quickstart-local/),
 [3.9 Models: Hugging Face, Chat Templates, Inspection](https://ml.cab/juno-documentation/models-and-templates/),
 [Part 3. CLI Reference](https://ml.cab/juno-documentation/commands/),
 [4.3 Training Guide](https://ml.cab/juno-documentation/training-guide/),
+[4.4 Inference with a Trained Adapter](https://ml.cab/juno-documentation/inference-with-adapter/),
 and [4.5 Merging Adapters](https://ml.cab/juno-documentation/merging-adapters/).
 
 ### 2.3 On-prem and cloud orchestration
