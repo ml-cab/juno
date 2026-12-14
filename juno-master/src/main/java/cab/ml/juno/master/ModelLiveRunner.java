@@ -77,7 +77,7 @@ public final class ModelLiveRunner {
 		}
 		try {
 			ModelFileGate.requireLoadable(Path.of(modelPath));
-			if (ModelFileGate.isEncoder(Path.of(modelPath)) && cab.ml.juno.node.RerankEncoder.isReranker(Path.of(modelPath))) {
+			if (cab.ml.juno.node.Rerankers.isReranker(Path.of(modelPath))) {
 				out.printf(Locale.ROOT, "Model live checks: %s (architecture %s, reranker, local mode)%n",
 						Path.of(modelPath).getFileName(), ModelLiveChecks.architecture(modelPath));
 				if (pType != null && !pType.isBlank() && !pType.strip().equalsIgnoreCase("all"))

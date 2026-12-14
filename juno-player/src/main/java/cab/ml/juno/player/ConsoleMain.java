@@ -557,7 +557,7 @@ public final class ConsoleMain {
 		// reason given when a file fails more than one check.
 		try {
 			cab.ml.juno.node.ModelFileGate.requireLoadable(Path.of(modelPath));
-			if (cab.ml.juno.node.ModelFileGate.isEncoder(Path.of(modelPath))) {
+			if (cab.ml.juno.node.ModelFileGate.isEncoder(Path.of(modelPath)) || cab.ml.juno.node.Rerankers.isReranker(Path.of(modelPath))) {
 				runEncoder();
 				return;
 			}
@@ -590,7 +590,7 @@ public final class ConsoleMain {
 		Path file = Path.of(modelPath);
 		EncoderSurfaces.Mode mode = loraMode ? EncoderSurfaces.Mode.LORA_TRAIN
 				: localMode ? EncoderSurfaces.Mode.LOCAL : EncoderSurfaces.Mode.CLUSTER;
-		boolean reranker = cab.ml.juno.node.RerankEncoder.isReranker(file);
+		boolean reranker = cab.ml.juno.node.Rerankers.isReranker(file);
 		EncoderSurfaces.Decision decision = EncoderSurfaces.decide(mode,
 				new EncoderSurfaces.Flags(loraPlayback(), mmprojPath != null, schedule, prefillBatch, useGpu,
 						gpuLayers, parallel, pooling),

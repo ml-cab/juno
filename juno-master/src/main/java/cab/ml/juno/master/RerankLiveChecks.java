@@ -57,7 +57,7 @@ final class RerankLiveChecks {
 			});
 			add(results, out, 3, "a pair over the context is refused naming the limit", () -> {
 				try {
-					player.rerank(EncoderLiveChecks.QUESTION, List.of("word ".repeat(9000)));
+					player.rerank(EncoderLiveChecks.QUESTION, List.of("word ".repeat(contextLength(model) + 64)));
 					return fail("scored without an error");
 				} catch (IllegalArgumentException e) {
 					return e.getMessage().contains("tokens per query/document pair") ? pass(e.getMessage())
@@ -74,6 +74,14 @@ final class RerankLiveChecks {
 			add(results, out, 5, "REST: /v1/rerank answers, /v1/embeddings is HTTP 400", () -> rest(player));
 		}
 		return results;
+	}
+
+	/** The file's {@code <architecture>.context_length}: a pair one word per token past it is over the limit. */
+	private static int contextLength(Path model) throws IOException {
+		try (cab.ml.juno.node.GgufReader r = cab.ml.juno.node.GgufReader.open(model)) {
+			String arch = r.metaString("general.architecture");
+			return (int) r.metaLong(arch + ".context_length", 512);
+		}
 	}
 
 	private static float score(List<RerankModel.Ranked> r, int index) {

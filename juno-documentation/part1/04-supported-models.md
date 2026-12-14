@@ -22,6 +22,7 @@ Juno does not load a file whose layers it would compute wrongly.
 | Phi-2 | `phi2` | `Phi2TransformerHandler` | Yes | No: CPU on any backend (moondream2's text backbone) | No |
 | BERT embedding models (bge-small, all-MiniLM) | `bert` | `BertEncoderHandler` (text encoder) | Yes | No: CPU only; `--gpu-layers` prints a notice | No |
 | Rerankers (bge-reranker-base, bge-reranker-v2-m3, jina-reranker-v2-base-multilingual) | `bert` with a classification head | `BertEncoderHandler` + `RerankHead` (cross-encoder) | Yes | No: CPU only; `--gpu-layers` prints a notice | No |
+| Qwen3-Reranker (decoder reranker) | `qwen3` with rank pooling and a yes/no head | `Qwen3TransformerHandler` + `DecoderRerankScorer` | Yes | No: CPU only; `--gpu-layers` prints a notice | No |
 | nomic-embed-text | `nomic-bert` | `NomicBertEncoderHandler` (text encoder) | Yes | No: CPU only | No |
 | Gemma, Qwen3.5, `jina-bert-v2`, anything else | | | **Refused at load** | | |
 

@@ -23,6 +23,7 @@ Face Hub at `https://huggingface.co`), pinned to a commit, a size and a SHA-256,
 | `bge-reranker-base` | bge-reranker-base Q8_0, reranker, `bge-reranker-base-Q8_0.gguf` ([Chapter 5.6](#ch-5-6)) | 290 MiB |
 | `bge-reranker-v2-m3` | bge-reranker-v2-m3 Q8_0, multilingual reranker, `bge-reranker-v2-m3-Q8_0.gguf` | 606 MiB |
 | `jina-reranker-v2-base-multilingual` | jina-reranker-v2-base-multilingual Q8_0, multilingual reranker, `jina-reranker-v2-base-multilingual-Q8_0.gguf` | 291 MiB |
+| `qwen3-reranker-0.6b` | Qwen3-Reranker 0.6B Q8_0, multilingual decoder reranker, `qwen3-reranker-0.6b-q8_0.gguf` | 610 MiB |
 
 Every entry has a `capability`: `chat` (the default when a list names none), `vision`, `embedding` or
 `rerank` (a cross-encoder, served on `/v1/rerank`). An

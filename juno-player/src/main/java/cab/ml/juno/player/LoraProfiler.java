@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import cab.ml.juno.node.ModelFileGate;
-import cab.ml.juno.node.RerankEncoder;
 import cab.ml.juno.node.UnsupportedModelException;
 import cab.ml.juno.player.models.ModelCatalog;
 import cab.ml.juno.player.models.ModelStore;
@@ -103,13 +102,13 @@ public final class LoraProfiler {
 	public static LoraProfiler open(Path encoderFile, Path adapter, LoraProfileOptions options) throws IOException {
 		String name = encoderFile.getFileName().toString();
 		ModelFileGate.requireLoadable(encoderFile);
-		if (!ModelFileGate.isEncoder(encoderFile))
-			throw new UnsupportedModelException("--profile-model " + name
-					+ " generates text; the adapter profile needs an embedding model");
-		if (RerankEncoder.isReranker(encoderFile))
+		if (cab.ml.juno.node.Rerankers.isReranker(encoderFile))
 			throw new UnsupportedModelException("--profile-model " + name
 					+ " is a reranker: it scores pairs and produces no embeddings; the adapter profile needs an "
 					+ "embedding model");
+		if (!ModelFileGate.isEncoder(encoderFile))
+			throw new UnsupportedModelException("--profile-model " + name
+					+ " generates text; the adapter profile needs an embedding model");
 		EncoderModel encoder = EncoderModel.load(encoderFile);
 		String prefix = ModelCatalog.bundled().byFile(name).filter(m -> "embedding".equals(m.capability()))
 				.map(SupportedModel::queryPrefix).filter(p -> p != null).orElse("");

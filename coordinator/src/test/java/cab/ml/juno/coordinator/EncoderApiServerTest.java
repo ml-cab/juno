@@ -51,7 +51,7 @@ class EncoderApiServerTest {
 	private static EncoderApiServer server;
 
 	static final class FakeEncoder implements TextEncoder {
-		private final EncoderConfig cfg = new EncoderConfig("bert", 1, 4, 2, 8, 1e-12f, 6, PoolingMode.MEAN, 2, 0f);
+		private final EncoderConfig cfg = new EncoderConfig("bert", 1, 4, 2, 8, 1e-12f, 6, PoolingMode.MEAN, 2, 0f, 1f);
 
 		@Override
 		public EncoderConfig config() {

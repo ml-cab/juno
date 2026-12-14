@@ -86,7 +86,7 @@ public final class JunoPlayer implements AutoCloseable {
 	private final cab.ml.juno.coordinator.SessionStore sessions;
 	/** Set when the file is a dedicated embedding model; then every generation field is null. */
 	private final EncoderModel encoderModel;
-	/** Set when the file is a reranker (cross-encoder); then every generation field is null. */
+	/** Set when the file is a reranker (encoder or decoder); then every generation field is null. */
 	private final RerankModel rerankModel;
 	/** Limits for logit bias and choices, on this player's calls and on its API server. */
 	private final SamplingFieldOptions fieldOptions;
@@ -576,8 +576,8 @@ public final class JunoPlayer implements AutoCloseable {
 			Tokenizer tokenizer;
 			// The architecture first, so it is the reason given when a file fails more than one check.
 			cab.ml.juno.node.ModelFileGate.requireLoadable(modelPath);
-			if (cab.ml.juno.node.ModelFileGate.isEncoder(modelPath)) {
-				boolean reranker = cab.ml.juno.node.RerankEncoder.isReranker(modelPath);
+			if (cab.ml.juno.node.ModelFileGate.isEncoder(modelPath) || cab.ml.juno.node.Rerankers.isReranker(modelPath)) {
+				boolean reranker = cab.ml.juno.node.Rerankers.isReranker(modelPath);
 				if (loraPlayPath != null)
 					throw new cab.ml.juno.node.UnsupportedModelException(modelPath.getFileName()
 							+ (reranker ? " is a reranker" : " is an embedding model (text encoder)")

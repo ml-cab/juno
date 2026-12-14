@@ -59,7 +59,7 @@ public final class EncoderSurfaces {
 
 	/** {@link #decide(Mode, Flags, String)} for an embedding model ({@code reranker} false) or a reranker. */
 	public static Decision decide(Mode mode, Flags f, String modelName, boolean reranker) {
-		String what = modelName + (reranker ? " is a reranker (cross-encoder): " : " is an embedding model (text encoder): ");
+		String what = modelName + (reranker ? " is a reranker: " : " is an embedding model (text encoder): ");
 		String kind = reranker ? "rerankers" : "embedding models";
 		String refusal = switch (mode) {
 		case CLUSTER -> what + "cluster mode generates text across nodes; serve it with ./juno local "

@@ -1,5 +1,23 @@
 ## Status 
 
+**Session 167** - Qwen3-Reranker served as a reranker; leaner reranker load; groundwork for GTE rerankers
+
+- Qwen3-Reranker (a decoder reranker: rank pooling, a yes/no head and a rerank template in the file) runs on every
+  surface that serves rerankers: `/v1/rerank`, the console, the Java facade and `./juno test`; its score is the
+  log-odds of "yes". Cluster, LoRA training and merge refuse it, naming the file as a reranker. Model store entry
+  `qwen3-reranker-0.6b`.
+- The decoder reranker loads without a language-model head and reads its token table from the file's bytes,
+  about 450 MB less heap.
+- Encoder rerankers of the GTE family (`new`) load with linear rotary scaling read from the file; a file that
+  declares linear scaling without a factor is refused with the reason (the public conversions carry wrong rotary
+  frequencies).
+- Corrected: the over-context live check sizes its text from the file's context length; the refusal wording says
+  "is a reranker" for both kinds.
+- Tests: `TemplatePairTokenizerTest`, `DecoderRerankParityLiveTest` (against a float64 oracle),
+  `JunoPlayerDecoderRerankLiveTest`, `Qwen3ScoreOnlyTest`.
+
+---
+
 **Session 166** - The ticket-triage showcase in the book; the docs preview needs no Python
 
 - **Cookbook.** Chapter 14.7 describes the ticket-triage showcase: tickets routed to a team by embedding

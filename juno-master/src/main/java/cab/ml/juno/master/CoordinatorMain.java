@@ -161,11 +161,11 @@ public final class CoordinatorMain {
 		Tokenizer tokenizer;
 		// The architecture first, so it is the reason given when a file fails more than one check.
 		cab.ml.juno.node.ModelFileGate.requireLoadable(Path.of(modelPath));
-		if (cab.ml.juno.node.ModelFileGate.isEncoder(Path.of(modelPath))) {
+		if (cab.ml.juno.node.ModelFileGate.isEncoder(Path.of(modelPath)) || cab.ml.juno.node.Rerankers.isReranker(Path.of(modelPath))) {
 			System.err.println("ERROR: " + cab.ml.juno.player.EncoderSurfaces.decide(
 					cab.ml.juno.player.EncoderSurfaces.Mode.COORDINATOR, new cab.ml.juno.player.EncoderSurfaces.Flags(false, false, null, null, false, null, null, null),
 					Path.of(modelPath).getFileName().toString(),
-					cab.ml.juno.node.RerankEncoder.isReranker(Path.of(modelPath))).refusal());
+					cab.ml.juno.node.Rerankers.isReranker(Path.of(modelPath))).refusal());
 			System.exit(1);
 		}
 		try (GgufReader reader = GgufReader.open(Path.of(modelPath))) {

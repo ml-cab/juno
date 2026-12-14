@@ -23,14 +23,18 @@ import java.util.List;
 import cab.ml.juno.coordinator.RerankApiServer;
 import cab.ml.juno.coordinator.RerankHandler;
 import cab.ml.juno.node.GgufReader;
-import cab.ml.juno.node.RerankEncoder;
+import cab.ml.juno.node.PairScorer;
+import cab.ml.juno.node.Rerankers;
 import cab.ml.juno.node.UnsupportedModelException;
 import cab.ml.juno.tokenizer.PairTokenizer;
+import cab.ml.juno.tokenizer.GgufTokenizer;
+import cab.ml.juno.tokenizer.TemplatePairTokenizer;
 import cab.ml.juno.tokenizer.UnigramTokenizer;
 
 /**
- * A loaded reranker (cross-encoder): its encoder with the classification head, its pair tokenizer and the id it
- * is served under. One place for the console, the REST server and {@link JunoPlayer}.
+ * A loaded reranker: its scorer (an encoder with a classification head, or a decoder reranker such as
+ * Qwen3-Reranker), its pair tokenizer and the id it is served under. One place for the console, the REST server and
+ * {@link JunoPlayer}. An encoder's score is its head's raw logit, a decoder's the log-odds of "yes".
  */
 public final class RerankModel {
 
@@ -39,30 +43,38 @@ public final class RerankModel {
 	}
 
 	private final String modelId;
-	private final RerankEncoder encoder;
+	private final PairScorer encoder;
 	private final PairTokenizer tokenizer;
+	private final String architecture;
 
-	private RerankModel(String modelId, RerankEncoder encoder, PairTokenizer tokenizer) {
+	private RerankModel(String modelId, PairScorer encoder, PairTokenizer tokenizer, String architecture) {
 		this.modelId = modelId;
 		this.encoder = encoder;
 		this.tokenizer = tokenizer;
+		this.architecture = architecture;
 	}
 
 	/**
 	 * @throws UnsupportedModelException when the file is not a supported reranker, or its vocabulary has no pair
-	 *                                   form Juno builds ({@code t5} only in this release)
+	 *                                   form Juno builds (an encoder: {@code t5}; a decoder: its rerank template)
 	 */
 	public static RerankModel load(Path file, String modelId) throws IOException {
-		RerankEncoder encoder = RerankEncoder.load(file);
 		PairTokenizer tokenizer;
+		String arch;
 		try (GgufReader r = GgufReader.open(file)) {
+			arch = r.metaString("general.architecture");
+			String template = r.metaString("tokenizer.chat_template.rerank");
 			String vocab = r.metaString("tokenizer.ggml.model");
-			if (!"t5".equals(vocab))
+			if (cab.ml.juno.node.DecoderRerankScorer.isReranker(file))
+				tokenizer = new TemplatePairTokenizer(GgufTokenizer.load(r), template);
+			else if ("t5".equals(vocab))
+				tokenizer = UnigramTokenizer.load(r);
+			else
 				throw new UnsupportedModelException(file.getFileName() + " is a reranker with a '" + vocab
-						+ "' vocabulary; rerankers with a SentencePiece-Unigram (t5) vocabulary are supported in this release");
-			tokenizer = UnigramTokenizer.load(r);
+						+ "' vocabulary; encoder rerankers with a SentencePiece-Unigram (t5) vocabulary are supported in "
+						+ "this release");
 		}
-		return new RerankModel(modelId, encoder, tokenizer);
+		return new RerankModel(modelId, Rerankers.load(file), tokenizer, arch);
 	}
 
 	/** Loads {@code file} under the id of its entry in Juno's model list, else under the file name. */
@@ -76,8 +88,13 @@ public final class RerankModel {
 		return modelId;
 	}
 
-	public RerankEncoder encoder() {
+	public PairScorer scorer() {
 		return encoder;
+	}
+
+	/** The file's {@code general.architecture}. */
+	public String architecture() {
+		return architecture;
 	}
 
 	public PairTokenizer tokenizer() {

@@ -34,7 +34,7 @@ import java.io.IOException;
  * @param ropeBase      {@code rope.freq_base} for {@code nomic-bert}; 0 for {@code bert} (learned positions)
  */
 public record EncoderConfig(String architecture, int layers, int width, int heads, int feedForward,
-		float layerNormEps, int contextLength, PoolingMode pooling, int tokenTypes, float ropeBase) {
+		float layerNormEps, int contextLength, PoolingMode pooling, int tokenTypes, float ropeBase, float ropeScale) {
 
 	public int headDim() {
 		return width / heads;
@@ -49,8 +49,11 @@ public record EncoderConfig(String architecture, int layers, int width, int head
 	public static EncoderConfig from(GgufReader r) throws UnsupportedModelException {
 		String arch = r.metaString("general.architecture");
 		arch = arch == null ? "" : arch.toLowerCase().strip();
-		if (!EncoderArchitectures.isEncoder(arch))
-			throw new UnsupportedModelException("Not an encoder architecture: '" + arch + "' (supported: bert, nomic-bert)");
+		if (!EncoderArchitectures.isEncoder(arch) && !(EncoderArchitectures.isRerankEncoder(arch) && RerankEncoder.isReranker(r)))
+			throw new UnsupportedModelException(EncoderArchitectures.isRerankEncoder(arch)
+					? "Encoder architecture '" + arch + "' is supported as a reranker only (the file has no "
+							+ RerankEncoder.isRerankerTensor() + ")"
+					: "Not an encoder architecture: '" + arch + "' (supported: bert, nomic-bert; new as a reranker)");
 		String p = arch + ".";
 		if (r.metaBool(p + "attention.causal", false))
 			throw new UnsupportedModelException(p + "attention.causal is true: a causal encoder is not a "
@@ -85,13 +88,34 @@ public record EncoderConfig(String architecture, int layers, int width, int head
 		int types = (int) r.metaLong("tokenizer.ggml.token_type_count", 2);
 		if (types < 1)
 			throw new UnsupportedModelException("tokenizer.ggml.token_type_count " + types + " is below 1");
-		float rope = 0f;
-		if (arch.equals("nomic-bert")) {
+		float rope = 0f, scale = 1f;
+		if (arch.equals("nomic-bert") || arch.equals("new")) {
 			rope = r.metaFloat(p + "rope.freq_base", Float.NaN);
 			if (!(rope > 0f))
 				throw new UnsupportedModelException("Missing or invalid " + p + "rope.freq_base");
+			scale = ropeScale(r, p);
 		}
-		return new EncoderConfig(arch, layers, width, heads, ff, eps, ctx, pooling, types, rope);
+		return new EncoderConfig(arch, layers, width, heads, ff, eps, ctx, pooling, types, rope, scale);
+	}
+
+	/**
+	 * The linear RoPE factor (every angle divided by it): 1 when {@code rope.scaling.type} is absent or none;
+	 * {@code rope.scaling.factor} when linear. Linear without a factor is refused: it is the declaration of the public
+	 * gte-multilingual-reranker-base files, whose single base folds the published scaling in wrongly (scores off by
+	 * about 2% of their range); Juno's model store serves a corrected file.
+	 */
+	private static float ropeScale(GgufReader r, String p) throws UnsupportedModelException {
+		String type = r.metaString(p + "rope.scaling.type");
+		if (type == null || type.equals("none"))
+			return 1f;
+		if (!type.equals("linear"))
+			throw new UnsupportedModelException(p + "rope.scaling.type " + type + " is not supported on an encoder (linear)");
+		float f = r.metaFloat(p + "rope.scaling.factor", Float.NaN);
+		if (!(f > 0f))
+			throw new UnsupportedModelException(p + "rope.scaling.type is linear but " + p + "rope.scaling.factor is "
+					+ "missing: the file's rotary frequencies are not the model's (a known conversion defect); use the "
+					+ "model store's corrected file (Chapter 3.11)");
+		return f;
 	}
 
 	/**

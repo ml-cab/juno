@@ -117,6 +117,18 @@
       "sha256": "4dba405265ce8f00a4c6fa29d483585c11f5020ff37d61a1161c4e9be6348c18",
       "heap": "2g",
       "capability": "rerank"
+    },
+    {
+      "id": "qwen3-reranker-0.6b",
+      "title": "Qwen3-Reranker 0.6B Q8_0 (reranker, multilingual, decoder)",
+      "repository": "HF",
+      "repo": "ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF",
+      "revision": "a02f48bb4f057028298c21fa033da2b30d7742d5",
+      "file": "qwen3-reranker-0.6b-q8_0.gguf",
+      "bytes": 639153184,
+      "sha256": "22c9979ce4fbcdc5acdc310c6641c32797eff1aa980b8f7a2db8a8ea23429a48",
+      "heap": "3g",
+      "capability": "rerank"
     }
   ]
 }

@@ -31,12 +31,23 @@ final class EncoderArchitectures {
 
 	private static final Set<String> VERIFIED = Set.of("bert", "nomic-bert");
 
+	/**
+	 * Encoders checked as rerankers only (a file with a classification head): {@code new} (GTE). Its embedding
+	 * models are not checked and stay refused.
+	 */
+	private static final Set<String> RERANK_ONLY = Set.of("new");
+
 	private EncoderArchitectures() {
 	}
 
 	/** Whether {@code architecture} (already lower-cased and stripped) is a verified encoder. */
 	static boolean isEncoder(String architecture) {
 		return VERIFIED.contains(architecture);
+	}
+
+	/** Whether {@code architecture} is an encoder Juno runs as a reranker (verified, or checked as a reranker only). */
+	static boolean isRerankEncoder(String architecture) {
+		return VERIFIED.contains(architecture) || RERANK_ONLY.contains(architecture);
 	}
 
 	static Set<String> verified() {

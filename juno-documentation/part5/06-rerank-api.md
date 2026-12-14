@@ -1,8 +1,8 @@
 (ch-5-6)=
 # 5.6. Rerank API
 
-`POST /v1/rerank` scores documents against a query with a **reranker**: a cross-encoder that reads the query and
-one document together and returns how relevant the document is. Retrieval with embeddings finds candidates fast;
+`POST /v1/rerank` scores documents against a query with a **reranker**: a model that reads the query and one
+document together and returns how relevant the document is. Retrieval with embeddings finds candidates fast;
 a reranker orders the best of them more precisely. There is no OpenAI equivalent; the request and response follow
 the common rerank shape.
 
@@ -13,11 +13,19 @@ the common rerank shape.
 | bge-reranker-base | `bge-reranker-base` | English, Chinese | 512 tokens | 2g |
 | bge-reranker-v2-m3 | `bge-reranker-v2-m3` | multilingual | 8192 tokens | 3g |
 | jina-reranker-v2-base-multilingual | `jina-reranker-v2-base-multilingual` | multilingual | 1024 tokens | 2g |
+| Qwen3-Reranker 0.6B | `qwen3-reranker-0.6b` | multilingual | 40960 tokens | 3g |
 
-The three are in Juno's model store with pinned files ([Chapter 3.11](#ch-3-11)). A file is a reranker when it
-is a `bert` encoder with a classification head (`cls.output.weight`) and a SentencePiece-Unigram vocabulary
-(`tokenizer.ggml.model = t5`, the XLM-RoBERTa family); other reranker families are refused at load, naming what
-is missing.
+The four are in Juno's model store with pinned files ([Chapter 3.11](#ch-3-11)). A file is a reranker of one of
+two kinds:
+
+- an **encoder** (cross-encoder): a `bert` encoder with a classification head (`cls.output.weight`) and a
+  SentencePiece-Unigram vocabulary (`tokenizer.ggml.model = t5`, the XLM-RoBERTa family);
+- a **decoder**: a `qwen3` model whose file declares rank pooling (`pooling_type` 4), a head of two rows labelled
+  `yes` and `no`, and its own prompt template (`tokenizer.chat_template.rerank`). Juno fills the template with the
+  query and the document, reads it causally, and scores the last token.
+
+Other reranker files are refused at load, naming what is missing; a decoder reranker is never loaded as a chat
+model.
 
 ```bash
 ./juno local --model-path ~/.cache/juno/models/bge-reranker-base-Q8_0.gguf --api-port 8080
@@ -63,14 +71,18 @@ curl -s http://localhost:8080/v1/rerank -H 'Content-Type: application/json' -d '
 
 Results come **highest score first**; equal scores keep request order. `index` is the document's position in the
 request. `relevance_score` is the model's **raw logit**: higher is more relevant, it is not a probability, and
-its range differs between models, so compare scores within one model only. `usage` counts the tokens of every
+its range differs between models, so compare scores within one model only. For a decoder reranker it is the
+log-odds of "yes" (the model's yes logit minus its no logit); the probability of "yes" is its sigmoid,
+`1 / (1 + exp(-score))`. `usage` counts the tokens of every
 query/document pair, special tokens included.
 
 How a reranker is served:
 
-- **One pass per pair.** Each query/document pair is read whole, with bidirectional attention; the documents of
-  one request are scored together, and each gets exactly the score it would get alone. Scores match a float64
-  reference implementation of the same file to float rounding.
+- **One pass per pair.** An encoder reads each query/document pair whole, with bidirectional attention; the
+  documents of one request are scored together, and each gets exactly the score it would get alone. A decoder
+  reads each pair causally, one pair after another. Scores match a float64 reference implementation of the same
+  file: encoders to float rounding; the decoder within 2% of its score range on the default 8-bit CPU kernels
+  (scores come out slightly larger in magnitude; the order of documents is the reference's).
 - **No truncation.** A pair longer than the model's context answers HTTP 400 `context_length_exceeded`, naming
   the document, its token count and the limit. Shorten or split the document yourself.
 - **Embedding fields are refused.** `dimensions`, `x_juno_pooling`, `x_juno_normalize` and `encoding_format`

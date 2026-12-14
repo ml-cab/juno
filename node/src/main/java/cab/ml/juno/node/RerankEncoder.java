@@ -46,6 +46,10 @@ public final class RerankEncoder implements PairScorer {
 		return r.hasTensor(RerankHead.OUTPUT);
 	}
 
+	static String isRerankerTensor() {
+		return RerankHead.OUTPUT;
+	}
+
 	/**
 	 * @throws UnsupportedModelException when the file is not a supported encoder, has no classification head, or
 	 *                                   its tensors do not match its config (each refusal names the key or tensor)
@@ -58,8 +62,9 @@ public final class RerankEncoder implements PairScorer {
 			EncoderConfig cfg = EncoderConfig.from(r);
 			TextEncoder enc = switch (cfg.architecture()) {
 			case "bert" -> new BertEncoderHandler(r, cfg);
+			case "new" -> new GteEncoderHandler(r, cfg);
 			default -> throw new UnsupportedModelException(
-					"No reranker for encoder architecture '" + cfg.architecture() + "' (supported: bert)");
+					"No reranker for encoder architecture '" + cfg.architecture() + "' (supported: bert, new)");
 			};
 			return new RerankEncoder(enc, new RerankHead(r, cfg.width()));
 		}

@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-import cab.ml.juno.node.EncoderConfig;
 
 /**
  * The console of {@code ./juno local} on a reranker: a startup line saying what is served, the REST server when
@@ -39,9 +38,8 @@ final class RerankConsole {
 
 	/** The startup line: model, architecture, context and where it runs. */
 	static String startupLine(RerankModel m, int apiPort) {
-		EncoderConfig c = m.encoder().config();
 		return String.format(Locale.ROOT, "Reranker %s (%s): context %d tokens per query/document pair, CPU. Reranking is on%s.",
-				m.modelId(), c.architecture(), c.contextLength(),
+				m.modelId(), m.architecture(), m.scorer().contextLength(),
 				apiPort > 0 ? ": POST http://localhost:" + apiPort + "/v1/rerank" : " (console only; --api-port adds REST)");
 	}
 
