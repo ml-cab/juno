@@ -4,7 +4,7 @@
      device kernel totals (juno.DeviceStaging, juno.WeightDequant,
      juno.DeviceCompute) that a prefill breakdown reads. Pass it after the base file, e.g.
        jcmd <pid> JFR.start settings=juno-perf.jfc settings=juno-perf-spans.jfc
-     or the device-spans option of compare-llama-cpp.sh. All three are totals committed at
+     or the --device-spans option of the gate scripts. All three are totals committed at
      the end of each recording chunk; counting every copy costs 4% to 7% of a
      TinyLlama prefill window, which is why the base file leaves them off.
 -->

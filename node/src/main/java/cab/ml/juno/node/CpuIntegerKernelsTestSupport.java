@@ -20,7 +20,23 @@ import java.util.Random;
 /** Synthetic packed weights for the integer-kernel tests and microbenchmarks. Measurement only. */
 final class CpuIntegerKernelsTestSupport {
 
+	/**
+	 * {@code -Djuno.microbench.nativeWeights=true}: {@link #synthetic} and {@link #asLoaded} put the weights in a
+	 * read-only native segment, the form loaded weights take in both {@code --mmap-weights} modes. Default: a heap
+	 * array, which the tests use.
+	 */
+	static final boolean NATIVE_WEIGHTS = Boolean.getBoolean("juno.microbench.nativeWeights");
+
 	private CpuIntegerKernelsTestSupport() {
+	}
+
+	/** {@code t} as weights are held after loading when {@link #NATIVE_WEIGHTS} is set; otherwise {@code t}. */
+	static GgufReader.QuantizedTensor asLoaded(GgufReader.QuantizedTensor t) {
+		if (!NATIVE_WEIGHTS)
+			return t;
+		java.lang.foreign.MemorySegment seg = java.lang.foreign.Arena.ofAuto().allocate(t.data().byteSize(), 64);
+		seg.copyFrom(t.data());
+		return new GgufReader.QuantizedTensor(t.name(), t.type(), t.nelems(), seg.asReadOnly());
 	}
 
 	/** Random packed blocks with finite FP16 scales. */
@@ -48,7 +64,7 @@ final class CpuIntegerKernelsTestSupport {
 			default -> throw new IllegalArgumentException();
 			}
 		}
-		return new GgufReader.QuantizedTensor("w", type, (long) rows * cols, raw);
+		return asLoaded(new GgufReader.QuantizedTensor("w", type, (long) rows * cols, raw));
 	}
 
 	private static void putF16(byte[] raw, int off, float v) {

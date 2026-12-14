@@ -15,6 +15,7 @@
  */
 package cab.ml.juno.node;
 
+import java.lang.foreign.MemorySegment;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -347,10 +348,10 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 			boolean microbatch = !tryMmq && LoraMicrobatch.current() > 1;
 			boolean half = !tryMmq && !microbatch && gpu.supportsHalfResident();
 			if (tryMmq)
-				log.info("Fused Q4_K MMQ enabled (mmq=" + MmqOptions.fromEnv().policyLabel()
+				log.info("Fused packed-weight MMQ enabled (mmq=" + MmqOptions.fromEnv().policyLabel()
 						+ ", LoRA playback)");
 			if (tryMmq) {
-				log.info("LoRA handler: uploading projection weights to GPU (Q4_K packed when available)…");
+				log.info("LoRA handler: uploading projection weights to GPU (packed when the type has a fused kernel)…");
 			} else {
 				log.info("LoRA handler: uploading projection weights to GPU ("
 						+ (half ? "FP16" : "FP32")
@@ -1753,12 +1754,46 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 		case 12 -> transposedQ4K(A.data(), v, rows, cols);
 		case 13 -> transposedQ5K(A.data(), v, rows, cols);
 		case 14 -> transposedQ6K(A.data(), v, rows, cols);
+		case 2, 3, 6, 7 -> transposedByRow(A, v, rows, cols, GgufLegacyQuantCodec::decodeRow);
+		case 16, 17, 18, 19, 20, 21, 22, 23, 29 -> transposedByRow(A, v, rows, cols, GgufIqQuantCodec::decodeRow);
 		default -> transposedFallback(A, v, rows, cols);
 		};
 	}
 
+	/** Decodes row {@code row} of a {@code cols}-column matrix of GGUF tensor type {@code type} into {@code out}. */
+	@FunctionalInterface
+	private interface RowDecoder {
+		void decode(MemorySegment w, int type, int row, int cols, float[] out);
+	}
+
+	/**
+	 * Transpose matVec for a format whose codec decodes whole rows (Q4_0, Q4_1, Q5_0, Q5_1 and the IQ formats): row
+	 * chunks per thread, each row decoded once with the forward product's arithmetic, then scatter-reduced as the
+	 * dedicated cases are.
+	 */
+	private static float[] transposedByRow(GgufReader.QuantizedTensor A, float[] v, int rows, int cols,
+			RowDecoder decoder) {
+		int nT = Math.min(rows, CpuThreads.threads());
+		int rpt = (rows + nT - 1) / nT;
+		float[][] locals = new float[nT][cols];
+		CpuThreads.forEach(nT, tid -> {
+			int rStart = tid * rpt, rEnd = Math.min(rStart + rpt, rows);
+			float[] loc = locals[tid];
+			float[] row = new float[cols];
+			for (int r = rStart; r < rEnd; r++) {
+				float vr = v[r];
+				if (vr == 0f)
+					continue;
+				decoder.decode(A.data(), A.type(), r, cols, row);
+				for (int c = 0; c < cols; c++)
+					loc[c] += row[c] * vr;
+			}
+		});
+		return scatterReduce(locals, cols);
+	}
+
 	/** F32 transpose matVec — parallel scatter-reduce over row chunks. */
-	private static float[] transposedF32(byte[] raw, float[] v, int rows, int cols) {
+	private static float[] transposedF32(MemorySegment weights, float[] v, int rows, int cols) {
 		int nT = Math.min(rows, CpuThreads.threads());
 		int rpt = (rows + nT - 1) / nT;
 		float[][] locals = new float[nT][cols];
@@ -1770,7 +1805,8 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 				float vr = v[r];
 				if (vr == 0f)
 					continue;
-				int rowOff = r * cols * 4;
+				final byte[] raw = WeightBytes.row(weights, (long) r * cols * 4, cols * 4);
+				int rowOff = 0;
 				for (int c = 0; c < cols; c++) {
 					int off = rowOff + c * 4;
 					int bits = (raw[off] & 0xFF) | ((raw[off + 1] & 0xFF) << 8) | ((raw[off + 2] & 0xFF) << 16)
@@ -1783,7 +1819,7 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 	}
 
 	/** Q8_0 transpose matVec — parallel scatter-reduce over row chunks. */
-	private static float[] transposedQ8_0(byte[] raw, float[] v, int rows, int cols) {
+	private static float[] transposedQ8_0(MemorySegment weights, float[] v, int rows, int cols) {
 		final int BS = 32, BB = 34;
 		final int bpr = cols / BS, bpRow = bpr * BB;
 		int nT = Math.min(rows, CpuThreads.threads());
@@ -1797,7 +1833,8 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 				float vr = v[r];
 				if (vr == 0f)
 					continue;
-				int rowOff = r * bpRow;
+				final byte[] raw = WeightBytes.row(weights, (long) r * bpRow, bpRow);
+				int rowOff = 0;
 				for (int b = 0; b < bpr; b++) {
 					int bo = rowOff + b * BB;
 					float sc = GgufReader.f16ToF32(LlamaTransformerHandler.readLE16(raw, bo));
@@ -1811,7 +1848,7 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 	}
 
 	/** Q4_K transpose matVec — parallel scatter-reduce over row chunks. */
-	private static float[] transposedQ4K(byte[] raw, float[] v, int rows, int cols) {
+	private static float[] transposedQ4K(MemorySegment weights, float[] v, int rows, int cols) {
 		final int BLOCK_SIZE = 256, BLOCK_BYTES = 144;
 		final int bpr = cols / BLOCK_SIZE, bpRow = bpr * BLOCK_BYTES;
 		int nT = Math.min(rows, CpuThreads.threads());
@@ -1825,7 +1862,8 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 				float vr = v[r];
 				if (vr == 0f)
 					continue;
-				int rowOff = r * bpRow;
+				final byte[] raw = WeightBytes.row(weights, (long) r * bpRow, bpRow);
+				int rowOff = 0;
 				for (int b = 0; b < bpr; b++) {
 					int bo = rowOff + b * BLOCK_BYTES;
 					int scBase = bo + 4;
@@ -1857,7 +1895,7 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 	 * Block layout: d:f16, dmin:f16, sc[12], qh[32], qs[128] = 176 bytes per 256
 	 * elements.
 	 */
-	private static float[] transposedQ5K(byte[] raw, float[] v, int rows, int cols) {
+	private static float[] transposedQ5K(MemorySegment weights, float[] v, int rows, int cols) {
 		final int BLOCK_SIZE = 256, BLOCK_BYTES = 176;
 		final int bpr = cols / BLOCK_SIZE, bpRow = bpr * BLOCK_BYTES;
 		int nT = Math.min(rows, CpuThreads.threads());
@@ -1871,7 +1909,8 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 				float vr = v[r];
 				if (vr == 0f)
 					continue;
-				int rowOff = r * bpRow;
+				final byte[] raw = WeightBytes.row(weights, (long) r * bpRow, bpRow);
+				int rowOff = 0;
 				for (int b = 0; b < bpr; b++) {
 					int bo = rowOff + b * BLOCK_BYTES;
 					int scBase = bo + 4;
@@ -1909,7 +1948,7 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 	 * Block layout: ql[128], qh[64], sc[16], d:f16 = 210 bytes per 256 elements.
 	 * Signed 6-bit values in [-32,31], scaled by d * sc[].
 	 */
-	private static float[] transposedQ6K(byte[] raw, float[] v, int rows, int cols) {
+	private static float[] transposedQ6K(MemorySegment weights, float[] v, int rows, int cols) {
 		final int BLOCK_SIZE = 256, BLOCK_BYTES = 210;
 		final int bpr = cols / BLOCK_SIZE, bpRow = bpr * BLOCK_BYTES;
 		int nT = Math.min(rows, CpuThreads.threads());
@@ -1923,7 +1962,8 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 				float vr = v[r];
 				if (vr == 0f)
 					continue;
-				int rowOff = r * bpRow;
+				final byte[] raw = WeightBytes.row(weights, (long) r * bpRow, bpRow);
+				int rowOff = 0;
 				for (int b = 0; b < bpr; b++) {
 					int bo = rowOff + b * BLOCK_BYTES;
 					// layout: ql[128] at bo, qh[64] at bo+128, sc[16] at bo+192, d:f16 at bo+208
@@ -1975,7 +2015,7 @@ public final class LoraTrainableHandler implements LoraTrainingHandler {
 
 	/**
 	 * Fallback for quantisation types not yet covered by a dedicated case (e.g. F16
-	 * type=1, BF16 type=30, Q4_0 type=2).
+	 * type=1, BF16 type=30).
 	 *
 	 * <p>
 	 * Parallelises over output columns: each thread computes one column of A (via a

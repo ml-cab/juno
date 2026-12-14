@@ -15,6 +15,7 @@
  */
 package cab.ml.juno.node;
 
+import java.lang.foreign.MemorySegment;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
@@ -59,7 +60,7 @@ class CpuQ4kKernelParityTest {
 	void rowKernelMatchesTheReplacedKernelToFloatRounding(int rows, int cols) {
 		Random rnd = new Random(11L * rows + cols);
 		GgufReader.QuantizedTensor w = CpuIntegerKernelsTest.synthetic(Q4_K, rows, cols, rnd);
-		assertRowsWithinBound(w.data(), rows, cols, activation(cols, rnd));
+		assertRowsWithinBound(w.bytes(), rows, cols, activation(cols, rnd));
 	}
 
 	@Test
@@ -112,7 +113,7 @@ class CpuQ4kKernelParityTest {
 					continue;
 				int cols = (int) r.tensorDims(name)[0];
 				int rows = (int) Math.min(256, r.tensorDims(name)[1]);
-				byte[] raw = Arrays.copyOf(r.tensorRaw(name).data(), rows * (cols / 256) * 144);
+				byte[] raw = Arrays.copyOf(r.tensorRaw(name).bytes(), rows * (cols / 256) * 144);
 				assertRowsWithinBound(raw, rows, cols, activation(cols, new Random(name.hashCode())));
 				if (++checked == 4)
 					break;
@@ -128,7 +129,7 @@ class CpuQ4kKernelParityTest {
 		for (int r = 0; r < rows; r++) {
 			int off = r * blocksPerRow * 144;
 			float want = q4kRowReplaced(raw, off, blocksPerRow, a.q, a.d, a.sum32);
-			float got = CpuIntegerKernels.q4kRow(raw, off, blocksPerRow, a.xe, a.xo, a.d, a.sum32);
+			float got = CpuIntegerKernels.q4kRow(MemorySegment.ofArray(raw), off, blocksPerRow, a.xe, a.xo, a.d, a.sum32);
 			double m = termMagnitude(raw, off, blocksPerRow, a.q, a.d, a.sum32);
 			double err = m == 0 ? Math.abs(got - want) : Math.abs(got - want) / m;
 			worst = Math.max(worst, err);

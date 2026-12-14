@@ -15,6 +15,7 @@
  */
 package cab.ml.juno.node;
 
+import java.lang.foreign.MemorySegment;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
@@ -47,7 +48,7 @@ class CpuQ6kKernelParityTest {
 	void rowKernelIsBitIdenticalToTheScalarLoop(int rows, int cols) {
 		Random rnd = new Random(7L * rows + cols);
 		GgufReader.QuantizedTensor w = CpuIntegerKernelsTest.synthetic(Q6_K, rows, cols, rnd);
-		assertRowsBitIdentical(w.data(), rows, cols, activation(cols, rnd));
+		assertRowsBitIdentical(w.bytes(), rows, cols, activation(cols, rnd));
 	}
 
 	@Test
@@ -92,7 +93,7 @@ class CpuQ6kKernelParityTest {
 		for (int r = 0; r < rows; r++)
 			assertThat(Float.floatToRawIntBits(y[r]))
 					.as("row %d", r)
-					.isEqualTo(Float.floatToRawIntBits(q6kRowScalar(w.data(), r * (cols / 256) * 210, cols / 256, a.q, a.d)));
+					.isEqualTo(Float.floatToRawIntBits(q6kRowScalar(w.bytes(), r * (cols / 256) * 210, cols / 256, a.q, a.d)));
 	}
 
 	static boolean tinyLlamaPresent() {
@@ -110,7 +111,7 @@ class CpuQ6kKernelParityTest {
 				int cols = (int) r.tensorDims(name)[0];
 				int rows = (int) Math.min(256, r.tensorDims(name)[1]);
 				GgufReader.QuantizedTensor t = r.tensorRaw(name);
-				byte[] raw = Arrays.copyOf(t.data(), rows * (cols / 256) * 210);
+				byte[] raw = Arrays.copyOf(t.bytes(), rows * (cols / 256) * 210);
 				assertRowsBitIdentical(raw, rows, cols, activation(cols, new Random(name.hashCode())));
 				if (++checked == 4)
 					break;
@@ -125,7 +126,7 @@ class CpuQ6kKernelParityTest {
 		for (int r = 0; r < rows; r++) {
 			int off = r * blocksPerRow * 210;
 			float want = q6kRowScalar(raw, off, blocksPerRow, a.q, a.d);
-			float got = CpuIntegerKernels.q6kRow(raw, off, blocksPerRow, a.q, a.d, a.sum16);
+			float got = CpuIntegerKernels.q6kRow(MemorySegment.ofArray(raw), off, blocksPerRow, a.q, a.d, a.sum16);
 			assertThat(Float.floatToRawIntBits(got)).as("row %d of %d x %d (want %s, got %s)", r, rows, cols, want, got)
 					.isEqualTo(Float.floatToRawIntBits(want));
 		}

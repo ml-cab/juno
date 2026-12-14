@@ -49,7 +49,7 @@ import java.util.stream.IntStream;
  * round exceed the last-level cache several times over, as in a real decode,
  * where every matrix is evicted before it is read again.
  *
- * <p>Run via {@code juno-test-kit/scripts/performance-tests/cpu-decode-kernel-variants.sh}.
+ * <p>Run via {@code juno-test-kit/scripts/bench/cpu-decode-kernel-variants.sh}.
  */
 public final class CpuDecodeKernelVariantMicrobench {
 

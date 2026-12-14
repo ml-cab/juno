@@ -60,6 +60,7 @@ if /i "%~1"=="local"   ( shift & goto :local )
 if /i "%~1"=="lora"    ( shift & goto :lora )
 if /i "%~1"=="test"    ( shift & goto :test )
 if /i "%~1"=="merge"   ( shift & goto :merge )
+if /i "%~1"=="quantize" ( shift & goto :quantize )
 if /i "%~1"=="lora-import" ( shift & goto :lora_import )
 if /i "%~1"=="gguf-info" ( shift & goto :gguf_info )
 if /i "%~1"=="health"    ( shift & goto :health )
@@ -71,7 +72,8 @@ rem ============================================================================
 rem --------------------------------------------------------------------------
 rem  heap_for_model - size the JVM heap from the model file
 rem --------------------------------------------------------------------------
-rem Juno reads GGUF tensors onto the Java heap, so the whole model has to fit
+rem Juno reads GGUF weights into native memory that counts against the JVM's
+rem direct-memory limit, which defaults to -Xmx, so the whole model has to fit
 rem in -Xmx. A fixed default caps the model size a command can open at all, and
 rem the failure is an OutOfMemoryError naming some tensor rather than the heap.
 rem Formula: file size x1.5 plus 2 GiB headroom, clamped to 4g..48g -- the same
@@ -207,6 +209,7 @@ if /i "%~1"=="--verbose" ( set "VERBOSE=true"  & shift & goto :cluster_parse )
 if /i "%~1"=="-v"        ( set "VERBOSE=true"  & shift & goto :cluster_parse )
 if /i "%~1"=="--gpu"     ( set "USE_GPU=true"  & shift & goto :cluster_parse )
 if /i "%~1"=="--threads" ( set "JUNO_THREADS=%~2" & shift & shift & goto :cluster_parse )
+if /i "%~1"=="--mmap-weights" ( set "JUNO_MMAP_WEIGHTS=%~2" & shift & shift & goto :cluster_parse )
 if /i "%~1"=="--cpu"     ( set "USE_GPU=false" & shift & goto :cluster_parse )
 if /i "%~1"=="--help" goto :cluster_help
 if "%MODEL%"=="" if exist "%~1" ( set "MODEL=%~1" & shift & goto :cluster_parse )
@@ -274,6 +277,7 @@ echo                     Records from start, writes juno-^<timestamp^>.jfr on ex
 echo   --gpu             use GPU when available (default)
 echo   --cpu             use CPU only
 echo   --threads N       CPU matmul threads per JVM (default: all processors; env JUNO_THREADS)
+echo   --mmap-weights M  auto^|on^|off: map the model file, read weights in place (default auto = on; env JUNO_MMAP_WEIGHTS)
 echo   --verbose / -v
 goto :eof
 
@@ -469,6 +473,7 @@ if /i "%~1"=="--verbose" ( set "VERBOSE=true"  & shift & goto :local_parse )
 if /i "%~1"=="-v"        ( set "VERBOSE=true"  & shift & goto :local_parse )
 if /i "%~1"=="--gpu"     ( set "USE_GPU=true"  & shift & goto :local_parse )
 if /i "%~1"=="--threads" ( set "JUNO_THREADS=%~2" & shift & shift & goto :local_parse )
+if /i "%~1"=="--mmap-weights" ( set "JUNO_MMAP_WEIGHTS=%~2" & shift & shift & goto :local_parse )
 if /i "%~1"=="--cpu"     ( set "USE_GPU=false" & shift & goto :local_parse )
 if /i "%~1"=="--help" goto :local_help
 if not "%~1"=="" if "%MODEL%"=="" if exist "%~1" ( set "MODEL=%~1" & shift & goto :local_parse )
@@ -505,6 +510,7 @@ echo                     Records from start, writes juno-^<timestamp^>.jfr on ex
 echo   --gpu             use GPU when available (default)
 echo   --cpu             use CPU only
 echo   --threads N       CPU matmul threads per JVM (default: all processors; env JUNO_THREADS)
+echo   --mmap-weights M  auto^|on^|off: map the model file, read weights in place (default auto = on; env JUNO_MMAP_WEIGHTS)
 echo   --mmq on^|off^|auto packed Q4_K GPU weights (VRAM fit + measured CUDA decode win vs off; default auto)
 echo   --cache-type-k f16^|f32^|q8_0^|q4_0 K cache type (default f16, IEEE half floats; f32 = float32 rows)
 echo   --cache-type-v f16^|f32^|q8_0^|q4_0 V cache type (default f16)
@@ -765,6 +771,7 @@ if /i "%~1"=="--verbose" ( set "VERBOSE=true" & shift & goto :lora_parse )
 if /i "%~1"=="-v"        ( set "VERBOSE=true" & shift & goto :lora_parse )
 if /i "%~1"=="--gpu"     ( set "USE_GPU=true"  & shift & goto :lora_parse )
 if /i "%~1"=="--threads" ( set "JUNO_THREADS=%~2" & shift & shift & goto :lora_parse )
+if /i "%~1"=="--mmap-weights" ( set "JUNO_MMAP_WEIGHTS=%~2" & shift & shift & goto :lora_parse )
 if /i "%~1"=="--cpu"     ( set "USE_GPU=false" & shift & goto :lora_parse )
 if /i "%~1"=="--cache-type-k" ( set "CACHE_TYPE_K=%~2" & shift & shift & goto :lora_parse )
 if /i "%~1"=="--cache-type-v" ( set "CACHE_TYPE_V=%~2" & shift & shift & goto :lora_parse )
@@ -1056,6 +1063,76 @@ call :prepend_cuda_path
 goto :eof
 
 rem ============================================================================
+rem  quantize -- write a quantized copy of an F32, F16 or BF16 GGUF
+rem ============================================================================
+:quantize
+
+set "MODEL=%MODEL_PATH%"
+set "QTYPE="
+set "OUTPUT="
+rem The source is read through a mapping, one chunk of rows at a time: 4g unless HEAP or --heap says otherwise.
+if "%HEAP%"=="" set "HEAP=4g"
+
+:quantize_parse
+if "%~1"=="" goto :quantize_done
+if /i "%~1"=="--model-path" ( set "MODEL=%~2"  & shift & shift & goto :quantize_parse )
+if /i "%~1"=="--type"       ( set "QTYPE=%~2"  & shift & shift & goto :quantize_parse )
+if /i "%~1"=="--output"     ( set "OUTPUT=%~2" & shift & shift & goto :quantize_parse )
+if /i "%~1"=="--heap"       ( set "HEAP=%~2"   & shift & shift & goto :quantize_parse )
+if /i "%~1"=="--help" ( goto :quantize_help )
+if /i "%~1"=="-h"     ( goto :quantize_help )
+echo [ERR] Unknown quantize flag: %~1
+echo       Run: run.bat quantize --help
+exit /b 1
+
+:quantize_help
+echo.
+echo   Usage: run.bat quantize --model-path PATH --type TYPE [options]
+echo.
+echo   Options:
+echo     --model-path PATH    Source GGUF or llamafile with F32, F16 or BF16 weights (required)
+echo     --type TYPE          Q8_0, Q6_K, Q5_1, Q5_K, Q5_0, Q4_1, Q4_K, Q4_0, Q3_K or Q2_K (required)
+echo     --output PATH        Output GGUF path (default: ^<model^>-^<TYPE^>.gguf); never the model file
+echo     --heap SIZE          JVM heap, e.g. 4g (default: 4g)
+echo.
+echo   Every tensor of two or more dimensions is encoded to TYPE, except:
+echo     - the output projection gets Q6_K when TYPE has fewer bits per weight;
+echo     - Q2_K writes the attention value and output and the feed-forward matrices
+echo       in Q3_K, as published Q2_K files do (a small model is unusable otherwise);
+echo     - a row length that is not a multiple of 256 takes a 32-weight format
+echo       (Q2_K, Q3_K -^> Q4_0; Q4_K -^> Q5_0; Q5_K -^> Q5_1; Q6_K -^> Q8_0), and one
+echo       that is not a multiple of 32 keeps its type;
+echo     - one-dimensional tensors and expert routers keep their type.
+echo   IQ formats are read but not written (they need importance data). A source
+echo   whose weights are already quantized is refused.
+echo.
+echo   Example:
+echo     run.bat quantize --model-path C:\models\tinyllama-f16.gguf --type Q4_K
+echo.
+goto :eof
+
+:quantize_done
+if "%MODEL%"=="" (
+  echo [ERR] Model path is required.
+  echo       Usage: run.bat quantize --model-path PATH --type TYPE
+  exit /b 1
+)
+if "%QTYPE%"=="" (
+  echo [ERR] Quantization type is required.
+  echo       Usage: run.bat quantize --model-path PATH --type TYPE
+  exit /b 1
+)
+call :require_jar "%JUNO_PLAYER_JAR%" "juno-player"
+if errorlevel 1 exit /b 1
+echo [INFO] Starting quantize  (heap=%HEAP%)
+if not "%OUTPUT%"=="" goto :quantize_with_output
+"%JAVA%" "-Xmx%HEAP%" -cp "%JUNO_PLAYER_JAR%" cab.ml.juno.player.QuantizeMain --model-path "%MODEL%" --type "%QTYPE%"
+goto :eof
+:quantize_with_output
+"%JAVA%" "-Xmx%HEAP%" -cp "%JUNO_PLAYER_JAR%" cab.ml.juno.player.QuantizeMain --model-path "%MODEL%" --type "%QTYPE%" --output "%OUTPUT%"
+goto :eof
+
+rem ============================================================================
 rem  lora-import — convert a GGUF LoRA adapter into a Juno .lora v2 checkpoint
 rem ============================================================================
 :lora_import
@@ -1253,6 +1330,7 @@ echo   run.bat local   --model-path PATH    in-process REPL (single JVM)
 echo   run.bat lora    --model-path PATH    LoRA fine-tuning REPL (adapter kept separate)
 echo   run.bat test    --model-path PATH    8 smoke checks
 echo   run.bat merge   --model-path PATH    bake a .lora adapter into a new GGUF
+echo   run.bat quantize --model-path PATH --type TYPE   quantized copy of an F32/F16/BF16 GGUF
 echo   run.bat lora-import --gguf FILE --out x.lora   convert a GGUF LoRA adapter to .lora v2
 echo   run.bat gguf-info --model-path PATH  dump a GGUF's full metadata and tensor layout
 echo   run.bat health                       standalone health-monitor HTTP server

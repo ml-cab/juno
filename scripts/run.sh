@@ -38,7 +38,8 @@ warn() { echo -e "${YELLOW}- $*${NC}"; }
 err()  { echo -e "${RED}- $*${NC}" >&2; exit 1; }
 
 # ── Heap sizing ───────────────────────────────────────────────────────────────
-# Juno reads GGUF tensors onto the Java heap, so the whole model has to fit in
+# Juno reads GGUF weights into native memory that counts against the JVM's direct-memory limit, which
+# defaults to -Xmx, so the whole model has to fit in
 # -Xmx. A fixed default therefore caps the model size a command can open at all,
 # and the failure is an OutOfMemoryError from whichever tensor happened to cross
 # the limit rather than anything naming the heap. Size it from the file instead
@@ -270,6 +271,7 @@ cmd_cluster() {
       --int8)             dtype="INT8";      shift   ;;
       --gpu)              use_gpu="true";    shift   ;;
       --threads)          export JUNO_THREADS="$2"; shift 2 ;;
+      --mmap-weights)     export JUNO_MMAP_WEIGHTS="$2"; shift 2 ;;
       --cpu)              use_gpu="false";   shift   ;;
       --health)           health="true";     shift   ;;
       --health-port)      health_port="$2";  shift 2 ;;
@@ -347,6 +349,8 @@ cmd_cluster() {
         echo "    --gpu                      use GPU when available (default)"
         echo "    --cpu                      use CPU only"
         echo "    --threads N                CPU matmul threads per JVM (default: all processors; env JUNO_THREADS)"
+        echo "    --mmap-weights auto|on|off map the model file and read weights in place (default auto = on;"
+        echo "                               off reads them into memory; env JUNO_MMAP_WEIGHTS)"
         echo ""
         echo "  JVM:"
         echo "    --heap SIZE                JVM heap  e.g. 4g 8g 16g"
@@ -567,6 +571,7 @@ cmd_local() {
       --int8)             dtype="INT8";      shift   ;;
       --gpu)              use_gpu="true";    shift   ;;
       --threads)          export JUNO_THREADS="$2"; shift 2 ;;
+      --mmap-weights)     export JUNO_MMAP_WEIGHTS="$2"; shift 2 ;;
       --cpu)              use_gpu="false";   shift   ;;
       --health)           health="true";     shift   ;;
       --health-port)      health_port="$2";  shift 2 ;;
@@ -637,7 +642,7 @@ cmd_local() {
         echo "    --parallel N               static micro-batch size (default 1)"
         echo "    --batch-window-ms M        batch window when parallel>1 (default 50)"
         echo "    --gpu-layers N|all|auto    GPU-resident transformer layers (default auto)"
-        echo "    --mmq on|off|auto          packed Q4_K GPU weights (VRAM fit + measured CUDA decode win vs off; default auto)"
+        echo "    --mmq on|off|auto          packed quantized GPU weights (VRAM fit + measured CUDA decode win vs off; default auto)"
         echo "    --gpu-attention on|off|auto  GPU-resident attention kernel (measured decode/prefill throughput"
         echo "                               lever, not a peer-latency claim; default auto; CUDA only)"
         echo "    --gpu-residency on|off|auto  device-resident decode region: the whole layer on the GPU (with"
@@ -665,6 +670,8 @@ cmd_local() {
         echo "    --gpu                      use GPU when available (default)"
         echo "    --cpu                      use CPU only"
         echo "    --threads N                CPU matmul threads per JVM (default: all processors; env JUNO_THREADS)"
+        echo "    --mmap-weights auto|on|off map the model file and read weights in place (default auto = on;"
+        echo "                               off reads them into memory; env JUNO_MMAP_WEIGHTS)"
         echo ""
         echo "  JVM:"
         echo "    --heap SIZE                e.g. 4g 8g 16g"
@@ -942,6 +949,7 @@ cmd_lora() {
       --health-port)  health_port="$2";  shift 2 ;;
       --gpu)          use_gpu="true";    shift   ;;
       --threads)          export JUNO_THREADS="$2"; shift 2 ;;
+      --mmap-weights)     export JUNO_MMAP_WEIGHTS="$2"; shift 2 ;;
       --cpu)          use_gpu="false";   shift   ;;
       --cache-type-k) cache_type_k="$2"; shift 2 ;;
       --cache-type-v) cache_type_v="$2"; shift 2 ;;
@@ -1012,6 +1020,8 @@ cmd_lora() {
         echo "    --gpu                   use GPU when available (default)"
         echo "    --cpu                   use CPU only"
         echo "    --threads N                CPU matmul threads per JVM (default: all processors; env JUNO_THREADS)"
+        echo "    --mmap-weights auto|on|off map the model file and read weights in place (default auto = on;"
+        echo "                               off reads them into memory; env JUNO_MMAP_WEIGHTS)"
         echo ""
         echo "  JVM:"
         echo "    --heap SIZE             e.g. 4g 8g 16g  (default: derived from model size)"
@@ -1416,6 +1426,9 @@ usage() {
   echo -e "  ${GREEN}$0 lora-import${NC} --gguf FILE --out x.lora   convert a GGUF LoRA adapter to .lora v2"
   echo    "  $0 lora-import --help              all lora-import flags"
   echo ""
+  echo -e "  ${GREEN}$0 quantize${NC} --model-path PATH --type TYPE   quantized copy of an F32/F16/BF16 GGUF"
+  echo    "  $0 quantize --help                 all quantize flags and the per-tensor rules"
+  echo ""
   echo "  Flags common to default (cluster), local, and lora:"
   echo "    --pType pipeline|tensor        parallelism type         (default pipeline)"
   echo "    --dtype FLOAT32|FLOAT16|INT8   activation wire format   (default FLOAT16)"
@@ -1556,6 +1569,75 @@ cmd_merge() {
 }
 
 # ---------------------------------------------------------------------------
+# quantize — write a quantized copy of an F32, F16 or BF16 GGUF
+# ---------------------------------------------------------------------------
+cmd_quantize() {
+  local model="${MODEL_PATH:-}"
+  local qtype=""
+  local output=""
+  local heap="${HEAP:-4g}"   # the source is read through a mapping, one chunk of rows at a time
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --model-path) model="$2";  shift 2 ;;
+      --type)       qtype="$2";  shift 2 ;;
+      --output)     output="$2"; shift 2 ;;
+      --heap)       heap="$2";   shift 2 ;;
+      --help|-h)
+        echo ""
+        echo "  Usage: $0 quantize --model-path /path/to/model-f16.gguf --type TYPE [options]"
+        echo ""
+        echo "  Options:"
+        echo "    --model-path PATH    Source GGUF or llamafile with F32, F16 or BF16 weights (required)"
+        echo "    --type TYPE          Q8_0, Q6_K, Q5_1, Q5_K, Q5_0, Q4_1, Q4_K, Q4_0, Q3_K or Q2_K (required)"
+        echo "    --output PATH        Output GGUF path (default: <model>-<TYPE>.gguf); never the model file"
+        echo "    --heap SIZE          JVM heap, e.g. 4g (default: 4g)"
+        echo ""
+        echo "  Every tensor of two or more dimensions is encoded to TYPE, except:"
+        echo "    - the output projection gets Q6_K when TYPE has fewer bits per weight;"
+        echo "    - Q2_K writes the attention value and output and the feed-forward matrices"
+        echo "      in Q3_K, as published Q2_K files do (a small model is unusable otherwise);"
+        echo "    - a row length that is not a multiple of 256 takes a 32-weight format"
+        echo "      (Q2_K, Q3_K -> Q4_0; Q4_K -> Q5_0; Q5_K -> Q5_1; Q6_K -> Q8_0), and one"
+        echo "      that is not a multiple of 32 keeps its type;"
+        echo "    - one-dimensional tensors and expert routers keep their type."
+        echo "  IQ formats are read but not written (they need importance data). A source"
+        echo "  whose weights are already quantized is refused."
+        echo ""
+        echo "  Example:"
+        echo "    $0 quantize --model-path /models/tinyllama-f16.gguf --type Q4_K"
+        echo ""
+        return 0
+        ;;
+      *) err "Unknown quantize flag: $1.  Run: $0 quantize --help" ;;
+    esac
+  done
+
+  [[ -n "$model" ]] || err "Model path is required.\n  Usage: $0 quantize --model-path /path/to/model-f16.gguf --type TYPE"
+  [[ -n "$qtype" ]] || err "Quantization type is required.\n  Usage: $0 quantize --model-path /path/to/model-f16.gguf --type TYPE"
+
+  shopt -s nullglob
+  local candidates=( "$DIR/juno-player/target/"juno-player-*-shaded.jar "$DIR/juno-player/target/juno-player.jar" )
+  shopt -u nullglob
+  local juno_player_jar=""
+  for f in "${candidates[@]}"; do
+    [[ -f "$f" ]] || continue
+    juno_player_jar="$f"
+    break
+  done
+  [[ -n "$juno_player_jar" ]] || err "juno-player jar not found — build first with: mvn clean package -DskipTests"
+
+  info "Starting quantize  (heap=${heap})"
+
+  "$JAVA" -Xmx${heap} \
+    -cp "$juno_player_jar" \
+    cab.ml.juno.player.QuantizeMain \
+    ${model:+--model-path "$model"} \
+    ${qtype:+--type       "$qtype"} \
+    ${output:+--output    "$output"}
+}
+
+# ---------------------------------------------------------------------------
 # lora-import — convert a GGUF LoRA adapter into a Juno .lora v2 checkpoint
 # ---------------------------------------------------------------------------
 cmd_lora_import() {
@@ -1623,6 +1705,7 @@ case "$CMD" in
   local)        cmd_local        "$@" ;;
   lora)         cmd_lora         "$@" ;;
   merge)        cmd_merge        "$@" ;;
+  quantize)     cmd_quantize     "$@" ;;
   lora-import)  cmd_lora_import  "$@" ;;
   gguf-info)    cmd_gguf_info    "$@" ;;
   test)         cmd_test         "$@" ;;

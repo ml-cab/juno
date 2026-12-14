@@ -74,7 +74,7 @@ class MatVecSgemvIntoTest {
 		try (DeviceFloatMatrix f32 = DeviceFloatMatrix.upload(ctx, a, ROWS, COLS);
 				DeviceHalfMatrix f16 = DeviceHalfMatrix.uploadFromFloat32(ctx, a, ROWS, COLS);
 				DeviceQ4KMatrix q4 = DeviceQ4KMatrix.upload(ctx,
-						CpuIntegerKernelsTestSupport.synthetic(12, ROWS, COLS, new Random(5)).data(), ROWS, COLS)) {
+						CpuIntegerKernelsTestSupport.synthetic(12, ROWS, COLS, new Random(5)).bytes(), ROWS, COLS)) {
 			float[] out = new float[ROWS];
 			mv.sgemvInto(f32, x, out);
 			assertThat(out).containsExactly(mv.sgemv(f32, x));

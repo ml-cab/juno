@@ -58,7 +58,8 @@ returned; see [Chapter 5.2](#ch-5-2).
 
 `gguf-info` prints every metadata key and value (alphabetical) and every tensor's name, shape and
 quantization type (declaration order) as plain text. It reads no tensor data, so it is fast on
-large files.
+large files. A tensor type Juno cannot decode is printed as `UNKNOWN (unsupported by this reader)`
+with its GGUF type number.
 
 ```bash
 ./juno gguf-info --model-path /path/to/llava-v1.5-7b-Q4_K.gguf \
