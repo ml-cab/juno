@@ -1,5 +1,36 @@
 ## Status 
 
+**Session 165** - `./juno quantize`; mapped weights by default; Q6_K block scales converted inline; every format named in the model listings; `./juno test` prompts in each model's own template
+
+- **`./juno quantize`.** Writes a quantized copy of an F32, F16 or BF16 GGUF in one of ten formats Juno reads back:
+  Q8_0, Q6_K, Q5_1, Q5_K, Q5_0, Q4_1, Q4_K, Q4_0, Q3_K, Q2_K. The output projection takes Q6_K when the target has
+  fewer bits; Q2_K keeps the attention value and output and the feed-forward matrices in Q3_K, as published Q2_K
+  files do; a row that is not a multiple of 256 weights takes a 32-weight format of the next precision up. IQ
+  targets, already quantized sources, unsupported architectures and an output that is the model file are refused
+  before anything is written, and the output appears under its name only when complete. Rows are encoded in
+  parallel from a read-only mapping, so the default heap serves any model size.
+- **`--mmap-weights auto` is `on`.** Mapped weights were measured as fast as weights read into memory, on the CPU
+  and the GPU (generation, prefill, allocation per token, GC pauses), and they load in seconds. `off` reads every
+  tensor into memory as before, which counts against the JVM's direct-memory limit.
+- **CPU generation on Q6_K weights.** Nearly every Q6_K block scale in real models is an FP16 subnormal, and its
+  conversion was a call out of the kernels' block loops that slowed CPU generation on every model with Q6_K
+  tensors. Subnormals are now converted inline; the values are bit for bit the same.
+- **Corrected: the format the model listings name.** `/v1/models` (`x_juno_quantization`) and the native model
+  listing named an IQ4_XS model BF16 (file type 30 was read as BF16, which is file type 32), and Q4_1, Q5_0, Q5_1,
+  the other IQ formats and the Q5_K_S mix Q4_K_M. Every format Juno reads now has its own name; a mix of block types
+  is named by the type most of its matrices use. The API contract lists the names.
+- **Corrected: `./juno test` prompts.** Every check formatted its prompts in one generic chat format whatever the
+  model, which a 2-bit model answered with an empty reply about half the time. Each model is now prompted in its own
+  chat template, chosen as `./juno local` chooses it, and the first check samples with a fixed seed.
+- **Docs.** Chapters 3.1 (`quantize`), 3.2 (its flags; `--mmap-weights auto` is `on`), 1.4 (quantizing; heap
+  sizing with mapped weights), 3.7 (the prompts of `./juno test`), 8.3 (the kit's quantize probe), and the README.
+- **Tests.** `GgufQuantizerTest` (every target format within its error bound on synthetic weights, the tensor rules,
+  the refusals, metadata copied), `GgufKQuantEncoderTest` (the searched K-quant scales against plain rounding),
+  `LlamaConfigQuantizationTest` (file types to formats, every quantize target read back as its format, the file-name
+  fallback), `GgufReaderMappedTest` (`auto` maps).
+
+---
+
 **Session 164** - IQ4_NL weights stay packed on CUDA; a microbenchmark times every packed type against Q4_K
 
 - **Packed IQ4_NL.** `--mmq auto` keeps IQ4_NL weights packed on the device as it does Q2_K to Q6_K, Q8_0 and Q4_0:

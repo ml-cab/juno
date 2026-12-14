@@ -151,7 +151,7 @@ final class SharedPrefixCheck {
 	}
 
 	private static InferenceRequest request(int question) {
-		return InferenceRequest.of("model", List.of(ChatMessage.system(SYSTEM), ChatMessage.user(QUESTIONS[question])),
+		return InferenceRequest.of(ModelLiveChecks.MODEL_ID, List.of(ChatMessage.system(SYSTEM), ChatMessage.user(QUESTIONS[question])),
 				GREEDY, RequestPriority.NORMAL);
 	}
 

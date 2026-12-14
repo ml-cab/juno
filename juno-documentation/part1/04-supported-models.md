@@ -9,7 +9,9 @@ the device (`--mmq`, [Chapter 2.4](#ch-2-4)) and the others are expanded to FP16
 On the CPU the IQ formats run the float-activation kernels: each weight row is decoded to floats,
 then multiplied ([Chapter 13.7](#ch-13-7)). A tensor of any other type stops the load with an error
 naming its GGUF tensor type number; `./juno gguf-info` lists such tensors as
-`UNKNOWN (unsupported by this reader)` ([Chapter 3.9](#ch-3-9)).
+`UNKNOWN (unsupported by this reader)` ([Chapter 3.9](#ch-3-9)). To quantize an F32, F16 or BF16 file
+yourself, use [`./juno quantize`](#quantize-command): it writes Q8_0, Q6_K, Q5_1, Q5_K, Q5_0, Q4_1, Q4_K,
+Q4_0, Q3_K and Q2_K.
 
 ## Architecture support matrix
 
@@ -50,10 +52,11 @@ the LLaMA and Phi-3 handlers above, moondream2 on Phi-2.
 
 ## Heap sizing
 
-By default Juno reads a model's weights into memory outside the Java heap, and that memory counts
-against the JVM's direct-memory limit, which equals `-Xmx` unless set: a model only opens if it
-fits in `-Xmx`. With `--mmap-weights on` ([Chapter 3.2](#ch-3-2)) the weights are mapped from the
-file instead and count against neither. Every command that loads a model sizes the heap from the
+By default Juno maps a model's weights from the file ([`--mmap-weights`](#ch-3-2)): they live in
+the operating system's file cache and count against neither the Java heap nor the JVM's
+direct-memory limit. With `--mmap-weights off` the weights are read into memory outside the Java
+heap, and that memory counts against the direct-memory limit, which equals `-Xmx` unless set: a
+model then only opens if it fits in `-Xmx`. Every command that loads a model sizes the heap from the
 model file unless you choose a value: file size x1.5 plus 2 GiB, clamped to 4g..48g. The launcher
 prints what it picked:
 

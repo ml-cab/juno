@@ -23,7 +23,8 @@ import java.util.Locale;
  * file share its pages); {@code off} reads every tensor into native memory outside the Java heap. Set by
  * {@code --mmap-weights}: {@code ConsoleMain} sets the system property {@value #PROPERTY} (forwarded to forked cluster
  * nodes), the launchers export the environment variable {@value #ENV} (inherited by every process they start); the
- * property wins. {@code auto}, the default, is {@code off} until mapped loading is the measured default.
+ * property wins. {@code auto}, the default, is {@code on}: mapped weights were measured as fast as weights read into
+ * memory, on the CPU and the GPU, and they load in seconds. {@code off} remains for a platform or file system where mapping misbehaves.
  */
 public final class WeightMapping {
 
@@ -69,9 +70,9 @@ public final class WeightMapping {
 		return parse(value != null ? value : System.getenv(ENV));
 	}
 
-	/** Whether {@code mode} maps the model file. */
+	/** Whether {@code mode} maps the model file: {@code on} and {@code auto} do, {@code off} does not. */
 	public static boolean maps(Mode mode) {
-		return mode == Mode.ON;
+		return mode != Mode.OFF;
 	}
 
 	/** Whether this process maps model files: {@link #maps(Mode)} of {@link #configured()}. */
@@ -83,7 +84,7 @@ public final class WeightMapping {
 	public static String startupSummary() {
 		Mode mode = configured();
 		String how = maps(mode) ? "mapped from the model file, read in place" : "read into memory from the model file";
-		String chosen = mode == Mode.AUTO ? " (--mmap-weights auto: off)" : " (--mmap-weights " + mode.flagValue() + ")";
+		String chosen = mode == Mode.AUTO ? " (--mmap-weights auto: on)" : " (--mmap-weights " + mode.flagValue() + ")";
 		return "weights: " + how + chosen;
 	}
 }

@@ -1273,7 +1273,7 @@ public final class ConsoleMain {
 		System.out.println("                             --lora-play refuses a value above 0. env JUNO_PREFIX_CACHE_TOKENS");
 		System.out.println("  --mmap-weights auto|on|off on: map the model file and read the weights in place (no copy;");
 		System.out.println("                             processes on one file share its pages); off: read them into");
-		System.out.println("                             memory. auto (default) is off. Local, cluster, LoRA, merge");
+		System.out.println("                             memory. auto (default) is on. Local, cluster, LoRA, merge");
 		System.out.println("  --session-dir PATH         Directory for explicit session saves and restores over REST");
 		System.out.println("                             (POST /v1/sessions/{id}/save and /restore); without it both");
 		System.out.println("                             answer 400. Nothing else writes there. In a cluster each node");

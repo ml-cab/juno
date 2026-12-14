@@ -124,7 +124,7 @@ final class ContextShiftCheck {
 	}
 
 	static String run(String modelPath, LlamaConfig cfg, GgufTokenizer tokenizer, boolean cuda) throws IOException {
-		InferenceRequest request = InferenceRequest.of("model",
+		InferenceRequest request = InferenceRequest.of(ModelLiveChecks.MODEL_ID,
 				List.of(ChatMessage.system("You are a careful assistant. Answer in complete sentences."),
 						ChatMessage.user(ModelLiveChecks.longPrompt(tokenizer, PROMPT_TOKENS))),
 				SamplingParams.deterministic().withMaxTokens(GENERATED).withMinTokens(GENERATED),

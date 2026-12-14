@@ -1527,7 +1527,9 @@ components:
         x_juno_quantization:
           type: string
           description: |
-            Quantization format read from GGUF metadata.
+            Quantization format read from GGUF metadata (`general.file_type`), for example
+            `Q4_K_M`, `Q5_1` or `IQ4_XS`. A mix of block types is named by the type most of its
+            matrices use; the S, M and L mixes of a K-quant share one name.
             Maps from `ModelDescriptor.quantization().displayName()`.
           example: Q4_K_M
         x_juno_total_layers:

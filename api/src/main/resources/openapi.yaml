@@ -817,8 +817,11 @@ components:
           example: llama3
         quantization:
           type: string
-          enum: [F16, Q8_0, Q4_K_M, Q4_0, Q5_K_M, Q6_K]
-          description: Quantization format from GGUF metadata
+          enum: [FP32, BF16, FP16, INT8, INT4, Q8_0, Q6_K, Q5_K_M, Q4_K_M, Q3_K, Q2_K, Q5_1, Q5_0, Q4_1, Q4_0,
+                 IQ4_XS, IQ4_NL, IQ3_S, IQ3_XXS, IQ2_S, IQ2_XS, IQ2_XXS, IQ1_M, IQ1_S]
+          description: >
+            Quantization format from GGUF metadata (general.file_type). A mix of block types is named
+            by the type most of its matrices use; the S, M and L mixes of a K-quant share one name.
           example: Q4_K_M
         contextLength:
           type: integer

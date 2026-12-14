@@ -1237,14 +1237,18 @@ public final class GgufReader implements AutoCloseable {
 	// ── F16 → F32 (pure Java, no JNI) ────────────────────────────────────────
 
 	/**
-	 * The FP16 value {@code bits} as float, exactly. A normal value only moves its exponent bias (15 to 127), which
-	 * this method does inline; zero, subnormals, infinities and NaN take {@link #f16ToF32Special}. Kept this small so
-	 * the JIT inlines it into the kernels' block loops: a call left in such a loop costs more than the conversion.
+	 * The FP16 value {@code bits} as float, exactly. A normal value only moves its exponent bias (15 to 127); a zero or
+	 * subnormal is its 10-bit significand times 2^-24, which is exact in float. Both are done inline, because Q6_K's
+	 * block scale {@code d} is subnormal in nearly every block of real models. Only infinities and NaN take
+	 * {@link #f16ToF32Special}. Kept this small so the JIT inlines it into the kernels' block loops: a call left in such
+	 * a loop costs more than the conversion.
 	 */
 	static float f16ToF32(short bits) {
 		int e = bits & 0x7C00;
 		if (e != 0 && e != 0x7C00)
 			return Float.intBitsToFloat(((bits & 0x8000) << 16) | (((bits & 0x7FFF) + 0x1C000) << 13));
+		if (e == 0)
+			return Float.intBitsToFloat(((bits & 0x8000) << 16) | Float.floatToRawIntBits((bits & 0x3FF) * 0x1p-24f));
 		return f16ToF32Special(bits);
 	}
 

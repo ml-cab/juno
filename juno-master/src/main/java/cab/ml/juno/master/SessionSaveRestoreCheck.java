@@ -130,7 +130,7 @@ final class SessionSaveRestoreCheck {
 	}
 
 	private static InferenceRequest request(List<ChatMessage> messages) {
-		return InferenceRequest.ofSession(SESSION, "model", messages, GREEDY, RequestPriority.NORMAL);
+		return InferenceRequest.ofSession(SESSION, ModelLiveChecks.MODEL_ID, messages, GREEDY, RequestPriority.NORMAL);
 	}
 
 	private static List<ChatMessage> turn2(String firstReply) {

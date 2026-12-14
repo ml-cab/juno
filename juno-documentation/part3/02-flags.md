@@ -19,7 +19,7 @@ the chapter that explains them.
 | `--dtype FLOAT32\|FLOAT16\|INT8` | `FLOAT16` | cluster, local | `DTYPE` | Activation wire format between nodes. The launchers also accept the shorthands `--float32`, `--float16` (or `--fp16`) and `--int8` |
 | `--byteOrder BE\|LE` | `BE` | cluster | `BYTE_ORDER` | Activation byte order; must match across all JVMs (propagated by the launchers) |
 | `--threads N` | all processors | cluster, local, lora | `JUNO_THREADS` | CPU matmul threads per JVM; cluster nodes default to an even share of the cores. A value that is not a positive integer is refused. See [Chapter 13.7](#ch-13-7) |
-| `--mmap-weights auto\|on\|off` | `auto` | cluster, local, lora | `JUNO_MMAP_WEIGHTS` | How the packed weights are held. `on` maps the model file and the CPU reads the weights in place from the operating system's file cache: loading takes seconds, the Java heap holds no weights, and processes on one file share its memory; the first request reads the file from disk if it is not cached yet. `off` reads every tensor into memory at startup. `auto` is `off`. A value other than these three is refused |
+| `--mmap-weights auto\|on\|off` | `auto` | cluster, local, lora | `JUNO_MMAP_WEIGHTS` | How the packed weights are held. `on` maps the model file and the CPU reads the weights in place from the operating system's file cache: loading takes seconds, the Java heap holds no weights, and processes on one file share its memory; the first request reads the file from disk if it is not cached yet. `off` reads every tensor into memory at startup, which counts against the JVM's direct-memory limit. `auto` is `on`. A value other than these three is refused |
 | `--cpu` | (off) | cluster, local | `JUNO_USE_GPU=false` | Force CPU inference. Does not enable LoRA mode |
 | `--verbose` / `-v` | (off) | cluster, local, lora | | Full logging; the LoRA default is a progress bar |
 | `--jfr DURATION` | (none) | cluster, local, lora | | Java Flight Recording, for example `30s`, `5m`. See [Chapter 7.1](#ch-7-1) |
@@ -126,6 +126,15 @@ say; the REPL prints a warning for each. See [Chapter 4.3](#ch-4-3).
 | `--lora-path PATH` | `<model>.lora` | Trained adapter checkpoint |
 | `--output PATH` | `<model>-merged.gguf` | Output file (always plain GGUF). An output that names the model file or the checkpoint, however it is spelled, is refused |
 | `--heap SIZE` | derived | JVM heap, sized from the model file when not given |
+
+## `quantize`-specific flags
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--model-path PATH` | (none) | Source GGUF or llamafile with F32, F16 or BF16 weights (required) |
+| `--type TYPE` | (none) | Target format (required): `Q8_0`, `Q6_K`, `Q5_1`, `Q5_K`, `Q5_0`, `Q4_1`, `Q4_K`, `Q4_0`, `Q3_K` or `Q2_K`, case ignored; an IQ type, F32, F16, BF16 or any other name is refused ([Chapter 3.1](#quantize-command)) |
+| `--output PATH` | `<model>-<TYPE>.gguf` | Output file (always plain GGUF). An output that names the model file, however it is spelled, is refused |
+| `--heap SIZE` | `4g` | JVM heap; the source is read through a mapping, so the default serves any model size |
 
 `lora-import` takes `--gguf PATH`, `--out PATH` and an optional `--alpha F`; `gguf-info` takes
 `--model-path` and `--mmproj-path` (or the same as positional arguments); `health` takes the flags

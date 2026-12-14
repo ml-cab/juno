@@ -136,7 +136,8 @@ class GgufReaderMappedTest {
 		assertThat(WeightMapping.parse(" ON ")).isEqualTo(WeightMapping.Mode.ON);
 		assertThat(WeightMapping.parse("off")).isEqualTo(WeightMapping.Mode.OFF);
 		assertThat(WeightMapping.maps(WeightMapping.Mode.ON)).isTrue();
-		assertThat(WeightMapping.maps(WeightMapping.Mode.AUTO)).isFalse();
+		assertThat(WeightMapping.maps(WeightMapping.Mode.AUTO)).isTrue();
+		assertThat(WeightMapping.maps(WeightMapping.Mode.OFF)).isFalse();
 		assertThatThrownBy(() -> WeightMapping.parse("yes")).isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("--mmap-weights yes").hasMessageContaining("auto, on or off");
 	}
