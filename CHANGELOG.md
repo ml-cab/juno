@@ -1,5 +1,18 @@
 ## Status 
 
+**Session 166** - The ticket-triage showcase in the book; the docs preview needs no Python
+
+- **Cookbook.** Chapter 14.7 describes the ticket-triage showcase: tickets routed to a team by embedding
+  centroids, near-duplicates found, and a generative classifier that limits the answer to the label tokens with
+  `logit_bias` and lets `n` seeded choices vote; the README and Part 14 list it with the other showcases.
+- **Docs build.** `juno-documentation/build.sh` serves the local preview with the JDK's `jwebserver` (from `PATH`,
+  `JAVA_HOME` or beside `java`) instead of a Python web server.
+- **Corrected.** Chapter 8.1 no longer lists smoke scripts the test kit has removed; the kit's probes check long
+  prompts, grammars, tools and the packed K-quant kernels. Two LoRA tests no longer fall back to a model path on
+  one contributor's machine (they skip without `models/` as before).
+
+---
+
 **Session 165** - Adapter profiles and dataset reports; LoRA adapters picked per request; the LoRA REST API in the contracts; two cookbook showcases
 
 - **Adapter profile and dataset report.** `./juno lora --profile-model <embedding model id or GGUF>` embeds the

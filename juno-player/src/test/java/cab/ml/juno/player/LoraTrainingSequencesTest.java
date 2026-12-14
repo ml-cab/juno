@@ -16,10 +16,7 @@ class LoraTrainingSequencesTest {
 
 	private static Path modelPath() {
 		Path p = Path.of("models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf");
-		if (Files.exists(p))
-			return p.toAbsolutePath();
-		p = Path.of("/home/medion/Repo/juno/models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf");
-		return Files.exists(p) ? p : null;
+		return Files.exists(p) ? p.toAbsolutePath() : null;
 	}
 
 	@Test

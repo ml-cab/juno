@@ -98,7 +98,7 @@ String reply = lc.chat("Hello, how are you?");
 Full API and streaming examples: [1.3 Quickstart: JVM Embedding](https://ml.cab/juno-documentation/quickstart-jvm-embedding/)
 and [4.6 Programmatic API](https://ml.cab/juno-documentation/programmatic-api/).
 Cookbook: [juno-cookbook](https://github.com/ml-cab/juno-cookbook/tree/main) (in-process chat, LoRA tuning,
-a Spring Boot proxy, an adapter router, private retrieval-augmented answers), described in [Part 14. Cookbook](https://ml.cab/juno-documentation/cookbook/).
+a Spring Boot proxy, an adapter router, private retrieval-augmented answers, ticket triage), described in [Part 14. Cookbook](https://ml.cab/juno-documentation/cookbook/).
 
 ### 2.2 Local player and LoRA
 

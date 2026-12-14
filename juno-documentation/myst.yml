@@ -118,6 +118,7 @@ project:
         - file: part14/04-spring-proxy.md
         - file: part14/05-adapter-router.md
         - file: part14/06-private-rag.md
+        - file: part14/07-ticket-triage.md
 site:
   template: book-theme
   nav:

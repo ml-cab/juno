@@ -45,13 +45,12 @@ repository under `scripts/performance-tests/`:
 | Script | What it checks |
 |---|---|
 | `smoke-consistency.sh` | Replies across surfaces and settings agree |
-| `smoke-long-prompt-prefill.sh` | Long prompts (128, 512, 2048 tokens) on both schedules: HTTP 200, prompt length, streamed text equals unstreamed text; optionally identical greedy answers against an earlier build (`--baseline-jar`) |
 | `smoke-kv-cache.sh` | Shared prompts, idle page reclaim, and a session saved, the server killed, and the session restored on the other schedule (`--gpu` for CUDA) |
 | `smoke-gpu-residency.sh` | The device-resident decode region against `--gpu-residency off`: greedy output, notices, and device memory per request; then cluster mode, pipeline and tensor (CUDA) |
 
-The same folder holds smoke scripts for the other feature areas (`smoke-grammar.sh`,
-`smoke-tools.sh`, `smoke-context-policy.sh`, `smoke-cpu-kernels.sh`, `smoke-cpu-hot-path.sh`,
-`smoke-packed-kquant-matmul.sh`); each prints its usage with `--help`.
+The same folder holds smoke scripts for other feature areas (`smoke-context-policy.sh`,
+`smoke-cpu-kernels.sh`, `smoke-cpu-hot-path.sh`); each prints its usage with `--help`. Long prompts, grammars,
+tools and the packed K-quant kernels are checked by the hardware validation kit's probes ([Chapter 8.3](#ch-8-3)).
 
 ## See also
 
