@@ -150,6 +150,13 @@ Merge a trained adapter into a stand-alone GGUF:
 ./juno merge --model-path models/...
 ```
 
+Write a quantized copy of an F32, F16 or BF16 GGUF, in any format from Q8_0 to Q2_K
+([Commands](https://ml.cab/juno-documentation/commands/)):
+
+```
+./juno quantize --model-path models/model-f16.gguf --type Q4_K
+```
+
 Import a GGUF LoRA adapter into Juno's `.lora` format, or play back one or more adapters at once:
 
 ```

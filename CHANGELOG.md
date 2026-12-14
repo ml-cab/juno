@@ -1,6 +1,6 @@
 ## Status 
 
-**Session 167** - Qwen3-Reranker served as a reranker; leaner reranker load; groundwork for GTE rerankers
+**Session 171** - Qwen3-Reranker served as a reranker; leaner reranker load; groundwork for GTE rerankers
 
 - Qwen3-Reranker (a decoder reranker: rank pooling, a yes/no head and a rerank template in the file) runs on every
   surface that serves rerankers: `/v1/rerank`, the console, the Java facade and `./juno test`; its score is the
@@ -18,7 +18,7 @@
 
 ---
 
-**Session 166** - The ticket-triage showcase in the book; the docs preview needs no Python
+**Session 170** - The ticket-triage showcase in the book; the docs preview needs no Python
 
 - **Cookbook.** Chapter 14.7 describes the ticket-triage showcase: tickets routed to a team by embedding
   centroids, near-duplicates found, and a generative classifier that limits the answer to the label tokens with
@@ -31,7 +31,7 @@
 
 ---
 
-**Session 165** - Adapter profiles and dataset reports; LoRA adapters picked per request; the LoRA REST API in the contracts; two cookbook showcases
+**Session 169** - Adapter profiles and dataset reports; LoRA adapters picked per request; the LoRA REST API in the contracts; two cookbook showcases
 
 - **Adapter profile and dataset report.** `./juno lora --profile-model <embedding model id or GGUF>` embeds the
   training examples (a Q&A pair's question, or a paragraph of raw text) before each training command and prints
@@ -72,7 +72,7 @@
 
 ---
 
-**Session 164** - Rerankers served: `POST /v1/rerank`, `JunoPlayer.rerank`, the rerank console; long encoder inputs faster
+**Session 168** - Rerankers served: `POST /v1/rerank`, `JunoPlayer.rerank`, the rerank console; long encoder inputs faster
 
 - **Rerank endpoint.** `./juno local` on a reranker (bge-reranker-base, bge-reranker-v2-m3,
   jina-reranker-v2-base-multilingual) serves `POST /v1/rerank`: `query`, `documents` (strings or `{"text": ...}`),
@@ -104,7 +104,7 @@
 
 ---
 
-**Session 163** - Cross-encoder scoring and the Unigram tokenizer in the engine; exact, faster text encoders
+**Session 167** - Cross-encoder scoring and the Unigram tokenizer in the engine; exact, faster text encoders
 
 - **Unigram tokenizer.** Vocabularies declared `tokenizer.ggml.model = t5` (the XLM-RoBERTa family) are read by
   `UnigramTokenizer`: the file's precompiled character map (`PrecompiledCharsmap`), whitespace handling as the
@@ -136,7 +136,7 @@
 
 ---
 
-**Session 162** - Several choices (`n`) and token bias (`logit_bias`) on every generating surface
+**Session 166** - Several choices (`n`) and token bias (`logit_bias`) on every generating surface
 
 - **Token bias.** `logit_bias` on `/v1/chat/completions`, `sampling.logitBias` on `/v1/inference` and
   `logit_bias` on `/v1/vision/chat` are honoured instead of ignored: a value in -100..100 is added to the
@@ -167,6 +167,127 @@
   `SamplingFieldsContinuousTest`, `SamplingFieldsPlayerTest` (launcher flags, facade checks, vision), and two new
   `ThreeNodeClusterIT` cases (a ban and two seeded choices over gRPC). Output without either field is
   byte-identical to the previous release on the CPU, and decode throughput is unchanged.
+
+---
+
+**Session 165** - `./juno quantize`; mapped weights by default; Q6_K block scales converted inline; every format named in the model listings; `./juno test` prompts in each model's own template
+
+- **`./juno quantize`.** Writes a quantized copy of an F32, F16 or BF16 GGUF in one of ten formats Juno reads back:
+  Q8_0, Q6_K, Q5_1, Q5_K, Q5_0, Q4_1, Q4_K, Q4_0, Q3_K, Q2_K. The output projection takes Q6_K when the target has
+  fewer bits; Q2_K keeps the attention value and output and the feed-forward matrices in Q3_K, as published Q2_K
+  files do; a row that is not a multiple of 256 weights takes a 32-weight format of the next precision up. IQ
+  targets, already quantized sources, unsupported architectures and an output that is the model file are refused
+  before anything is written, and the output appears under its name only when complete. Rows are encoded in
+  parallel from a read-only mapping, so the default heap serves any model size.
+- **`--mmap-weights auto` is `on`.** Mapped weights were measured as fast as weights read into memory, on the CPU
+  and the GPU (generation, prefill, allocation per token, GC pauses), and they load in seconds. `off` reads every
+  tensor into memory as before, which counts against the JVM's direct-memory limit.
+- **CPU generation on Q6_K weights.** Nearly every Q6_K block scale in real models is an FP16 subnormal, and its
+  conversion was a call out of the kernels' block loops that slowed CPU generation on every model with Q6_K
+  tensors. Subnormals are now converted inline; the values are bit for bit the same.
+- **Corrected: the format the model listings name.** `/v1/models` (`x_juno_quantization`) and the native model
+  listing named an IQ4_XS model BF16 (file type 30 was read as BF16, which is file type 32), and Q4_1, Q5_0, Q5_1,
+  the other IQ formats and the Q5_K_S mix Q4_K_M. Every format Juno reads now has its own name; a mix of block types
+  is named by the type most of its matrices use. The API contract lists the names.
+- **Corrected: `./juno test` prompts.** Every check formatted its prompts in one generic chat format whatever the
+  model, which a 2-bit model answered with an empty reply about half the time. Each model is now prompted in its own
+  chat template, chosen as `./juno local` chooses it, and the first check samples with a fixed seed.
+- **Docs.** Chapters 3.1 (`quantize`), 3.2 (its flags; `--mmap-weights auto` is `on`), 1.4 (quantizing; heap
+  sizing with mapped weights), 3.7 (the prompts of `./juno test`), 8.3 (the kit's quantize probe), and the README.
+- **Tests.** `GgufQuantizerTest` (every target format within its error bound on synthetic weights, the tensor rules,
+  the refusals, metadata copied), `GgufKQuantEncoderTest` (the searched K-quant scales against plain rounding),
+  `LlamaConfigQuantizationTest` (file types to formats, every quantize target read back as its format, the file-name
+  fallback), `GgufReaderMappedTest` (`auto` maps).
+
+---
+
+**Session 164** - IQ4_NL weights stay packed on CUDA; a microbenchmark times every packed type against Q4_K
+
+- **Packed IQ4_NL.** `--mmq auto` keeps IQ4_NL weights packed on the device as it does Q2_K to Q6_K, Q8_0 and Q4_0:
+  the decode GEMV, the rows GEMV for batches up to eight and the tiled prefill GEMM, when a row is a multiple of 256
+  weights (they were expanded to FP16 at upload). Each 4-bit code is looked up in the format's 16 values in
+  registers, then multiplied as Q8_0 is. The same rule decides for the Llama output projection, Phi-3's fused
+  projections and LoRA playback. The CUDA sources and their PTX are regenerated; the existing kernels' arithmetic
+  is unchanged.
+- **Microbenchmark.** `PackedMmqMicrobench` (in `node`, run from the shaded jar) times every packed type against
+  Q4_K on the same shapes, for decode, the decode batch and the prefill GEMM, in rounds whose order rotates; with
+  `--route-widths` it compares the tiled GEMM with dequantizing to FP16, window width by width. It replaces
+  `PackedMmqTypesMicrobenchTest`.
+- **Corrected.** The `--mmq` help of the console and the launcher, the LoRA playback notice and the handlers' log
+  lines named Q4_K as the only packed type; they now name the packed types.
+- **Docs.** Chapters 1.4 (IQ4_NL packed on CUDA), 2.4 (the packed types, the table lookup, the 256-weight rule),
+  3.2 and 13.6 (`--mmq`).
+- **Tests.** `PackedIq4NlParityTest` (CUDA: against the CPU IQ4_NL decoder at batch widths 1 to 512, rows bit for
+  bit the lone GEMV, a decode batch wider than eight, activations the 8-bit copy holds exactly giving the exact
+  product, the dequant-to-FP16 route); `PackedMmqMicrobenchTest` (both output formats); `MmqLayoutTest` and
+  `Q4KResidentUploadTest` (IQ4_NL packed, IQ4_XS not).
+
+---
+
+**Session 163** - More GGUF weight formats: Q4_0 to Q5_1 and the IQ family run on the CPU and the GPU; Q2_K, Q3_K, Q8_0 and Q4_0 stay packed on CUDA
+
+- **Block formats.** Q4_1, Q5_0 and Q5_1 load (they were refused at load), and Q4_0 runs (it loaded and failed at
+  its first matmul). On the CPU they take the float-activation kernels (`GgufLegacyQuantCodec`: decode and matVec
+  on the weight segments); on CUDA, Q4_1, Q5_0 and Q5_1 are expanded to FP16 at upload.
+- **IQ formats.** IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_NL and IQ4_XS (GGML types 16 to 23
+  and 29) decode bit for bit as the format defines them (`GgufIqQuantCodec`, tables in `GgufIqGrids`): CPU
+  float-activation kernels, FP16 upload on CUDA. A model mixing them with K-quant tensors loads as a whole.
+- **Packed CUDA weights.** `--mmq auto` keeps Q2_K, Q3_K, Q8_0 and Q4_0 packed on the device as it did Q4_K to
+  Q6_K: the decode GEMV, the rows GEMV for batches up to eight and the tiled prefill GEMM (Q8_0 and Q4_0 when a row
+  is a multiple of 256 weights). The same rule decides for the Llama output projection, Phi-3's fused projections
+  and LoRA resident weights. The CUDA sources and their PTX are regenerated; the existing kernels' arithmetic is
+  unchanged.
+- **LoRA training.** The backward pass's transposed product over Q4_0 to Q5_1 and the IQ types decodes each weight
+  row once and spreads it over the threads; it ran one full product per column before, too slow to finish a pass
+  on a 1B model. An adapter trained on an IQ4_XS model, on the CPU and on the GPU with the same losses, plays
+  back on both.
+- **`gguf-info` and JFR.** `gguf-info` and `WeightDequantEvent` name the new types; a type Juno cannot decode
+  prints as `UNKNOWN (unsupported by this reader)` with its type number.
+- **Third-party material.** The IQ lookup tables are copied under the MIT license. Its notice is in the header of
+  `GgufIqGrids` and, in every jar that holds the class, in `META-INF/THIRD-PARTY-NOTICES.txt`; `Legal.md` and
+  chapter 9.1 list it.
+- **Docs.** Chapters 1.4 (the formats on the CPU and the GPU), 2.4 (packed weights and the 256-weight rule, FP16
+  for the rest), 3.2 (`--mmq`), 3.9 (`UNKNOWN` types in `gguf-info`), 8.3 (the kit's suites and model list), 9.1,
+  13.6 and 13.7.
+- **Tests.** `GgufReaderTest`: per new format a hand-computed block checked element by element (for the IQ types
+  the grid lookup, sign pattern and scale nibble) and random blocks against an independent reference
+  (`GgufIqReference`); `GgufIqGridsTest` (SHA-256 of the tables, the sign rule); `GgufLegacyQuantCodecTest` and
+  `GgufIqQuantCodecTest` (matVec is the dot of the decoded rows bit for bit, upload dequantize, row-copy chunks,
+  shapes refused, the training transpose); `MappedWeightKernelParityTest` (the new types on native segments equal
+  the heap); `MmqLayoutTest`, `Q4KResidentUploadTest`; `PackedMmqTypesParityTest` (CUDA: the four packed types at
+  batch widths 1 to 512 against the CPU dequantize), `PackedMmqTypesMicrobenchTest` (device timings, a reading);
+  `ModelLiveRunnerIT` "Every tensor decodes" on each model it is given (`GgufTensorDecodeCheck`).
+
+---
+
+**Session 162** - Mapped weight loading: `--mmap-weights` maps the model file and reads the weights in place
+
+- **Mapped weights.** `--mmap-weights auto|on|off` (env `JUNO_MMAP_WEIGHTS`, `-Djuno.mmapWeights` for an
+  embedding application) on `local`, `cluster` and `lora`; cluster nodes take the launcher's value. `on` maps the
+  model file's tensor data read-only: loading takes seconds instead of reading every tensor, the Java heap holds
+  no weights, and processes on one file share its pages in the operating system's file cache; the first request
+  reads from disk whatever is not cached yet. `off` reads every tensor into native memory at startup, which
+  counts against the JVM's direct-memory limit (equal to `-Xmx` unless set) rather than the heap. `auto` is
+  `off`. A startup line names the mode; any other value is refused.
+- **Weights as read-only memory segments.** `GgufReader.QuantizedTensor` holds its bytes in a read-only
+  `MemorySegment` in both modes (`WeightBytes`: unaligned little-endian reads, block headers in wide loads, a
+  per-thread row copy for scalar loops). Every CPU kernel reads from it: integer decode, decode batch and
+  prefill GEMM at both lane widths, the float-activation and dequantize paths, and the frozen forward of LoRA
+  training. GPU uploads, `merge` and DoRA initialisation copy out at load. Greedy output is the same as before
+  in both modes, on the CPU and the GPU; `./juno merge` writes byte-identical files.
+- **Kernels.** The Q8_0 integer decode row is a vector dot per block (it was a scalar loop). The prefill GEMM
+  unpacks each format in its own method, so the JIT keeps every widening inline once a JVM has run several
+  formats. `GgufReader.f16ToF32` converts normal values inline and leaves the rest to a separate method.
+- **Corrected.** Reading a model into memory took one unchecked `read` per tensor through an extra buffer, so a
+  short read could go unnoticed; it now reads each tensor in one pass and fails on a short file.
+- **Docs.** Chapters 1.4 (heap sizing), 3.2 (`--mmap-weights`, `juno.mmapWeights`) and 8.3 (the `quick` and
+  `cpu` suites); 7.2 and 8.1 name the test kit's new script folders (`scripts/gate/`, `scripts/bench/`) and the
+  kit probes that replace the smoke scripts. Launcher help in `run.sh` and `run.bat`.
+- **Tests.** `GgufReaderMappedTest` (mapped and copied bytes equal the file for F32, F16, Q4_0, Q8_0 and Q2_K
+  to Q6_K; mapped weights valid after `close()`; read-only; a model at an unaligned offset inside a container;
+  the flag's values), `MappedWeightKernelParityTest` (in its own JVM: every integer and float kernel bit for bit
+  equal on a read-only native segment and on the heap), `WeightBytesTest` (packed scale reads against the
+  per-byte readers), and `GgufReaderTest` (`f16ToF32` on all 65536 bit patterns).
 
 ---
 

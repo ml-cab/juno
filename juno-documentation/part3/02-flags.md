@@ -19,6 +19,7 @@ the chapter that explains them.
 | `--dtype FLOAT32\|FLOAT16\|INT8` | `FLOAT16` | cluster, local | `DTYPE` | Activation wire format between nodes. The launchers also accept the shorthands `--float32`, `--float16` (or `--fp16`) and `--int8` |
 | `--byteOrder BE\|LE` | `BE` | cluster | `BYTE_ORDER` | Activation byte order; must match across all JVMs (propagated by the launchers) |
 | `--threads N` | all processors | cluster, local, lora | `JUNO_THREADS` | CPU matmul threads per JVM; cluster nodes default to an even share of the cores. A value that is not a positive integer is refused. See [Chapter 13.7](#ch-13-7) |
+| `--mmap-weights auto\|on\|off` | `auto` | cluster, local, lora | `JUNO_MMAP_WEIGHTS` | How the packed weights are held. `on` maps the model file and the CPU reads the weights in place from the operating system's file cache: loading takes seconds, the Java heap holds no weights, and processes on one file share its memory; the first request reads the file from disk if it is not cached yet. `off` reads every tensor into memory at startup, which counts against the JVM's direct-memory limit. `auto` is `on`. A value other than these three is refused |
 | `--cpu` | (off) | cluster, local | `JUNO_USE_GPU=false` | Force CPU inference. Does not enable LoRA mode |
 | `--verbose` / `-v` | (off) | cluster, local, lora | | Full logging; the LoRA default is a progress bar |
 | `--jfr DURATION` | (none) | cluster, local, lora | | Java Flight Recording, for example `30s`, `5m`. See [Chapter 7.1](#ch-7-1) |
@@ -43,7 +44,7 @@ the chapter that explains them.
 | Flag | Default | Commands | Env | Description |
 |------|---------|----------|-----|-------------|
 | `--gpu-layers N\|all\|auto` | `auto` | cluster, local | `JUNO_GPU_LAYERS` | Transformer layers resident on the GPU. `auto` uploads as many as fit while keeping memory free for the forward pass; `all` forces every layer (may run out of memory); `0` keeps every layer on the CPU |
-| `--mmq on\|off\|auto` | `auto` | cluster, local | `JUNO_MMQ` | Keep Q4_K/Q5_K/Q6_K weights packed on the device (CUDA). `off` expands them to FP16 |
+| `--mmq on\|off\|auto` | `auto` | cluster, local | `JUNO_MMQ` | Keep Q2_K to Q6_K, Q8_0, Q4_0 and IQ4_NL weights packed on the device (CUDA; Q8_0, Q4_0 and IQ4_NL when a row is a multiple of 256 weights). `off` expands them to FP16. See [Chapter 2.4](#ch-2-4) |
 | `--gpu-attention on\|off\|auto` | `auto` | cluster, local | `JUNO_GPU_ATTENTION` | Attention on the GPU over a device copy of the KV (CUDA). `off` is the CPU-parity baseline |
 | `--gpu-residency on\|off\|auto` | `auto` | cluster, local | `JUNO_GPU_RESIDENCY` | Run whole decode layers on the device (CUDA, packed weights). `off` keeps the op-at-a-time path |
 | `--prefill single\|batched` | `batched` | cluster, local, lora | | `batched` runs windowed prefill; `single` is the per-token loop, kept for comparison |
@@ -133,6 +134,15 @@ say; the REPL prints a warning for each. See [Chapter 4.3](#ch-4-3).
 | `--output PATH` | `<model>-merged.gguf` | Output file (always plain GGUF). An output that names the model file or the checkpoint, however it is spelled, is refused |
 | `--heap SIZE` | derived | JVM heap, sized from the model file when not given |
 
+## `quantize`-specific flags
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--model-path PATH` | (none) | Source GGUF or llamafile with F32, F16 or BF16 weights (required) |
+| `--type TYPE` | (none) | Target format (required): `Q8_0`, `Q6_K`, `Q5_1`, `Q5_K`, `Q5_0`, `Q4_1`, `Q4_K`, `Q4_0`, `Q3_K` or `Q2_K`, case ignored; an IQ type, F32, F16, BF16 or any other name is refused ([Chapter 3.1](#quantize-command)) |
+| `--output PATH` | `<model>-<TYPE>.gguf` | Output file (always plain GGUF). An output that names the model file, however it is spelled, is refused |
+| `--heap SIZE` | `4g` | JVM heap; the source is read through a mapping, so the default serves any model size |
+
 `lora-import` takes `--gguf PATH`, `--out PATH` and an optional `--alpha F`; `gguf-info` takes
 `--model-path` and `--mmproj-path` (or the same as positional arguments); `health` takes the flags
 in [Chapter 3.10](#ch-3-10).
@@ -162,6 +172,7 @@ Passed as `-Dname=value` (through `JUNO_JVM_OPTS` with the launchers):
 | `juno.gpu.backend=cuda\|rocm\|auto` | GPU vendor selection (default `auto`: CUDA, then ROCm) |
 | `juno.gpu.device=N` | GPU device index (default `0`; the older `juno.cuda.device` is still read) |
 | `juno.threads=N` | Same as `--threads` for an embedding application |
+| `juno.mmapWeights=auto\|on\|off` | Same as `--mmap-weights` for an embedding application |
 | `juno.encoder.batchRows=N` | Most tokens an embedding model stacks into one pass over its weights (default 512; 1 encodes each input alone). See [Chapter 5.5](#ch-5-5) |
 | `juno.cpu.integerKernels=false` | Use the float-activation CPU kernels instead of the integer kernels |
 | `juno.cpu.integerWidth=auto\|128\|256` | Lane width of the CPU integer kernels; `auto` selects 128 |

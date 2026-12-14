@@ -34,7 +34,7 @@ import java.util.Random;
  * Weight copies are cycled so the bytes touched per round exceed the last-level cache several times over, as in a
  * real decode step. All three run on {@link CpuThreads} at the selected integer width.
  *
- * <p>Run via {@code juno-test-kit/scripts/performance-tests/cpu-decode-batch-kernels.sh}.
+ * <p>Run via {@code juno-test-kit/scripts/bench/cpu-decode-batch-kernels.sh}.
  */
 public final class CpuDecodeBatchMicrobench {
 
@@ -101,7 +101,7 @@ public final class CpuDecodeBatchMicrobench {
 			Random rnd = new Random(shape.type() * 31L + shape.rows());
 			GgufReader.QuantizedTensor first = CpuIntegerKernelsTestSupport.synthetic(shape.type(), shape.rows(),
 					shape.cols(), rnd);
-			long bytes = first.data().length;
+			long bytes = first.data().byteSize();
 			int copies = (int) Math.max(2, (CACHE_DEFEAT_BYTES + bytes - 1) / bytes);
 			GgufReader.QuantizedTensor[] weights = new GgufReader.QuantizedTensor[copies];
 			weights[0] = first;

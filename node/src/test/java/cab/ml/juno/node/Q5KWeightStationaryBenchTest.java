@@ -1,5 +1,6 @@
 package cab.ml.juno.node;
 
+import java.lang.foreign.MemorySegment;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Random;
@@ -40,12 +41,12 @@ class Q5KWeightStationaryBenchTest {
 				"bench", 13, (long) rows * cols, raw);
 
 		// Warmup both paths so JIT is not charged to the timed region.
-		LlamaTransformerHandler.sgemmQ5KWeightStationary(raw, X, Yws, 0, rows, cols);
+		LlamaTransformerHandler.sgemmQ5KWeightStationary(MemorySegment.ofArray(raw), X, Yws, 0, rows, cols);
 		for (int b = 0; b < B; b++)
 			LlamaTransformerHandler.matVecInto(qt, X[b], Yseq[b], 0, rows, cols);
 
 		long t0 = System.nanoTime();
-		LlamaTransformerHandler.sgemmQ5KWeightStationary(raw, X, Yws, 0, rows, cols);
+		LlamaTransformerHandler.sgemmQ5KWeightStationary(MemorySegment.ofArray(raw), X, Yws, 0, rows, cols);
 		long wsMs = Math.max(1L, (System.nanoTime() - t0) / 1_000_000L);
 
 		t0 = System.nanoTime();

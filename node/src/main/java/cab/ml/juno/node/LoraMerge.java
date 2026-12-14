@@ -306,14 +306,14 @@ public final class LoraMerge {
 
 			for (String name : tensorOrder) {
 				if (!adaptersByPhysical.containsKey(name)) {
-					outCh.write(ByteBuffer.wrap(reader.tensorRaw(name).data()));
+					outCh.write(ByteBuffer.wrap(reader.tensorRaw(name).bytes()));
 					continue;
 				}
 
 				List<AdapterSlot> slots = adaptersByPhysical.get(name);
 				MergeCapability pol = policyByTensor.get(name);
 				int sourceType = reader.tensorType(name);
-				byte[] rawOriginal = reader.tensorRaw(name).data();
+				byte[] rawOriginal = reader.tensorRaw(name).bytes();
 				float[] w = reader.tensor(name);
 				float[] before = w.clone();
 

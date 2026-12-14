@@ -17,6 +17,9 @@
 package cab.ml.juno.node;
 
 import java.io.IOException;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
@@ -33,7 +36,10 @@ import java.util.logging.Logger;
  *
  * Supported quantisation types: F32 — lossless passthrough F16 — half-precision
  * → float32 (IEEE 754 bit manipulation, no JNI) BF16 — bfloat16 → float32 Q8_0
- * — 8-bit symmetric, block size 32 Q4_0 — 4-bit symmetric, block size 32 Q4_K —
+ * — 8-bit symmetric, block size 32 Q4_0 — 4-bit symmetric, block size 32 Q4_1,
+ * Q5_0, Q5_1 — 4- and 5-bit, block size 32 (GgufLegacyQuantCodec) IQ1_S, IQ2_XXS,
+ * IQ1_M, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_NL, IQ4_XS — grid and non-linear codes
+ * (GgufIqQuantCodec) Q4_K —
  * 4-bit with per-superblock scale/min, block size 256 (Q4_K_M uses this) Q6_K —
  * 6-bit with per-superblock scale, block size 256
  *
@@ -54,6 +60,9 @@ public final class GgufReader implements AutoCloseable {
 	private static final int GGML_TYPE_F32 = 0;
 	private static final int GGML_TYPE_F16 = 1;
 	private static final int GGML_TYPE_Q4_0 = 2;
+	private static final int GGML_TYPE_Q4_1 = 3;
+	private static final int GGML_TYPE_Q5_0 = 6;
+	private static final int GGML_TYPE_Q5_1 = 7;
 	private static final int GGML_TYPE_Q2_K = 10;
 	private static final int GGML_TYPE_Q3_K = 11;
 	private static final int GGML_TYPE_Q8_0 = 8;
@@ -85,12 +94,16 @@ public final class GgufReader implements AutoCloseable {
 	private final long ggufFileOffset;               // where the GGUF header begins in the file (0 for plain .gguf)
 	private final long metadataSectionEnd;           // absolute byte offset of first byte of tensor-info section
 	private final Map<String, float[]> cache = new HashMap<>();
+	private final boolean mapWeights;                // tensorRaw slices one read-only mapping of the data section
+	private MemorySegment mapping;                   // created on the first mapped tensorRaw; see mapping()
 
 	// ── Constructor / factory ─────────────────────────────────────────────────
 
 	private GgufReader(FileChannel channel, Map<String, Object> metadata, Map<String, TensorInfo> tensors,
-			List<String> tensorOrder, long dataOffset, long ggufFileOffset, long metadataSectionEnd) {
+			List<String> tensorOrder, long dataOffset, long ggufFileOffset, long metadataSectionEnd,
+			boolean mapWeights) {
 		this.channel            = channel;
+		this.mapWeights         = mapWeights;
 		this.metadata.putAll(metadata);
 		this.tensors.putAll(tensors);
 		this.tensorOrder        = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(tensorOrder));
@@ -99,7 +112,16 @@ public final class GgufReader implements AutoCloseable {
 		this.metadataSectionEnd = metadataSectionEnd;
 	}
 
+	/** Opens {@code file}, holding weights as this process's {@link WeightMapping} says. */
 	public static GgufReader open(Path file) throws IOException {
+		return open(file, WeightMapping.enabled());
+	}
+
+	/**
+	 * Opens {@code file}; {@code mapWeights} makes {@link #tensorRaw(String)} return slices of a read-only mapping of
+	 * the file instead of copies read into native memory.
+	 */
+	public static GgufReader open(Path file, boolean mapWeights) throws IOException {
 		FileChannel channel = FileChannel.open(file, StandardOpenOption.READ);
 
 		// Detect GGUF start offset — plain .gguf files start at 0; .llamafile
@@ -116,7 +138,14 @@ public final class GgufReader implements AutoCloseable {
 			log.info("Found GGUF data at byte offset " + ggufOffset + " inside llamafile");
 		}
 
-		return parseGgufFromChannel(channel, ggufOffset);
+		return parseGgufFromChannel(channel, ggufOffset, mapWeights);
+	}
+
+	/**
+	 * {@link #openAtDataOffset(Path, long, boolean)}, holding weights as this process's {@link WeightMapping} says.
+	 */
+	public static GgufReader openAtDataOffset(Path file, long ggufDataOffset) throws IOException {
+		return openAtDataOffset(file, ggufDataOffset, WeightMapping.enabled());
 	}
 
 	/**
@@ -131,11 +160,12 @@ public final class GgufReader implements AutoCloseable {
 	 *
 	 * @param file           path to the file (plain GGUF or llamafile ZIP)
 	 * @param ggufDataOffset absolute byte offset at which the GGUF magic begins
+	 * @param mapWeights     see {@link #open(Path, boolean)}
 	 */
-	public static GgufReader openAtDataOffset(Path file, long ggufDataOffset) throws IOException {
+	public static GgufReader openAtDataOffset(Path file, long ggufDataOffset, boolean mapWeights) throws IOException {
 		FileChannel channel = FileChannel.open(file, StandardOpenOption.READ);
 		log.info("Opening GGUF at explicit offset " + ggufDataOffset + " in " + file.getFileName());
-		return parseGgufFromChannel(channel, ggufDataOffset);
+		return parseGgufFromChannel(channel, ggufDataOffset, mapWeights);
 	}
 
 	/**
@@ -143,7 +173,8 @@ public final class GgufReader implements AutoCloseable {
 	 * table starting at {@code ggufOffset} in {@code channel}.  Called by
 	 * both {@link #open(Path)} and {@link #openAtDataOffset(Path, long)}.
 	 */
-	private static GgufReader parseGgufFromChannel(FileChannel channel, long ggufOffset) throws IOException {
+	private static GgufReader parseGgufFromChannel(FileChannel channel, long ggufOffset, boolean mapWeights)
+			throws IOException {
 		ByteBuffer header = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN);
 		channel.read(header, ggufOffset);
 		header.flip();
@@ -204,7 +235,8 @@ public final class GgufReader implements AutoCloseable {
 		long aligned = ggufOffset + alignedRelative;
 
 		log.info("Data section starts at byte " + aligned);
-		return new GgufReader(channel, metadata, tensors, tensorOrder, aligned, ggufOffset, metadataSectionEnd);
+		return new GgufReader(channel, metadata, tensors, tensorOrder, aligned, ggufOffset, metadataSectionEnd,
+				mapWeights);
 	}
 
 	// ── Public API ────────────────────────────────────────────────────────────
@@ -374,9 +406,25 @@ public final class GgufReader implements AutoCloseable {
 	 * @param name   tensor name as it appears in the GGUF file
 	 * @param type   GGUF tensor type ID (0=F32, 1=F16, 8=Q8_0, 12=Q4_K, …)
 	 * @param nelems total number of logical scalar elements in the tensor
-	 * @param data   raw quantised bytes (NOT dequantised)
+	 * @param data   raw quantised bytes (NOT dequantised): a slice of the mapped model file, or a heap segment
+	 *               over a {@code byte[]}; read with {@link WeightBytes}, never written
 	 */
-	public record QuantizedTensor(String name, int type, long nelems, byte[] data) {
+	public record QuantizedTensor(String name, int type, long nelems, MemorySegment data) {
+
+		/** A tensor over bytes on the heap (tests and synthetic weights; models load through {@link #tensorRaw}). */
+		public QuantizedTensor(String name, int type, long nelems, byte[] data) {
+			this(name, type, nelems, MemorySegment.ofArray(data));
+		}
+
+		/**
+		 * The bytes as a {@code byte[]}, for load-time paths only (GPU upload, merge, adapter initialization): the
+		 * array a heap tensor was built on, otherwise a copy. The caller must not write into it.
+		 */
+		public byte[] bytes() {
+			if (data.heapBase().orElse(null) instanceof byte[] a && data.address() == 0 && a.length == data.byteSize())
+				return a;
+			return data.toArray(ValueLayout.JAVA_BYTE);
+		}
 	}
 
 	/**
@@ -392,10 +440,32 @@ public final class GgufReader implements AutoCloseable {
 			throw new IllegalArgumentException(
 					"Tensor not found: " + name + "  (available: " + tensors.size() + " tensors)");
 		long byteCount = rawByteCount(info.type, info.nelems);
-		ByteBuffer buf = readBytes(info.offset, byteCount);
-		byte[] raw = new byte[(int) byteCount];
-		buf.get(raw);
-		return new QuantizedTensor(name, info.type, info.nelems, raw);
+		if (mapWeights)
+			return new QuantizedTensor(name, info.type, info.nelems, mapping().asSlice(info.offset, byteCount));
+		// Read into native memory, not a heap array: the kernels then read one kind of segment whichever way the
+		// weights were loaded, and the Java heap holds no weights in either mode.
+		MemorySegment seg = Arena.ofAuto().allocate(byteCount, 64);
+		for (long done = 0; done < byteCount;) {
+			long n = Math.min(READ_CHUNK, byteCount - done);
+			readFully(seg.asSlice(done, n).asByteBuffer(), dataOffset + info.offset + done);
+			done += n;
+		}
+		return new QuantizedTensor(name, info.type, info.nelems, seg.asReadOnly());
+	}
+
+	/** Bytes per read of the copy path: one {@link ByteBuffer} view holds at most 2 GiB. */
+	private static final long READ_CHUNK = 1L << 28;
+
+	/**
+	 * The data section, mapped read-only on first use. The mapping belongs to an automatic arena: the operating
+	 * system unmaps it once no tensor slice is reachable, so the weights stay valid after {@link #close()} (handlers
+	 * close their reader as soon as they have loaded).
+	 */
+	private synchronized MemorySegment mapping() throws IOException {
+		if (mapping == null)
+			mapping = channel.map(FileChannel.MapMode.READ_ONLY, dataOffset, channel.size() - dataOffset,
+					Arena.ofAuto()).asReadOnly();
+		return mapping;
 	}
 
 	/**
@@ -409,11 +479,14 @@ public final class GgufReader implements AutoCloseable {
 		if (k != null) {
 			return k.encodedBytes(nelems);
 		}
+		if (GgufLegacyQuantCodec.handles(type))
+			return GgufLegacyQuantCodec.encodedBytes(type, nelems);
+		if (GgufIqQuantCodec.handles(type))
+			return GgufIqQuantCodec.encodedBytes(type, nelems);
 		return switch (type) {
 		case GGML_TYPE_F32 -> nelems * 4L;
 		case GGML_TYPE_F16, GGML_TYPE_BF16 -> nelems * 2L;
 		case GGML_TYPE_Q8_0 -> (nelems / 32L) * 34L;
-		case GGML_TYPE_Q4_0 -> (nelems / 32L) * 18L;
 		case GGML_TYPE_Q2_K -> (nelems / 256L) * 84L;
 		case GGML_TYPE_Q3_K -> (nelems / 256L) * 110L;
 		default -> throw new UnsupportedOperationException("No byte-size formula for GGUF tensor type " + type);
@@ -453,13 +526,17 @@ public final class GgufReader implements AutoCloseable {
 		case GGML_TYPE_BF16 -> loadBF16(info);
 		case GGML_TYPE_Q8_0 -> loadQ8_0(info);
 		case GGML_TYPE_Q4_0 -> loadQ4_0(info);
+		case GGML_TYPE_Q4_1, GGML_TYPE_Q5_0, GGML_TYPE_Q5_1 -> loadLegacy(info);
 		case GGML_TYPE_Q2_K -> loadQ2_K(info);
 		case GGML_TYPE_Q3_K -> loadQ3_K(info);
 		case GGML_TYPE_Q4_K -> loadQ4_K(info);
 		case GGML_TYPE_Q5_K -> loadQ5_K(info);
 		case GGML_TYPE_Q6_K -> loadQ6_K(info);
-		default -> throw new UnsupportedOperationException(
-				"Unsupported tensor type " + info.type + " for tensor " + info.name);
+		default -> {
+			if (GgufIqQuantCodec.handles(info.type))
+				yield loadIq(info);
+			throw new UnsupportedOperationException("Unsupported tensor type " + info.type + " for tensor " + info.name);
+		}
 		};
 	}
 
@@ -528,6 +605,16 @@ public final class GgufReader implements AutoCloseable {
 				out[oi++] = scale * ((qs[i] >> 4 & 0xF) - 8);
 		}
 		return out;
+	}
+
+	// Q4_1, Q5_0, Q5_1: decoded from the tensor's segment (GgufLegacyQuantCodec, the decoder of the GPU upload path).
+	private float[] loadLegacy(TensorInfo info) throws IOException {
+		return GgufLegacyQuantCodec.decode(tensorRaw(info.name).data(), info.type, info.nelems);
+	}
+
+	// IQ1_S .. IQ4_XS: decoded from the tensor's segment (GgufIqQuantCodec, the decoder of the GPU upload path).
+	private float[] loadIq(TensorInfo info) throws IOException {
+		return GgufIqQuantCodec.decode(tensorRaw(info.name).data(), info.type, info.nelems);
 	}
 
 	// Q2_K: superblocks of 256 elements
@@ -1048,11 +1135,22 @@ public final class GgufReader implements AutoCloseable {
 
 	private ByteBuffer readBytes(long tensorOffset, long byteCount) throws IOException {
 		ByteBuffer buf = ByteBuffer.allocate((int) byteCount).order(ByteOrder.LITTLE_ENDIAN);
-		int read = channel.read(buf, dataOffset + tensorOffset);
-		if (read != byteCount)
-			throw new IOException("Expected " + byteCount + " bytes, got " + read);
+		readFully(buf, dataOffset + tensorOffset);
 		buf.flip();
 		return buf;
+	}
+
+	/** Fills {@code buf} from absolute file position {@code position}; a short read before its end is an error. */
+	private void readFully(ByteBuffer buf, long position) throws IOException {
+		long expected = buf.remaining();
+		long pos = position;
+		while (buf.hasRemaining()) {
+			int n = channel.read(buf, pos);
+			if (n < 0)
+				throw new IOException("Expected " + expected + " bytes at " + position + ", file ended after "
+						+ (pos - position));
+			pos += n;
+		}
 	}
 
 	private static String readString(FileChannel ch, long[] pos) throws IOException {
@@ -1138,7 +1236,24 @@ public final class GgufReader implements AutoCloseable {
 
 	// ── F16 → F32 (pure Java, no JNI) ────────────────────────────────────────
 
+	/**
+	 * The FP16 value {@code bits} as float, exactly. A normal value only moves its exponent bias (15 to 127); a zero or
+	 * subnormal is its 10-bit significand times 2^-24, which is exact in float. Both are done inline, because Q6_K's
+	 * block scale {@code d} is subnormal in nearly every block of real models. Only infinities and NaN take
+	 * {@link #f16ToF32Special}. Kept this small so the JIT inlines it into the kernels' block loops: a call left in such
+	 * a loop costs more than the conversion.
+	 */
 	static float f16ToF32(short bits) {
+		int e = bits & 0x7C00;
+		if (e != 0 && e != 0x7C00)
+			return Float.intBitsToFloat(((bits & 0x8000) << 16) | (((bits & 0x7FFF) + 0x1C000) << 13));
+		if (e == 0)
+			return Float.intBitsToFloat(((bits & 0x8000) << 16) | Float.floatToRawIntBits((bits & 0x3FF) * 0x1p-24f));
+		return f16ToF32Special(bits);
+	}
+
+	/** {@link #f16ToF32} for a zero or maximal exponent field (zero, subnormal, infinity, NaN), and any other value. */
+	static float f16ToF32Special(short bits) {
 		int s = (bits >> 15) & 1;
 		int e = (bits >> 10) & 0x1F;
 		int m = bits & 0x3FF;

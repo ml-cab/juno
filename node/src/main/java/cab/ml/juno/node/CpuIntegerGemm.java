@@ -15,6 +15,7 @@
  */
 package cab.ml.juno.node;
 
+import java.lang.foreign.MemorySegment;
 import jdk.incubator.vector.ByteVector;
 import jdk.incubator.vector.FloatVector;
 import jdk.incubator.vector.IntVector;
@@ -134,7 +135,7 @@ final class CpuIntegerGemm {
 		try {
 			act.quantize(X, cols);
 			final int type = A.type();
-			final byte[] raw = A.data();
+			final MemorySegment raw = A.data();
 			final int rows = rowEnd - rowStart;
 			final int tiles = (rows + TILE_ROWS - 1) / TILE_ROWS;
 			// A few tasks per thread, each a contiguous range of tiles, so scratch is
@@ -279,7 +280,7 @@ final class CpuIntegerGemm {
 	 * commutes, {@code a - o * x} is {@code (-o) * x + a} exactly, and adding zero changes at most the sign of a zero,
 	 * which the output's sum (starting at {@code +0}) absorbs: every output is the same, bit for bit.
 	 */
-	private static void tile(TileScratch ts, int type, byte[] raw, Activations act, int batch, int cols, int r0, int r1,
+	private static void tile(TileScratch ts, int type, MemorySegment raw, Activations act, int batch, int cols, int r0, int r1,
 			float[][] Y, int rowStart) {
 		int nr = r1 - r0;
 		int pb = act.padded;
@@ -465,8 +466,8 @@ final class CpuIntegerGemm {
 		}
 	}
 
-	private static float f16(byte[] raw, int off) {
-		return GgufReader.f16ToF32(LlamaTransformerHandler.readLE16(raw, off));
+	private static float f16(MemorySegment raw, int off) {
+		return GgufReader.f16ToF32(WeightBytes.le16(raw, off));
 	}
 
 	/**
@@ -474,112 +475,139 @@ final class CpuIntegerGemm {
 	 * 16-bit integers, and each sub-block's factors into {@code sc} and
 	 * {@code off} at {@code so}: the dot contributes {@code sc * xd * dot} and the
 	 * activation sum {@code -off * xd * sum}.
+	 *
+	 * <p>Each format unpacks in a method of its own, which C2 compiles alone. In one method, a JVM that had run all
+	 * four formats compiled the four bodies together, reached its inlining node limit and left the vector widenings
+	 * ({@code convertShape}) as calls: every widened vector was boxed, about 10 MB allocated per matmul call
+	 * ({@code CpuKernelVectorEscapeTest}).
 	 */
-	static void unpack(int type, byte[] raw, int row, int kb, int cols, short[] w, int wo, float[] sc,
+	static void unpack(int type, MemorySegment raw, int row, int kb, int cols, short[] w, int wo, float[] sc,
 			float[] off, int so) {
 		switch (type) {
-		case 12 -> {
-			int bo = (row * (cols / 256) + kb) * 144;
-			int scBase = bo + 4;
-			float d = f16(raw, bo);
-			float dmin = f16(raw, bo + 2);
-			for (int g = 0; g < 4; g++) {
-				int q = bo + 16 + g * 32;
-				int e = wo + g * 64;
-				for (int i = 0; i < 32; i += 16) {
-					ByteVector v = ByteVector.fromArray(BY, raw, q + i);
-					ByteVector lo = v.and((byte) 0x0F);
-					ByteVector hi = v.lanewise(VectorOperators.LSHR, 4);
-					((ShortVector) lo.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + i);
-					((ShortVector) lo.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + i + 8);
-					((ShortVector) hi.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + 32 + i);
-					((ShortVector) hi.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + 40 + i);
-				}
-				sc[so + 2 * g] = d * LlamaTransformerHandler.q4kScaleRaw(raw, scBase, 2 * g);
-				sc[so + 2 * g + 1] = d * LlamaTransformerHandler.q4kScaleRaw(raw, scBase, 2 * g + 1);
-				off[so + 2 * g] = dmin * LlamaTransformerHandler.q4kMinRaw(raw, scBase, 2 * g);
-				off[so + 2 * g + 1] = dmin * LlamaTransformerHandler.q4kMinRaw(raw, scBase, 2 * g + 1);
-			}
-		}
-		case 13 -> {
-			int bo = (row * (cols / 256) + kb) * 176;
-			int scBase = bo + 4;
-			int qhBase = bo + 16;
-			float d = f16(raw, bo);
-			float dmin = f16(raw, bo + 2);
-			for (int g = 0; g < 4; g++) {
-				int q = bo + 48 + g * 32;
-				int e = wo + g * 64;
-				for (int i = 0; i < 32; i += 16) {
-					ByteVector v = ByteVector.fromArray(BY, raw, q + i);
-					ByteVector h = ByteVector.fromArray(BY, raw, qhBase + i);
-					ByteVector lo = v.and((byte) 0x0F)
-							.or(h.lanewise(VectorOperators.LSHR, 2 * g).and((byte) 1).lanewise(VectorOperators.LSHL, 4));
-					ByteVector hi = v.lanewise(VectorOperators.LSHR, 4)
-							.or(h.lanewise(VectorOperators.LSHR, 2 * g + 1).and((byte) 1).lanewise(VectorOperators.LSHL, 4));
-					((ShortVector) lo.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + i);
-					((ShortVector) lo.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + i + 8);
-					((ShortVector) hi.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + 32 + i);
-					((ShortVector) hi.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + 40 + i);
-				}
-				sc[so + 2 * g] = d * LlamaTransformerHandler.q4kScaleRaw(raw, scBase, 2 * g);
-				sc[so + 2 * g + 1] = d * LlamaTransformerHandler.q4kScaleRaw(raw, scBase, 2 * g + 1);
-				off[so + 2 * g] = dmin * LlamaTransformerHandler.q4kMinRaw(raw, scBase, 2 * g);
-				off[so + 2 * g + 1] = dmin * LlamaTransformerHandler.q4kMinRaw(raw, scBase, 2 * g + 1);
-			}
-		}
-		case 14 -> {
-			// Stored unsigned (0..63); the offset of 32 is the activation-sum term.
-			int bo = (row * (cols / 256) + kb) * 210;
-			float d = f16(raw, bo + 208);
-			for (int half = 0; half < 2; half++) {
-				int qlOff = bo + half * 64;
-				int qhOff = bo + 128 + half * 32;
-				int scOff = bo + 192 + half * 8;
-				int e = wo + half * 128;
-				for (int l = 0; l < 32; l += 16) {
-					ByteVector ql = ByteVector.fromArray(BY, raw, qlOff + l);
-					ByteVector ql2 = ByteVector.fromArray(BY, raw, qlOff + l + 32);
-					ByteVector qh = ByteVector.fromArray(BY, raw, qhOff + l);
-					ByteVector w0 = ql.and((byte) 0x0F).or(qh.lanewise(VectorOperators.LSHL, 4).and((byte) 0x30));
-					ByteVector w1 = ql2.and((byte) 0x0F).or(qh.lanewise(VectorOperators.LSHL, 2).and((byte) 0x30));
-					ByteVector w2 = ql.lanewise(VectorOperators.LSHR, 4).or(qh.and((byte) 0x30));
-					ByteVector w3 = ql2.lanewise(VectorOperators.LSHR, 4).or(qh.lanewise(VectorOperators.LSHR, 2).and((byte) 0x30));
-					((ShortVector) w0.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + l);
-					((ShortVector) w0.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + l + 8);
-					((ShortVector) w1.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + l + 32);
-					((ShortVector) w1.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + l + 40);
-					((ShortVector) w2.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + l + 64);
-					((ShortVector) w2.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + l + 72);
-					((ShortVector) w3.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + l + 96);
-					((ShortVector) w3.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + l + 104);
-				}
-				// The half's eight sub-blocks of 16, in order, take its eight scales in order.
-				for (int jj = 0; jj < 8; jj++) {
-					float s = d * raw[scOff + jj];
-					sc[so + half * 8 + jj] = s;
-					off[so + half * 8 + jj] = 32f * s;
-				}
-			}
-		}
-		case 8 -> {
-			int bo = (row * (cols / 32) + kb * 8) * 34;
-			for (int k = 0; k < 8; k++) {
-				int o = bo + k * 34;
-				float d = f16(raw, o);
-				int e = wo + k * 32;
-				for (int i = 0; i < 32; i += 16) {
-					ByteVector v = ByteVector.fromArray(BY, raw, o + 2 + i);
-					((ShortVector) v.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + i);
-					((ShortVector) v.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + i + 8);
-				}
-				sc[so + 2 * k] = d;
-				sc[so + 2 * k + 1] = d;
-				off[so + 2 * k] = 0f;
-				off[so + 2 * k + 1] = 0f;
-			}
-		}
+		case 12 -> unpackQ4K(raw, row, kb, cols, w, wo, sc, off, so);
+		case 13 -> unpackQ5K(raw, row, kb, cols, w, wo, sc, off, so);
+		case 14 -> unpackQ6K(raw, row, kb, cols, w, wo, sc, off, so);
+		case 8 -> unpackQ8_0(raw, row, kb, cols, w, wo, sc, off, so);
 		default -> throw new IllegalArgumentException("type " + type);
+		}
+	}
+
+	/** {@link #unpack} for Q4_K. */
+	private static void unpackQ4K(MemorySegment raw, int row, int kb, int cols, short[] w, int wo, float[] sc,
+			float[] off, int so) {
+		int bo = (row * (cols / 256) + kb) * 144;
+		long h0 = raw.get(WeightBytes.LE64, bo);
+		long h1 = raw.get(WeightBytes.LE64, bo + 8);
+		long scales = WeightBytes.q4kScales(h0, h1);
+		long mins = WeightBytes.q4kMins(h0, h1);
+		float d = GgufReader.f16ToF32((short) h0);
+		float dmin = GgufReader.f16ToF32((short) (h0 >>> 16));
+		for (int g = 0; g < 4; g++) {
+			int q = bo + 16 + g * 32;
+			int e = wo + g * 64;
+			for (int i = 0; i < 32; i += 16) {
+				ByteVector v = ByteVector.fromMemorySegment(BY, raw, q + i, java.nio.ByteOrder.LITTLE_ENDIAN);
+				ByteVector lo = v.and((byte) 0x0F);
+				ByteVector hi = v.lanewise(VectorOperators.LSHR, 4);
+				((ShortVector) lo.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + i);
+				((ShortVector) lo.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + i + 8);
+				((ShortVector) hi.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + 32 + i);
+				((ShortVector) hi.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + 40 + i);
+			}
+			sc[so + 2 * g] = d * (float) WeightBytes.ubyte(scales, 2 * g);
+			sc[so + 2 * g + 1] = d * (float) WeightBytes.ubyte(scales, 2 * g + 1);
+			off[so + 2 * g] = dmin * (float) WeightBytes.ubyte(mins, 2 * g);
+			off[so + 2 * g + 1] = dmin * (float) WeightBytes.ubyte(mins, 2 * g + 1);
+		}
+	}
+
+	/** {@link #unpack} for Q5_K. */
+	private static void unpackQ5K(MemorySegment raw, int row, int kb, int cols, short[] w, int wo, float[] sc,
+			float[] off, int so) {
+		int bo = (row * (cols / 256) + kb) * 176;
+		long h0 = raw.get(WeightBytes.LE64, bo);
+		long h1 = raw.get(WeightBytes.LE64, bo + 8);
+		long scales = WeightBytes.q4kScales(h0, h1);
+		long mins = WeightBytes.q4kMins(h0, h1);
+		int qhBase = bo + 16;
+		float d = GgufReader.f16ToF32((short) h0);
+		float dmin = GgufReader.f16ToF32((short) (h0 >>> 16));
+		for (int g = 0; g < 4; g++) {
+			int q = bo + 48 + g * 32;
+			int e = wo + g * 64;
+			for (int i = 0; i < 32; i += 16) {
+				ByteVector v = ByteVector.fromMemorySegment(BY, raw, q + i, java.nio.ByteOrder.LITTLE_ENDIAN);
+				ByteVector h = ByteVector.fromMemorySegment(BY, raw, qhBase + i, java.nio.ByteOrder.LITTLE_ENDIAN);
+				ByteVector lo = v.and((byte) 0x0F)
+						.or(h.lanewise(VectorOperators.LSHR, 2 * g).and((byte) 1).lanewise(VectorOperators.LSHL, 4));
+				ByteVector hi = v.lanewise(VectorOperators.LSHR, 4)
+						.or(h.lanewise(VectorOperators.LSHR, 2 * g + 1).and((byte) 1).lanewise(VectorOperators.LSHL, 4));
+				((ShortVector) lo.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + i);
+				((ShortVector) lo.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + i + 8);
+				((ShortVector) hi.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + 32 + i);
+				((ShortVector) hi.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + 40 + i);
+			}
+			sc[so + 2 * g] = d * (float) WeightBytes.ubyte(scales, 2 * g);
+			sc[so + 2 * g + 1] = d * (float) WeightBytes.ubyte(scales, 2 * g + 1);
+			off[so + 2 * g] = dmin * (float) WeightBytes.ubyte(mins, 2 * g);
+			off[so + 2 * g + 1] = dmin * (float) WeightBytes.ubyte(mins, 2 * g + 1);
+		}
+	}
+
+	/** {@link #unpack} for Q6_K. */
+	private static void unpackQ6K(MemorySegment raw, int row, int kb, int cols, short[] w, int wo, float[] sc,
+			float[] off, int so) {
+		// Stored unsigned (0..63); the offset of 32 is the activation-sum term.
+		int bo = (row * (cols / 256) + kb) * 210;
+		float d = f16(raw, bo + 208);
+		for (int half = 0; half < 2; half++) {
+			int qlOff = bo + half * 64;
+			int qhOff = bo + 128 + half * 32;
+			int scOff = bo + 192 + half * 8;
+			int e = wo + half * 128;
+			for (int l = 0; l < 32; l += 16) {
+				ByteVector ql = ByteVector.fromMemorySegment(BY, raw, qlOff + l, java.nio.ByteOrder.LITTLE_ENDIAN);
+				ByteVector ql2 = ByteVector.fromMemorySegment(BY, raw, qlOff + l + 32, java.nio.ByteOrder.LITTLE_ENDIAN);
+				ByteVector qh = ByteVector.fromMemorySegment(BY, raw, qhOff + l, java.nio.ByteOrder.LITTLE_ENDIAN);
+				ByteVector w0 = ql.and((byte) 0x0F).or(qh.lanewise(VectorOperators.LSHL, 4).and((byte) 0x30));
+				ByteVector w1 = ql2.and((byte) 0x0F).or(qh.lanewise(VectorOperators.LSHL, 2).and((byte) 0x30));
+				ByteVector w2 = ql.lanewise(VectorOperators.LSHR, 4).or(qh.and((byte) 0x30));
+				ByteVector w3 = ql2.lanewise(VectorOperators.LSHR, 4).or(qh.lanewise(VectorOperators.LSHR, 2).and((byte) 0x30));
+				((ShortVector) w0.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + l);
+				((ShortVector) w0.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + l + 8);
+				((ShortVector) w1.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + l + 32);
+				((ShortVector) w1.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + l + 40);
+				((ShortVector) w2.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + l + 64);
+				((ShortVector) w2.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + l + 72);
+				((ShortVector) w3.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + l + 96);
+				((ShortVector) w3.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + l + 104);
+			}
+			// The half's eight sub-blocks of 16, in order, take its eight scales in order.
+			for (int jj = 0; jj < 8; jj++) {
+				float s = d * raw.get(WeightBytes.BYTE, scOff + jj);
+				sc[so + half * 8 + jj] = s;
+				off[so + half * 8 + jj] = 32f * s;
+			}
+		}
+	}
+
+	/** {@link #unpack} for Q8_0. */
+	private static void unpackQ8_0(MemorySegment raw, int row, int kb, int cols, short[] w, int wo, float[] sc,
+			float[] off, int so) {
+		int bo = (row * (cols / 32) + kb * 8) * 34;
+		for (int k = 0; k < 8; k++) {
+			int o = bo + k * 34;
+			float d = f16(raw, o);
+			int e = wo + k * 32;
+			for (int i = 0; i < 32; i += 16) {
+				ByteVector v = ByteVector.fromMemorySegment(BY, raw, o + 2 + i, java.nio.ByteOrder.LITTLE_ENDIAN);
+				((ShortVector) v.convertShape(VectorOperators.B2S, S, 0)).intoArray(w, e + i);
+				((ShortVector) v.convertShape(VectorOperators.B2S, S, 1)).intoArray(w, e + i + 8);
+			}
+			sc[so + 2 * k] = d;
+			sc[so + 2 * k + 1] = d;
+			off[so + 2 * k] = 0f;
+			off[so + 2 * k + 1] = 0f;
 		}
 	}
 }

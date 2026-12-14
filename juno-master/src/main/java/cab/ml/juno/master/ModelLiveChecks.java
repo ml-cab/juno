@@ -45,12 +45,15 @@ import cab.ml.juno.node.LlamaConfig;
 import cab.ml.juno.node.LocalInferencePipeline;
 import cab.ml.juno.node.MatVec;
 import cab.ml.juno.node.ShardContext;
+import cab.ml.juno.player.ChatModelType;
 import cab.ml.juno.player.ClusterHarness;
 import cab.ml.juno.player.ProcessPipelineClient;
 import cab.ml.juno.registry.ShardMap;
 import cab.ml.juno.sampler.Sampler;
 import cab.ml.juno.sampler.SamplingParams;
 import cab.ml.juno.tokenizer.ChatMessage;
+import cab.ml.juno.tokenizer.EmbeddedChatTemplateRegistry;
+import cab.ml.juno.tokenizer.GgufChatTemplateResolver;
 import cab.ml.juno.tokenizer.GgufTokenizer;
 
 /**
@@ -58,7 +61,9 @@ import cab.ml.juno.tokenizer.GgufTokenizer;
  * {@code ModelLiveRunnerIT}, written once so the command and the integration test
  * cannot drift apart. Each check is run even when an earlier one failed, and
  * reports a pass or a failure with the reason; nothing here throws for a failed
- * check.
+ * check. Every prompt is formatted with the model's own chat template, resolved
+ * as {@code ./juno local} resolves it: the file's {@code tokenizer.chat_template}
+ * when it renders, else the named template for the file name.
  *
  * <ol>
  * <li>Hello greeting: the reply contains a greeting word</li>
@@ -115,6 +120,15 @@ public final class ModelLiveChecks {
 	/** NodeMain's switch, forwarded to the forked nodes by {@link ClusterHarness}. */
 	static final String NODE_USE_GPU = "JUNO_USE_GPU";
 
+	/**
+	 * The model id of every request the checks send. {@link #run} registers the model's chat template under it, so
+	 * each prompt is formatted as the serving surfaces format it for this file.
+	 */
+	static final String MODEL_ID = "model";
+
+	/** Check 1 samples; a fixed seed makes its reply the same on every run of one build on one machine. */
+	private static final long HELLO_SEED = 42L;
+
 	private static final String[] PIPELINE_NAMES = { "hello greeting", "no raw SentencePiece markers",
 			"question response", "greedy determinism", "multi-turn context", "FLOAT16 pipeline" };
 	private static final String[] TENSOR_NAMES = { "tensor-parallel generation", "tensor-parallel greedy determinism" };
@@ -168,6 +182,8 @@ public final class ModelLiveChecks {
 			cfg = LlamaConfig.from(reader);
 			tokenizer = GgufTokenizer.load(reader);
 			contextLength = reader.metaInt(cfg.architecture() + ".context_length", 0);
+			EmbeddedChatTemplateRegistry.register(MODEL_ID,
+					GgufChatTemplateResolver.resolve(reader, ChatModelType.fromPath(modelPath)));
 		}
 		List<LiveCheck> results = new ArrayList<>();
 		String nodeGpu = nodeUseGpu(backend);
@@ -305,7 +321,9 @@ public final class ModelLiveChecks {
 	// ── Checks 1-8 ────────────────────────────────────────────────────────────
 
 	private static String helloGreeting(GenerationLoop loop) {
-		GenerationResult result = loop.generate(request("hello", 20), TokenConsumer.discard());
+		GenerationResult result = loop.generate(InferenceRequest.of(MODEL_ID, List.of(ChatMessage.user("hello")),
+				SamplingParams.defaults().withMaxTokens(20).withTemperature(0.7f).withSeed(HELLO_SEED),
+				RequestPriority.NORMAL), TokenConsumer.discard());
 		String text = cleanText(result.text());
 		check(!text.isEmpty(), "response is empty after template cleanup (raw: \"" + result.text() + "\")");
 		long matches = GREETING_WORDS.stream().filter(text.toLowerCase(Locale.ROOT)::contains).count();
@@ -330,10 +348,10 @@ public final class ModelLiveChecks {
 	private static String greedyDeterminism(GenerationLoop loop, String label) {
 		SamplingParams greedy = SamplingParams.deterministic().withMaxTokens(8);
 		GenerationResult r1 = loop.generate(
-				InferenceRequest.of("model", List.of(ChatMessage.user("hello")), greedy, RequestPriority.NORMAL),
+				InferenceRequest.of(MODEL_ID, List.of(ChatMessage.user("hello")), greedy, RequestPriority.NORMAL),
 				TokenConsumer.discard());
 		GenerationResult r2 = loop.generate(
-				InferenceRequest.of("model", List.of(ChatMessage.user("hello")), greedy, RequestPriority.NORMAL),
+				InferenceRequest.of(MODEL_ID, List.of(ChatMessage.user("hello")), greedy, RequestPriority.NORMAL),
 				TokenConsumer.discard());
 		check(r1.text().equals(r2.text()), "responses differ: \"" + r1.text() + "\" vs \"" + r2.text() + "\"");
 		return "\"" + cleanText(r1.text()) + "\" twice";
@@ -342,7 +360,7 @@ public final class ModelLiveChecks {
 	private static String multiTurn(GenerationLoop loop) {
 		List<ChatMessage> conversation = List.of(ChatMessage.user("hello"),
 				ChatMessage.assistant("Hello! How can I help you today?"), ChatMessage.user("What is Java?"));
-		GenerationResult result = loop.generate(InferenceRequest.of("model", conversation,
+		GenerationResult result = loop.generate(InferenceRequest.of(MODEL_ID, conversation,
 				SamplingParams.defaults().withMaxTokens(12), RequestPriority.NORMAL), TokenConsumer.discard());
 		check(result.generatedTokens() != 0, "no tokens generated");
 		check(result.promptTokens() > 20, "prompt tokens (" + result.promptTokens() + ") should be >20");
@@ -354,7 +372,7 @@ public final class ModelLiveChecks {
 				ActivationDtype.FLOAT16);
 		try {
 			GenerationLoop loop = new GenerationLoop(tokenizer, Sampler.create(), f16, newKvCache(256));
-			GenerationResult result = loop.generate(InferenceRequest.of("model", List.of(ChatMessage.user("hello")),
+			GenerationResult result = loop.generate(InferenceRequest.of(MODEL_ID, List.of(ChatMessage.user("hello")),
 					SamplingParams.defaults().withMaxTokens(5).withTemperature(0.7f), RequestPriority.NORMAL),
 					TokenConsumer.discard());
 			check(result.generatedTokens() != 0, "FLOAT16 pipeline produced no tokens");
@@ -369,7 +387,7 @@ public final class ModelLiveChecks {
 	}
 
 	private static String tensorGeneration(GenerationLoop loop) {
-		GenerationResult result = loop.generate(InferenceRequest.of("model", List.of(ChatMessage.user("hello")),
+		GenerationResult result = loop.generate(InferenceRequest.of(MODEL_ID, List.of(ChatMessage.user("hello")),
 				SamplingParams.defaults().withMaxTokens(10).withTemperature(0.7f), RequestPriority.NORMAL),
 				TokenConsumer.discard());
 		check(result.generatedTokens() != 0, "tensor-parallel pipeline produced no tokens");
@@ -514,7 +532,7 @@ public final class ModelLiveChecks {
 	}
 
 	private static InferenceRequest longPromptRequest(String prompt) {
-		return InferenceRequest.of("model", List.of(ChatMessage.user(prompt)),
+		return InferenceRequest.of(MODEL_ID, List.of(ChatMessage.user(prompt)),
 				SamplingParams.deterministic().withMaxTokens(GENERATED_TOKENS), RequestPriority.NORMAL);
 	}
 
@@ -601,7 +619,7 @@ public final class ModelLiveChecks {
 	}
 
 	private static InferenceRequest request(String userMessage, int maxTokens) {
-		return InferenceRequest.of("model", List.of(ChatMessage.user(userMessage)),
+		return InferenceRequest.of(MODEL_ID, List.of(ChatMessage.user(userMessage)),
 				SamplingParams.defaults().withMaxTokens(maxTokens).withTemperature(0.7f), RequestPriority.NORMAL);
 	}
 

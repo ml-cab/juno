@@ -16,6 +16,9 @@
 package cab.ml.juno.node;
 
 import java.io.IOException;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.nio.ByteOrder;
 
 /**
  * A token-embedding table read one row at a time. F32, F16 and Q8_0 tables stay in the file's bytes and each row
@@ -27,11 +30,15 @@ final class EmbeddingRows {
 
 	private static final int F32 = 0, F16 = 1, Q8_0 = 8;
 	private static final int Q8_0_BLOCK = 32, Q8_0_BYTES = 34;
+	private static final ValueLayout.OfFloat F32_LE = ValueLayout.JAVA_FLOAT_UNALIGNED
+			.withOrder(ByteOrder.LITTLE_ENDIAN);
+	private static final ValueLayout.OfShort F16_LE = ValueLayout.JAVA_SHORT_UNALIGNED
+			.withOrder(ByteOrder.LITTLE_ENDIAN);
 
 	private final int width;
 	private final int rows;
 	private final int type;
-	private final byte[] raw;
+	private final MemorySegment raw;
 	private final float[] full;
 
 	/**
@@ -68,20 +75,19 @@ final class EmbeddingRows {
 		case F32 -> {
 			long o = (long) id * width * 4;
 			for (int c = 0; c < width; c++, o += 4)
-				out[c] += Float.intBitsToFloat((raw[(int) o] & 0xFF) | (raw[(int) o + 1] & 0xFF) << 8
-						| (raw[(int) o + 2] & 0xFF) << 16 | (raw[(int) o + 3] & 0xFF) << 24);
+				out[c] += raw.get(F32_LE, o);
 		}
 		case F16 -> {
 			long o = (long) id * width * 2;
 			for (int c = 0; c < width; c++, o += 2)
-				out[c] += GgufReader.f16ToF32((short) ((raw[(int) o] & 0xFF) | (raw[(int) o + 1] & 0xFF) << 8));
+				out[c] += GgufReader.f16ToF32(raw.get(F16_LE, o));
 		}
 		default -> { // Q8_0: per 32 values an F16 scale and 32 signed bytes
-			int o = id * (width / Q8_0_BLOCK) * Q8_0_BYTES;
+			long o = (long) id * (width / Q8_0_BLOCK) * Q8_0_BYTES;
 			for (int c = 0; c < width; c += Q8_0_BLOCK, o += Q8_0_BYTES) {
-				float d = GgufReader.f16ToF32((short) ((raw[o] & 0xFF) | (raw[o + 1] & 0xFF) << 8));
+				float d = GgufReader.f16ToF32(raw.get(F16_LE, o));
 				for (int j = 0; j < Q8_0_BLOCK; j++)
-					out[c + j] += d * raw[o + 2 + j];
+					out[c + j] += d * raw.get(ValueLayout.JAVA_BYTE, o + 2 + j);
 			}
 		}
 		}

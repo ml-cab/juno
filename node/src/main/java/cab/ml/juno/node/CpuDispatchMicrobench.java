@@ -31,7 +31,7 @@ import java.util.Random;
  * <p>Cases: single decode-width matmuls at TinyLlama and Mistral 7B shapes; one
  * simulated decode layer (its seven projections back to back, as a decode step
  * issues them); and the prefill matmul at B=741 (the vision prefill width).
- * Run via {@code juno-test-kit/scripts/performance-tests/cpu-dispatch-microbench.sh}.
+ * Run via {@code juno-test-kit/scripts/bench/cpu-dispatch-microbench.sh}.
  */
 public final class CpuDispatchMicrobench {
 

@@ -3,8 +3,10 @@
 
 This chapter covers how Juno's performance is measured: the rules a reading must follow to be
 comparable, how to reproduce a run, and how to extract numbers from JFR. The scripts it names live
-in the public [`juno-test-kit`](https://github.com/ml-cab/juno-test-kit) repository, under
-`scripts/performance-tests/` (the AWS automation under `scripts/aws/`), and the published runs under `perf-compare/` there.
+in the public [`juno-test-kit`](https://github.com/ml-cab/juno-test-kit) repository: the regression
+gates under `scripts/gate/`, the microbenchmarks and the prefill breakdown under `scripts/bench/`, the
+AWS automation under `scripts/aws/`, and the published runs under `perf-compare/`. Each script prints
+its usage with `--help`.
 
 ---
 
@@ -35,6 +37,9 @@ benchmark harness in `juno-test-kit` applies these rules, and a figure taken by 
   spans are recorded on the operating-system clock ([Chapter 7.1](#ch-7-1)).
 - **Threads match.** CPU readings state `--threads`, and both sides of a comparison use the same
   count.
+- **Two builds, one session.** A comparison of two Juno builds alternates them in the same hour,
+  with CPU and GPU clocks pinned on every invocation, and scores the medians of three rounds per
+  build. `scripts/gate/run-gate.sh` runs it and lists its bars with `--help`.
 - **A machine is compared only with itself.** A reading from one host is never compared with
   another host's throughput; the hardware validation kit ([Chapter 8.3](#ch-8-3)) reports readings
   within one run only.
@@ -110,7 +115,7 @@ Key fields to record:
 
 A prefill window is covered by spans end to end on the LLaMA-family, Phi-3 and Qwen3 handlers:
 the per-operation events, `juno.WindowStep` for the rest, and, with the device totals on, the GPU
-kernels and copies inside them ([Chapter 7.1](#ch-7-1)). `scripts/performance-tests/prefill-breakdown.sh RUN_DIR`
+kernels and copies inside them ([Chapter 7.1](#ch-7-1)). `scripts/bench/prefill-breakdown.sh RUN_DIR`
 turns the prefill repetitions of a harness run taken with device spans into a per-term table that
 does not double count: nested terms are subtracted from their parent, and what no span covers is
 reported as `residue`. The script fails when the residue is above 5% (`--max-residue-pct`), since
@@ -146,9 +151,9 @@ Compare `--parallel 1` and `--parallel 8` on the same host; see
 
 The interactive results table [juno_test_matrix.html](https://ml.cab/juno_test_matrix.html) holds
 the 0.1.x baseline runs on AWS (CPU `m7i-flex.large`, GPU `g4dn.2xlarge` with an NVIDIA T4,
-TinyLlama Q4_K_M). Its runner, `scripts/performance-tests/performance-test.sh`, reads the cells to run
-from `scripts/performance-tests/matrix.tsv`, deploys a cluster with `juno-deploy.sh` for each cell, sends
-the workload from `scripts/performance-tests/scenarios.yaml`, gathers the coordinator's `juno.TokenProduced.tps`
+TinyLlama Q4_K_M). Its runner, `scripts/aws/performance-test.sh`, reads the cells to run
+from `scripts/aws/matrix.tsv`, deploys a cluster with `juno-deploy.sh` for each cell, sends
+the workload from `scripts/aws/scenarios.yaml`, gathers the coordinator's `juno.TokenProduced.tps`
 into the matrix and regenerates the HTML.
 
 | Column | Meaning |

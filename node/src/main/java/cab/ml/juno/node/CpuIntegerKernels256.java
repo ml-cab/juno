@@ -15,8 +15,7 @@
  */
 package cab.ml.juno.node;
 
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
+import java.lang.foreign.MemorySegment;
 import java.nio.ByteOrder;
 
 import jdk.incubator.vector.ByteVector;
@@ -46,8 +45,6 @@ final class CpuIntegerKernels256 {
 	private static final VectorSpecies<Integer> I = IntVector.SPECIES_256;
 	private static final VectorSpecies<Float> F = FloatVector.SPECIES_256;
 
-	private static final VarHandle LE_LONG = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
-	private static final VarHandle LE_INT = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
 
 	/** All ones in the low four int lanes: selects the first of the two 16-weight sub-blocks a Q6_K load covers. */
 	private static final int[] LOW_HALF = { -1, -1, -1, -1, 0, 0, 0, 0 };
@@ -55,13 +52,13 @@ final class CpuIntegerKernels256 {
 	private CpuIntegerKernels256() {
 	}
 
-	private static float f16(byte[] raw, int off) {
-		return GgufReader.f16ToF32(LlamaTransformerHandler.readLE16(raw, off));
+	private static float f16(MemorySegment raw, int off) {
+		return GgufReader.f16ToF32(WeightBytes.le16(raw, off));
 	}
 
 	// ── Q4_K ────────────────────────────────────────────────────────────────
 
-	static void q4k(byte[] raw, CpuIntegerKernels.Q8Activation a, int rowStart, int rowEnd, float[] y, int cols) {
+	static void q4k(MemorySegment raw, CpuIntegerKernels.Q8Activation a, int rowStart, int rowEnd, float[] y, int cols) {
 		final int blocksPerRow = cols / 256;
 		final int bytesPerRow = blocksPerRow * 144;
 		final short[] xe = a.xe;
@@ -76,15 +73,18 @@ final class CpuIntegerKernels256 {
 	 * One Q4_K row; {@link CpuIntegerKernels#q4kRow} with each sub-block's 32 weight bytes in one load (sixteen
 	 * 16-bit lanes), its exact integer sum in eight int lanes, scaled in eight float lanes.
 	 */
-	static float q4kRow(byte[] raw, int rowByteOffset, int blocksPerRow, short[] xe, short[] xo, float[] xd, int[] xs) {
+	static float q4kRow(MemorySegment raw, int rowByteOffset, int blocksPerRow, short[] xe, short[] xo, float[] xd, int[] xs) {
 		FloatVector accV = FloatVector.zero(F);
 		float minTot = 0f;
 		for (int b = 0; b < blocksPerRow; b++) {
 			int bo = rowByteOffset + b * 144;
-			float d = f16(raw, bo);
-			float dmin = f16(raw, bo + 2);
-			long lo = (long) LE_LONG.get(raw, bo + 4);
-			long hi = (int) LE_INT.get(raw, bo + 12) & 0xFFFFFFFFL;
+			// the block's 16-byte header (d, dmin, 12 scale bytes) in two loads
+			long h0 = raw.get(WeightBytes.LE64, bo);
+			long h1 = raw.get(WeightBytes.LE64, bo + 8);
+			float d = GgufReader.f16ToF32((short) h0);
+			float dmin = GgufReader.f16ToF32((short) (h0 >>> 16));
+			long lo = (h0 >>> 32) | (h1 << 32);
+			long hi = h1 >>> 32;
 			long low6 = lo & 0x3F3F3F3F3F3F3F3FL;
 			long top2 = (lo >>> 6) & 0x0303030303030303L;
 			long sc = (low6 & 0xFFFFFFFFL) | (((hi & 0x0F0F0F0FL) | ((top2 & 0xFFFFFFFFL) << 4)) << 32);
@@ -94,7 +94,7 @@ final class CpuIntegerKernels256 {
 				int x0 = b * 256 + g * 64;
 				int xl = x0 >> 1;
 				int xh = (x0 + 32) >> 1;
-				ShortVector w = ByteVector.fromArray(B, raw, bo + 16 + g * 32).reinterpretAsShorts();
+				ShortVector w = ByteVector.fromMemorySegment(B, raw, bo + 16 + g * 32, ByteOrder.LITTLE_ENDIAN).reinterpretAsShorts();
 				ShortVector aLo = w.and((short) 0x0F).mul(ShortVector.fromArray(S, xe, xl))
 						.add(w.lanewise(VectorOperators.LSHR, 8).and((short) 0x0F).mul(ShortVector.fromArray(S, xo, xl)));
 				ShortVector aHi = w.lanewise(VectorOperators.LSHR, 4).and((short) 0x0F).mul(ShortVector.fromArray(S, xe, xh))
@@ -122,7 +122,7 @@ final class CpuIntegerKernels256 {
 
 	// ── Q5_K ────────────────────────────────────────────────────────────────
 
-	static void q5k(byte[] raw, CpuIntegerKernels.Q8Activation a, int rowStart, int rowEnd, float[] y, int cols) {
+	static void q5k(MemorySegment raw, CpuIntegerKernels.Q8Activation a, int rowStart, int rowEnd, float[] y, int cols) {
 		final int blocksPerRow = cols / 256;
 		final int bytesPerRow = blocksPerRow * 176;
 		final byte[] xq = a.q;
@@ -133,18 +133,21 @@ final class CpuIntegerKernels256 {
 	}
 
 	/** One Q5_K row; {@link CpuIntegerKernels#q5kRow} with each sub-block's bytes in one load. Same bits. */
-	static float q5kRow(byte[] raw, int rowByteOffset, int blocksPerRow, byte[] xq, float[] xd, int[] xs) {
+	static float q5kRow(MemorySegment raw, int rowByteOffset, int blocksPerRow, byte[] xq, float[] xd, int[] xs) {
 		float acc = 0f;
 		for (int b = 0; b < blocksPerRow; b++) {
 			int bo = rowByteOffset + b * 176;
-			int scBase = bo + 4;
-			float d = f16(raw, bo);
-			float dmin = f16(raw, bo + 2);
-			ShortVector qh = ByteVector.fromArray(B, raw, bo + 16).reinterpretAsShorts();
+			long h0 = raw.get(WeightBytes.LE64, bo);
+			long h1 = raw.get(WeightBytes.LE64, bo + 8);
+			long scales = WeightBytes.q4kScales(h0, h1);
+			long mins = WeightBytes.q4kMins(h0, h1);
+			float d = GgufReader.f16ToF32((short) h0);
+			float dmin = GgufReader.f16ToF32((short) (h0 >>> 16));
+			ShortVector qh = ByteVector.fromMemorySegment(B, raw, bo + 16, ByteOrder.LITTLE_ENDIAN).reinterpretAsShorts();
 			for (int g = 0; g < 4; g++) {
 				int x0 = b * 256 + g * 64;
 				int bit = 2 * g;
-				ShortVector w = ByteVector.fromArray(B, raw, bo + 48 + g * 32).reinterpretAsShorts();
+				ShortVector w = ByteVector.fromMemorySegment(B, raw, bo + 48 + g * 32, ByteOrder.LITTLE_ENDIAN).reinterpretAsShorts();
 				ShortVector t0 = qh.lanewise(VectorOperators.LSHR, bit);
 				ShortVector t1 = qh.lanewise(VectorOperators.LSHR, bit + 1);
 				ShortVector xl = ByteVector.fromArray(B, xq, x0).reinterpretAsShorts();
@@ -167,10 +170,10 @@ final class CpuIntegerKernels256 {
 				int dotHi = iHi.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
 						.add(iHi.lanewise(VectorOperators.ASHR, 16)).reduceLanes(VectorOperators.ADD);
 				int ab = x0 >> 5;
-				acc += xd[ab] * (d * LlamaTransformerHandler.q4kScaleRaw(raw, scBase, 2 * g) * dotLo
-						- dmin * LlamaTransformerHandler.q4kMinRaw(raw, scBase, 2 * g) * xs[ab]);
-				acc += xd[ab + 1] * (d * LlamaTransformerHandler.q4kScaleRaw(raw, scBase, 2 * g + 1) * dotHi
-						- dmin * LlamaTransformerHandler.q4kMinRaw(raw, scBase, 2 * g + 1) * xs[ab + 1]);
+				acc += xd[ab] * (d * (float) WeightBytes.ubyte(scales, 2 * g) * dotLo
+						- dmin * (float) WeightBytes.ubyte(mins, 2 * g) * xs[ab]);
+				acc += xd[ab + 1] * (d * (float) WeightBytes.ubyte(scales, 2 * g + 1) * dotHi
+						- dmin * (float) WeightBytes.ubyte(mins, 2 * g + 1) * xs[ab + 1]);
 			}
 		}
 		return acc;
@@ -178,7 +181,7 @@ final class CpuIntegerKernels256 {
 
 	// ── Q6_K ────────────────────────────────────────────────────────────────
 
-	static void q6k(byte[] raw, CpuIntegerKernels.Q8Activation a, int rowStart, int rowEnd, float[] y, int cols) {
+	static void q6k(MemorySegment raw, CpuIntegerKernels.Q8Activation a, int rowStart, int rowEnd, float[] y, int cols) {
 		final int blocksPerRow = cols / 256;
 		final int bytesPerRow = blocksPerRow * 210;
 		final byte[] xq = a.q;
@@ -194,7 +197,7 @@ final class CpuIntegerKernels256 {
 	 * low four int lanes and the high half's is the whole reduction minus it, both exact. The float expression is
 	 * the 128-bit kernel's, the first half's pass added before the second's, so the result is the same bits.
 	 */
-	static float q6kRow(byte[] raw, int rowByteOffset, int blocksPerRow, byte[] xq, float[] xd, int[] xs) {
+	static float q6kRow(MemorySegment raw, int rowByteOffset, int blocksPerRow, byte[] xq, float[] xd, int[] xs) {
 		IntVector low = IntVector.fromArray(I, LOW_HALF, 0);
 		float acc = 0f;
 		for (int b = 0; b < blocksPerRow; b++) {
@@ -202,11 +205,11 @@ final class CpuIntegerKernels256 {
 			float d = f16(raw, bo + 208);
 			for (int half = 0; half < 2; half++) {
 				int qlOff = bo + half * 64;
-				int scOff = bo + 192 + half * 8;
+				long scales = raw.get(WeightBytes.LE64, bo + 192 + half * 8);
 				int xo = b * 256 + half * 128;
-				ShortVector qa = ByteVector.fromArray(B, raw, qlOff).reinterpretAsShorts();
-				ShortVector qb = ByteVector.fromArray(B, raw, qlOff + 32).reinterpretAsShorts();
-				ShortVector qh = ByteVector.fromArray(B, raw, bo + 128 + half * 32).reinterpretAsShorts();
+				ShortVector qa = ByteVector.fromMemorySegment(B, raw, qlOff, ByteOrder.LITTLE_ENDIAN).reinterpretAsShorts();
+				ShortVector qb = ByteVector.fromMemorySegment(B, raw, qlOff + 32, ByteOrder.LITTLE_ENDIAN).reinterpretAsShorts();
+				ShortVector qh = ByteVector.fromMemorySegment(B, raw, bo + 128 + half * 32, ByteOrder.LITTLE_ENDIAN).reinterpretAsShorts();
 				ShortVector x1 = ByteVector.fromArray(B, xq, xo).reinterpretAsShorts();
 				IntVector i1 = qa.and((short) 0x0F).or(qh.lanewise(VectorOperators.LSHL, 4).and((short) 0x30))
 						.mul(x1.lanewise(VectorOperators.LSHL, 8).lanewise(VectorOperators.ASHR, 8))
@@ -251,12 +254,12 @@ final class CpuIntegerKernels256 {
 				int s = xo >> 4;
 				int ab = xo >> 5;
 				// first half (is = 0): weights l = 0..15 of each 32-weight quarter; second half (is = 1): l = 16..31
-				acc += d * (raw[scOff] * xd[ab] * (a1 - 32 * xs[s]) + raw[scOff + 2] * xd[ab + 1] * (a2 - 32 * xs[s + 2])
-						+ raw[scOff + 4] * xd[ab + 2] * (a3 - 32 * xs[s + 4]) + raw[scOff + 6] * xd[ab + 3] * (a4 - 32 * xs[s + 6]));
-				acc += d * (raw[scOff + 1] * xd[ab] * (t1 - a1 - 32 * xs[s + 1])
-						+ raw[scOff + 3] * xd[ab + 1] * (t2 - a2 - 32 * xs[s + 3])
-						+ raw[scOff + 5] * xd[ab + 2] * (t3 - a3 - 32 * xs[s + 5])
-						+ raw[scOff + 7] * xd[ab + 3] * (t4 - a4 - 32 * xs[s + 7]));
+				acc += d * (WeightBytes.sbyte(scales, 0) * xd[ab] * (a1 - 32 * xs[s]) + WeightBytes.sbyte(scales, 2) * xd[ab + 1] * (a2 - 32 * xs[s + 2])
+						+ WeightBytes.sbyte(scales, 4) * xd[ab + 2] * (a3 - 32 * xs[s + 4]) + WeightBytes.sbyte(scales, 6) * xd[ab + 3] * (a4 - 32 * xs[s + 6]));
+				acc += d * (WeightBytes.sbyte(scales, 1) * xd[ab] * (t1 - a1 - 32 * xs[s + 1])
+						+ WeightBytes.sbyte(scales, 3) * xd[ab + 1] * (t2 - a2 - 32 * xs[s + 3])
+						+ WeightBytes.sbyte(scales, 5) * xd[ab + 2] * (t3 - a3 - 32 * xs[s + 5])
+						+ WeightBytes.sbyte(scales, 7) * xd[ab + 3] * (t4 - a4 - 32 * xs[s + 7]));
 			}
 		}
 		return acc;

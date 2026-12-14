@@ -16,6 +16,7 @@ Unified stand-alone launchers sit at the project root: `./juno` on Linux/macOS,
 | `local` | In-process REPL: all transformer shards in one JVM, no forking, no gRPC. On an embedding model (`bert`, `nomic-bert`): the embed console, which prints each typed line's token count, dimensions and first values ([Chapter 5.5](#ch-5-5)) |
 | `lora` | LoRA fine-tuning REPL: single in-process JVM, adapter persisted to a `.lora` file |
 | `merge` | Bake a trained `.lora` adapter into a new standalone GGUF; no sidecar needed at inference time |
+| `quantize` | Write a quantized copy of an F32, F16 or BF16 GGUF in one of the formats Juno reads back (Q8_0, Q6_K, Q5_1, Q5_K, Q5_0, Q4_1, Q4_K, Q4_0, Q3_K, Q2_K); see [quantize](#quantize-command) below |
 | `lora-import` | Convert a GGUF LoRA adapter into a Juno `.lora` v2 checkpoint usable with `--lora-play`; see [Chapter 3.5](#ch-3-5) |
 | `gguf-info` | Print a GGUF's metadata and tensor layout (name, shape, quantization type) as plain text; see [Chapter 3.9](#ch-3-9) |
 | `health` | Standalone health-monitor HTTP server (no model); see [Chapter 3.10](#ch-3-10) |
@@ -102,6 +103,67 @@ flowchart LR
     Adapter[adapter .lora] --> Merge
     Merge --> Output[merged.gguf]
 ```
+
+(quantize-command)=
+## quantize
+
+Writes a quantized copy of a GGUF (or llamafile) whose weights are F32, F16 or BF16. Every
+target format is one Juno also reads, so the output loads in `local`, `cluster`, `lora`, `test`
+and the REST server like any downloaded file of that type.
+
+```bash
+./juno quantize --model-path models/tinyllama-f16.gguf --type Q4_K
+./juno local --model-path models/tinyllama-f16-Q4_K.gguf
+```
+
+Target formats (`--type`, case ignored), most precise first:
+
+| `--type` | Block | Bits per weight | Encoding |
+|----------|-------|-----------------|----------|
+| `Q8_0` | 32 | 8.5 | one scale per block, rounded to nearest |
+| `Q6_K` | 256 | 6.56 | 16 scales per block, searched for the least error |
+| `Q5_1` | 32 | 6.0 | scale and minimum per block, rounded to nearest |
+| `Q5_K` | 256 | 5.5 | 8 scales and minimums per block, searched |
+| `Q5_0` | 32 | 5.5 | one scale per block, rounded to nearest |
+| `Q4_1` | 32 | 5.0 | scale and minimum per block, rounded to nearest |
+| `Q4_K` | 256 | 4.5 | 8 scales and minimums per block, searched |
+| `Q4_0` | 32 | 4.5 | one scale per block, rounded to nearest |
+| `Q3_K` | 256 | 3.44 | 16 scales per block, searched |
+| `Q2_K` | 256 | 2.63 (2.84 with the Q3_K matrices) | 16 scales and minimums per block, searched |
+
+What happens to each tensor:
+
+- Every tensor of two or more dimensions is encoded to `--type`.
+- The output projection (`output.weight`, or `token_embd.weight` on a model that ties the two)
+  gets Q6_K when `--type` has fewer bits per weight: it is the matrix most sensitive to
+  quantization error.
+- `Q2_K` writes only the token embedding and the attention query and key matrices in Q2_K; the
+  attention value and output and the feed-forward matrices are Q3_K, as in published Q2_K files.
+  With every matrix in Q2_K a 1.1B model no longer answers coherently.
+- A row whose length is not a multiple of 256 takes a 32-weight format of the next precision up
+  (Q2_K and Q3_K to Q4_0, Q4_K to Q5_0, Q5_K to Q5_1, Q6_K to Q8_0); a row that is not a
+  multiple of 32 keeps its type.
+- One-dimensional tensors (norms, biases) and expert routers (`ffn_gate_inp`) keep their type.
+
+The command prints each tensor that takes the output projection's type, a fallback or its own type,
+and why, then a summary with the tensor count per type and both file sizes. Metadata is copied unchanged except
+`general.file_type` (set to the target's) and `general.quantization_version` (set to 2).
+
+Refused, each with one `ERROR:` line and exit status 1, before anything is written:
+
+- an IQ type (`IQ1_S` to `IQ4_XS`): Juno reads them, but encoding them needs importance data;
+- F32, F16 or BF16 as `--type`, and any name not in the table;
+- a source whose weight tensors are already quantized (requantizing compounds the error: start
+  from the unquantized file);
+- an architecture Juno has no handler for, as at every other entry point (a vision projector
+  file, architecture `clip`, included);
+- an `--output` that is the model file, however it is spelled.
+
+The output is written as `<output>.part` and renamed when complete, so a failed or interrupted
+run never leaves a truncated file under the output name. The source is read through a read-only
+mapping one chunk of rows at a time, so the default 4 GB heap serves any model size; rows are
+encoded in parallel on as many CPU threads as `JUNO_THREADS` sets (default: every core). Flags:
+[Chapter 3.2](#ch-3-2).
 
 ## See also
 
