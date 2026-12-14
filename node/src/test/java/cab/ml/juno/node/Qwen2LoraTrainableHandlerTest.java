@@ -25,12 +25,12 @@ import cab.ml.juno.lora.LoraAdamOptimizer;
 @DisplayName("Qwen2LoraTrainableHandler — Gate A")
 class Qwen2LoraTrainableHandlerTest {
 
-	private static final int H = 64;
-	private static final int HEADS = 4;
-	private static final int KV_HEADS = 2;
+	static final int H = 64;
+	static final int HEADS = 4;
+	static final int KV_HEADS = 2;
 	private static final int I = 128;
-	private static final int VOCAB = 128;
-	private static final int LAYERS = 1;
+	static final int VOCAB = 128;
+	static final int LAYERS = 1;
 
 	@Test
 	@DisplayName("zero-adapter logits match LlamaTransformerHandler on bias-bearing Qwen2")
@@ -205,13 +205,13 @@ class Qwen2LoraTrainableHandlerTest {
 		}
 	}
 
-	private static float[] filled(int n, float v) {
+	static float[] filled(int n, float v) {
 		float[] a = new float[n];
 		java.util.Arrays.fill(a, v);
 		return a;
 	}
 
-	private static Path buildSyntheticQwen2Gguf(Path dir, float[] qBias, float[] kvBias) throws IOException {
+	static Path buildSyntheticQwen2Gguf(Path dir, float[] qBias, float[] kvBias) throws IOException {
 		Files.createDirectories(dir);
 		int kvDim = KV_HEADS * (H / HEADS);
 		Phi3TransformerHandlerTest.GgufAssembler gguf = new Phi3TransformerHandlerTest.GgufAssembler();

@@ -28,8 +28,9 @@ DoRA cache generation so inference drops trained magnitude coefficients. This is
 behavior. If training a new fact on a DoRA adapter, always `/reset` before retraining to avoid
 stale magnitudes.
 
-**`x_juno_loras` returns HTTP 400.** Per-request adapter selection is not supported on any
-schedule. Load adapters process-wide with `--lora-play`, which accepts several files with scales.
+**`x_juno_loras` returns HTTP 400.** The server serves no adapters per request, or not the one
+named: start it with `--lora-serve name=path,...` and name those adapters
+([Chapter 4.4](#ch-4-4)). `--lora-play` adapters apply to every request and are not named.
 
 **The model's own chat template is ignored in `lora` mode.** This is deliberate: training and
 `--lora-play` use the named template so formatting matches between them. See

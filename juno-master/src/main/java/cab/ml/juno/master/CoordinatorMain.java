@@ -186,6 +186,17 @@ public final class CoordinatorMain {
 
 		// ── Wire coordinator stack ────────────────────────────────────────
 		var kvCache = new KVCacheManager(new GpuKVCache(GPU_KV_BYTES), new CpuKVCache(CPU_KV_BLOCKS));
+		// Adapters per request, before the loop (it reads the playback setting when built): the nodes load
+		// JUNO_LORA_SERVE; the coordinator checks x_juno_loras names.
+		String loraServe = System.getenv("JUNO_LORA_SERVE");
+		if (loraServe != null && !loraServe.isBlank()) {
+			if (System.getenv("JUNO_SESSION_DIR") != null && !System.getenv("JUNO_SESSION_DIR").isBlank())
+				throw new IllegalArgumentException("JUNO_LORA_SERVE cannot be combined with JUNO_SESSION_DIR: a saved "
+						+ "session's KV does not record which adapters (x_juno_loras) wrote it");
+			System.setProperty(cab.ml.juno.node.LoraMmqPolicy.SERVE_PROPERTY, loraServe);
+			cab.ml.juno.node.LoraRequestSelections.shared().serve(cab.ml.juno.lora.LoraServeSpec.parse(loraServe)
+					.stream().map(cab.ml.juno.lora.LoraServeSpec.Entry::name).toList());
+		}
 		var loop = new GenerationLoop(tokenizer, Sampler.create(), pipeline, kvCache,
 				cab.ml.juno.coordinator.PrefillMode.BATCHED,
 				PrefillChunkDefaults.resolve(PrefillChunkDefaults.Surface.COORDINATOR,

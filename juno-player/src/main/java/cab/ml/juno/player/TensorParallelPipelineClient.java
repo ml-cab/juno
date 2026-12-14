@@ -146,7 +146,8 @@ public final class TensorParallelPipelineClient implements InferencePipeline {
 			futures.add(CompletableFuture.supplyAsync(() -> {
 				ForwardRequest req = ForwardRequest.newBuilder().setRequestId(requestId).setModelId("stub-model")
 						.setSequencePos(startPos).setActivation(ByteString.copyFrom(tokenBytes))
-						.setDtype(cab.ml.juno.api.grpc.ActivationDtype.FLOAT32).setKvReservePositions(reserve).build();
+						.setDtype(cab.ml.juno.api.grpc.ActivationDtype.FLOAT32).setKvReservePositions(reserve)
+						.addAllLoras(LoraWire.forKey(requestId)).build();
 
 				ForwardResponse response = stub.blockingStub.forwardPass(req);
 

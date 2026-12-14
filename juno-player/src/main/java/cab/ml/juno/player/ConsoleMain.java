@@ -172,7 +172,7 @@ public final class ConsoleMain {
 				// the model load reports an unreadable file itself; a width it cannot read stays unknown
 			}
 		}
-		boolean lora = loraMode || loraPlayPath != null;
+		boolean lora = loraMode || loraPlayback();
 		String notice = cab.ml.juno.node.GpuResidencyOptions.consoleNotice(architecture, lora, !useGpu);
 		if (notice != null)
 			System.out.println(String.format("  %sWARNING: %s%s%n", Color.YELLOW, notice, Color.RESET));
@@ -282,6 +282,12 @@ public final class ConsoleMain {
 	private static boolean loraMode = false;
 	private static String loraPath = null; // auto-derived if null
 	private static String loraPlayPath = null; // --lora-play: apply .lora file(s) at inference; see LoraPlaySpec
+	private static String loraServe = null; // --lora-serve: name=path adapters picked per request (x_juno_loras)
+	// --profile-model: an embedding model that reports on each training set and profiles the adapter
+	private static String profileModel = null;
+	private static String profileDuplicates = LoraProfileOptions.DEFAULT_DUPLICATES;
+	private static String profileClusters = LoraProfileOptions.DEFAULT_CLUSTERS;
+	private static LoraProfiler loraProfiler = null;
 	private static int loraRank = 8;
 	private static float loraAlpha = -1f; // sentinel: default to loraRank
 	private static double loraLr = 1e-4;
@@ -433,6 +439,7 @@ public final class ConsoleMain {
 			if (loraPath == null)
 				loraPath = deriveLoraPath(modelPath);
 		}
+		openProfilerOrExit();
 
 		cab.ml.juno.kvcache.ServeScheduleOptions requestedSchedule = schedule != null
 				? cab.ml.juno.kvcache.ServeScheduleOptions.parse(schedule)
@@ -510,6 +517,8 @@ public final class ConsoleMain {
 			System.setProperty(cab.ml.juno.kvcache.SessionDirOptions.ENV, sessionDir);
 		if (loraPlayPath != null)
 			System.setProperty(cab.ml.juno.node.LoraMmqPolicy.PLAY_PATH_PROPERTY, loraPlayPath);
+		if (loraServe != null)
+			System.setProperty(cab.ml.juno.node.LoraMmqPolicy.SERVE_PROPERTY, loraServe);
 		System.setProperty("juno.byteOrder", byteOrder);
 		System.setProperty("MODEL_PATH", modelPath);
 		System.setProperty("DTYPE", dtype.name());
@@ -583,7 +592,7 @@ public final class ConsoleMain {
 				: localMode ? EncoderSurfaces.Mode.LOCAL : EncoderSurfaces.Mode.CLUSTER;
 		boolean reranker = cab.ml.juno.node.RerankEncoder.isReranker(file);
 		EncoderSurfaces.Decision decision = EncoderSurfaces.decide(mode,
-				new EncoderSurfaces.Flags(loraPlayPath != null, mmprojPath != null, schedule, prefillBatch, useGpu,
+				new EncoderSurfaces.Flags(loraPlayback(), mmprojPath != null, schedule, prefillBatch, useGpu,
 						gpuLayers, parallel, pooling),
 				file.getFileName().toString(), reranker);
 		if (decision.refusal() != null) {
@@ -746,6 +755,24 @@ public final class ConsoleMain {
 			String env = System.getenv(cab.ml.juno.kvcache.SessionDirOptions.ENV);
 			if (env != null && !env.isBlank())
 				sessionDir = env.strip();
+		}
+		if (loraServe != null) {
+			try {
+				cab.ml.juno.lora.LoraServeSpec.parse(loraServe);
+			} catch (IllegalArgumentException e) {
+				System.err.println("ERROR: " + e.getMessage());
+				System.exit(1);
+			}
+			if (loraMode) {
+				System.err.println("ERROR: --lora-serve plays adapters per request; ./juno lora trains one. "
+						+ "Serve the trained adapter with ./juno local --lora-serve name=<adapter>.lora");
+				System.exit(1);
+			}
+			if (sessionDir != null) {
+				System.err.println("ERROR: --session-dir cannot be combined with --lora-serve: a saved session's KV "
+						+ "does not record which adapters (x_juno_loras) wrote it");
+				System.exit(1);
+			}
 		}
 		if (prefixCacheTokens == null) {
 			String env = System.getenv(cab.ml.juno.kvcache.SharedPrefixOptions.ENV);
@@ -1059,6 +1086,10 @@ public final class ConsoleMain {
 				if (i + 1 < args.length)
 					loraPlayPath = args[++i];
 				break;
+			case "--lora-serve":
+				if (i + 1 < args.length)
+					loraServe = args[++i];
+				break;
 			case "--lora-rank":
 				if (i + 1 < args.length)
 					loraRank = parseInt(args[++i], 8);
@@ -1191,6 +1222,18 @@ public final class ConsoleMain {
 			case "--lora-microbatch":
 				if (i + 1 < args.length)
 					loraMicrobatch = cab.ml.juno.node.LoraMicrobatch.normalize(args[++i]);
+				break;
+			case "--profile-model":
+				if (i + 1 < args.length)
+					profileModel = args[++i];
+				break;
+			case "--profile-duplicates":
+				if (i + 1 < args.length)
+					profileDuplicates = args[++i];
+				break;
+			case "--profile-clusters":
+				if (i + 1 < args.length)
+					profileClusters = args[++i];
 				break;
 			// ─────────────────────────────────────────────────────────────────
 			case "--verbose":
@@ -1351,6 +1394,10 @@ public final class ConsoleMain {
 		System.out.println("  --lora-play PATH[:SCALE][,PATH[:SCALE]...]");
 		System.out.println("                             Apply one or more .lora files at inference (read-only, no training);");
 		System.out.println("                             scale defaults to 1.0, e.g. a.lora:0.5,b.lora:1.0");
+		System.out.println("  --lora-serve NAME=PATH[:SCALE][,NAME=PATH[:SCALE]...]");
+		System.out.println("                             Load .lora files that each request picks by name with");
+		System.out.println("                             x_juno_loras; a request without it gets the base model");
+		System.out.println("                             (plus any --lora-play adapters, which apply to every request)");
 		System.out.println("  --lora-rank N              Low-rank bottleneck dimension (default: 8)");
 		System.out.println("  --lora-alpha F             Scale factor alpha (default: same as rank)");
 		System.out.println("  --lora-mode lora|dora|qa-lora  Adapter algorithm (default: lora)");
@@ -1399,6 +1446,10 @@ public final class ConsoleMain {
 		System.out.println("  --lora-max-train-tokens N Cap supervised tokens per train; 0=unlimited (default: 0)");
 		System.out.println("  --lora-train-device M    auto|gpu|cpu (default: auto; gpu fails closed if unavailable)");
 		System.out.println("  --lora-microbatch N     Frozen GEMM width 1..128 (default: 8; 1=FP16 sequential)");
+		System.out.println("  --profile-model ID|PATH   Embedding model (store id or GGUF): dataset report before each");
+		System.out.println("                             training command, <adapter>.profile.json on save (default: off)");
+		System.out.println("  --profile-duplicates M    cosine:F (pairs at cosine >= F) or top:K (default: cosine:0.95)");
+		System.out.println("  --profile-clusters M      groups:auto, groups:F or kmeans:K (default: groups:auto)");
 		System.out.println();
 		System.out.println("Other:");
 		System.out.println("  --health                   Start the health-monitor HTTP sidecar in this JVM");
@@ -1428,6 +1479,14 @@ public final class ConsoleMain {
 	 */
 	private static void runLoraRepl() throws Exception {
 		print(Color.DIM + "  Adapter file: " + loraPath + Color.RESET);
+		if (loraProfiler != null) {
+			print(Color.DIM + "  Profile model: " + loraProfiler.encoderId() + "  (duplicates "
+					+ loraProfiler.options().duplicates() + " · clusters " + loraProfiler.options().clusters()
+					+ "; report before each training command, profile on /save)" + Color.RESET);
+			if (Files.exists(Path.of(loraPath)) && !loraProfiler.hasPriorProfile())
+				print(Color.YELLOW + "  - " + loraPath + " has no profile yet: the profile will cover only the "
+						+ "examples trained from now on" + Color.RESET);
+		}
 
 		LlamaConfig config;
 		Tokenizer tokenizer;
@@ -1547,10 +1606,14 @@ public final class ConsoleMain {
 		LoraApiServer loraApi = null;
 		if (apiPort > 0) {
 			String modelTypeKey = ChatModelType.fromPath(modelPath);
+			LoraDatasetReport[] lastReport = { null };
 			loraApi = new LoraApiServer(new LoraApiServer.Backend() {
 				@Override
 				public LoraTrainingLoop.TrainingResult trainFileQa(List<LoraQaFile.Pair> pairs) throws Exception {
 					synchronized (trainLock) {
+						LoraProfiler.Batch profiled = loraProfiler == null ? null
+								: loraProfiler.before(pairs.stream().map(LoraQaFile.Pair::q).toList());
+						lastReport[0] = profiled == null ? null : profiled.report();
 						List<LoraTrainingLoop.TrainUnit> units = new ArrayList<>();
 						for (LoraQaFile.Pair pair : pairs) {
 							for (var v : LoraTrainingSequences.buildQaVariants(tokenizer, pair.q(), pair.a(),
@@ -1567,6 +1630,7 @@ public final class ConsoleMain {
 						totalStepsTrained[0] += updates;
 						if (updates > 0)
 							dirty[0] = true;
+						profileTrained(profiled);
 						return result;
 					}
 				}
@@ -1578,6 +1642,17 @@ public final class ConsoleMain {
 						dirty[0] = false;
 						return adapterFile.toAbsolutePath();
 					}
+				}
+
+				@Override
+				public LoraDatasetReport lastReport() {
+					return lastReport[0];
+				}
+
+				@Override
+				public Path profile() {
+					Path p = LoraProfile.pathFor(adapterFile);
+					return loraProfiler != null && Files.exists(p) ? p : null;
 				}
 			});
 			loraApi.start(apiPort);
@@ -1782,6 +1857,16 @@ public final class ConsoleMain {
 					print(Color.YELLOW + "  Remove the file manually or the old checkpoint will reload next time."
 							+ Color.RESET);
 				}
+				if (loraProfiler != null) {
+					loraProfiler.reset();
+					Path profile = LoraProfile.pathFor(adapterFile);
+					try {
+						if (Files.deleteIfExists(profile))
+							print(Color.DIM + "  Deleted profile: " + profile + Color.RESET);
+					} catch (IOException e) {
+						print(Color.RED + "  - Failed to delete " + profile + ": " + e.getMessage() + Color.RESET);
+					}
+				}
 				print(Color.GREEN + "  - Adapters reinitialised (" + n + " · targets=" + loraTargets + ")"
 						+ Color.RESET);
 				if (deleted)
@@ -1921,6 +2006,9 @@ public final class ConsoleMain {
 		}
 		print("");
 
+		LoraProfiler.Batch profiled = profileBefore(pairs.stream().map(LoraQaFile.Pair::q).toList());
+		if (profiled == PROFILE_FAILED)
+			return;
 		List<LoraTrainingLoop.TrainUnit> units = new ArrayList<>();
 		for (LoraQaFile.Pair pair : pairs) {
 			for (var v : LoraTrainingSequences.buildQaVariants(tokenizer, pair.q(), pair.a(), modelType))
@@ -1928,6 +2016,73 @@ public final class ConsoleMain {
 		}
 		trainOnUnits(units, adapters, optimizer, handler, totalSteps, dirty, loraLossTargetQa, loraMaxItersQa, "qa",
 				loraChunkTokens);
+		profileTrained(profiled);
+	}
+
+	private static final LoraProfiler.Batch PROFILE_FAILED = new LoraProfiler.Batch(List.of(), List.of(), null);
+
+	/**
+	 * With {@code --profile-model}: embeds the examples and prints and writes the dataset report. Null without the
+	 * flag; {@link #PROFILE_FAILED} (already reported) when embedding fails, so the command trains nothing rather
+	 * than leave the examples out of the profile.
+	 */
+	static LoraProfiler.Batch profileBefore(List<String> examples) {
+		if (loraProfiler == null || examples.isEmpty())
+			return null;
+		try {
+			LoraProfiler.Batch b = loraProfiler.before(examples);
+			if (b.report() != null) {
+				for (String l : b.report().summary(5))
+					print(Color.DIM + "  " + l + Color.RESET);
+				print(Color.DIM + "  Report -> " + LoraDatasetReport.pathFor(Path.of(loraPath)) + Color.RESET);
+			}
+			return b;
+		} catch (IOException | RuntimeException e) {
+			print(Color.RED + "  Training not started: the profile model could not embed the examples: "
+					+ e.getMessage() + Color.RESET);
+			return PROFILE_FAILED;
+		}
+	}
+
+	static void profileTrained(LoraProfiler.Batch b) {
+		if (loraProfiler != null && b != null && b != PROFILE_FAILED)
+			loraProfiler.trained(b);
+	}
+
+	/**
+	 * Validates the profile flags and opens the profiler before any model loads: LoRA training only; the model must
+	 * be an embedding model; an existing profile must come from the same one.
+	 */
+	private static void openProfilerOrExit() {
+		boolean defaults = profileDuplicates.equals(LoraProfileOptions.DEFAULT_DUPLICATES)
+				&& profileClusters.equals(LoraProfileOptions.DEFAULT_CLUSTERS);
+		if (profileModel == null) {
+			if (!defaults) {
+				System.err.println("ERROR: --profile-duplicates and --profile-clusters need --profile-model");
+				System.exit(1);
+			}
+			return;
+		}
+		if (!loraMode) {
+			System.err.println("ERROR: --profile-model profiles a training set and applies to ./juno lora only "
+					+ "(training); it has no effect on inference, --lora-play or the cluster");
+			System.exit(1);
+		}
+		try {
+			LoraProfileOptions options = LoraProfileOptions.defaults().withDuplicates(profileDuplicates)
+					.withClusters(profileClusters).withSeed(loraSeed);
+			Path encoder = LoraProfiler.resolve(profileModel, System.out);
+			loraProfiler = LoraProfiler.open(encoder, Path.of(loraPath), options);
+		} catch (IllegalArgumentException | cab.ml.juno.node.UnsupportedModelException e) {
+			System.err.println("ERROR: " + e.getMessage());
+			System.exit(1);
+		} catch (IOException e) {
+			System.err.println("ERROR: --profile-model " + profileModel + ": " + e.getMessage());
+			System.exit(1);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			System.exit(1);
+		}
 	}
 
 		/**
@@ -1952,9 +2107,13 @@ public final class ConsoleMain {
 			print(Color.YELLOW + "  Input too short to train on (need ≥ 2 tokens)." + Color.RESET);
 			return;
 		}
+		LoraProfiler.Batch profiled = profileBefore(LoraProfiler.textExamples(text));
+		if (profiled == PROFILE_FAILED)
+			return;
 		var seq = new LoraTrainingSequences.MaskedSequence(allTokens, LoraTrainingSequences.allTrueMask(allTokens.length),
 				text);
 		trainOnMasked(seq, adapters, optimizer, handler, totalSteps, dirty, lossTarget, maxIters, logLabel);
+		profileTrained(profiled);
 	}
 
 	/**
@@ -2150,6 +2309,16 @@ public final class ConsoleMain {
 			long kb = bytes / 1024;
 			print(Color.GREEN + "  - Saved → " + path + "  (" + adapters.size() + " adapters · " + kb + " KB" + "  · "
 					+ stepsTrained + " steps trained)" + Color.RESET);
+			if (loraProfiler != null) {
+				Path profile = loraProfiler.writeProfile();
+				if (profile != null) {
+					LoraProfile p = loraProfiler.profile();
+					print(Color.GREEN + "  - Profile → " + profile + "  (" + p.encoderId() + " · " + p.exampleCount()
+							+ " examples · spread mean "
+							+ String.format(java.util.Locale.ROOT, "%.3f, p10 %.3f", p.spreadMean(), p.spreadP10())
+							+ ")" + Color.RESET);
+				}
+			}
 		} catch (IOException e) {
 			print(Color.RED + "  - Save failed: " + e.getMessage() + Color.RESET);
 		}
@@ -2399,11 +2568,7 @@ public final class ConsoleMain {
 				? ClusterHarness.tensorNodes(modelPath, totalLayers, numHeads)
 				: ClusterHarness.threeNodes(modelPath, totalLayers)).withJfr(jfrDuration, timestamp);
 
-		if (loraPlayPath != null && !loraPlayPath.isBlank()) {
-			harness.withLoraPlay(loraPlayPath);
-			print(Color.CYAN + "  - LoRA inference overlay will be applied on every node: " + loraPlayPath
-					+ Color.RESET);
-		}
+		applyLora(harness);
 		if (healthMode) {
 			harness.withHealthUrl("http://localhost:" + healthPort);
 		}
@@ -2565,13 +2730,17 @@ public final class ConsoleMain {
 		// One MatVec per process — shares the same GpuContext / cuBLAS handle across
 		// shards.
 		MatVec sharedBackend = (gpuCtx != null) ? gpuCtx.createMatVec() : ForwardPassHandlerLoader.selectBackend();
-		if (loraPlayPath != null)
+		if (loraPlayback())
 			cab.ml.juno.node.LoraTrainNotices.clear();
+		// --lora-serve without --lora-play: the playback handlers with no adapter of their own
+		LoraAdapterSet loaded = playAdapters == null && loraServe != null ? LoraAdapterSet.none() : playAdapters;
 		for (var assignment : shardMap.assignments()) {
 			var context = ShardContext.from(assignment, config.vocabSize(), config.hiddenDim(), config.numHeads());
-			handlers.add(ForwardPassHandlerLoader.load(Path.of(modelPath), context, sharedBackend, playAdapters));
+			handlers.add(ForwardPassHandlerLoader.load(Path.of(modelPath), context, sharedBackend, loaded));
 		}
-		if (loraPlayPath != null) {
+		if (loraServe != null)
+			serveAdapters(handlers, playAdapters);
+		if (loraPlayback()) {
 			if (cab.ml.juno.node.LoraMmqPolicy.enabledForPlayback(sharedBackend))
 				print(Color.GREEN + "  - Fused Q4_K MMQ enabled (LoRA playback)" + Color.RESET);
 			for (String notice : cab.ml.juno.node.LoraTrainNotices.drain())
@@ -2746,6 +2915,29 @@ public final class ConsoleMain {
 	 * Session save and restore routes over the {@code --session-dir} directory, if one is set; without it they answer
 	 * 400 naming the flag. A cluster's nodes write their own layers under the same path on their hosts.
 	 */
+	/** Whether this process plays LoRA adapters on the playback handlers: {@code --lora-play} or {@code --lora-serve}. */
+	static boolean loraPlayback() {
+		return loraPlayPath != null || loraServe != null;
+	}
+
+	/**
+	 * Hands the {@code --lora-serve} adapters to every handler and publishes their names for request validation.
+	 *
+	 * @param overlay the {@code --lora-play} set applied to every request, or null
+	 */
+	private static void serveAdapters(List<ForwardPassHandler> handlers, LoraAdapterSet overlay) throws IOException {
+		cab.ml.juno.lora.LoraAdapterCatalog catalog = cab.ml.juno.lora.LoraAdapterCatalog.load(overlay, loraServe);
+		for (ForwardPassHandler h : handlers) {
+			if (!(h instanceof cab.ml.juno.node.LoraServingHandler s))
+				throw new IllegalStateException("--lora-serve: the handler for this model cannot play adapters per request ("
+						+ h.getClass().getSimpleName() + ")");
+			s.serveAdapters(catalog);
+		}
+		cab.ml.juno.node.LoraRequestSelections.shared().serve(catalog.names());
+		print(Color.GREEN + "  - Serving LoRA adapters per request (x_juno_loras): " + catalog.names()
+				+ (overlay != null ? "; --lora-play adapters apply to every request" : "") + Color.RESET);
+	}
+
 	private static void configureSessionStore(cab.ml.juno.coordinator.InferenceApiServer apiServer,
 			cab.ml.juno.coordinator.RequestScheduler scheduler) throws java.io.IOException {
 		var store = cab.ml.juno.coordinator.SessionStore.configure(scheduler, java.nio.file.Path.of(modelPath),
@@ -2838,7 +3030,7 @@ public final class ConsoleMain {
 							+ "just no speculative gain there)%s%n",
 					Color.YELLOW, batch.maxBatchSize(), Color.RESET));
 		}
-		if (LoraPlaybackBatchNotice.applies(loraPlayPath != null, batch.isBatchingEnabled()))
+		if (LoraPlaybackBatchNotice.applies(loraPlayback(), batch.isBatchingEnabled()))
 			System.out.println("  " + Color.YELLOW + "WARNING: " + LoraPlaybackBatchNotice.TEXT + Color.RESET);
 		return batch;
 	}
@@ -2859,6 +3051,26 @@ public final class ConsoleMain {
 	}
 	// ── Cluster mode (unchanged from original) ─────────────────────────────────
 
+	/**
+	 * Hands {@code --lora-play} and {@code --lora-serve} to the forked nodes, on every cluster path, and publishes
+	 * the served names for the coordinator's request validation.
+	 */
+	private static void applyLora(ClusterHarness harness) {
+		if (loraServe != null) {
+			harness.withLoraServe(loraServe);
+			// the coordinator validates x_juno_loras by name; the nodes load the files
+			cab.ml.juno.node.LoraRequestSelections.shared().serve(cab.ml.juno.lora.LoraServeSpec.parse(loraServe)
+					.stream().map(cab.ml.juno.lora.LoraServeSpec.Entry::name).toList());
+			print(Color.CYAN + "  - LoRA adapters served per request (x_juno_loras) on every node: " + loraServe
+					+ Color.RESET);
+		}
+		if (loraPlayPath != null && !loraPlayPath.isBlank()) {
+			harness.withLoraPlay(loraPlayPath);
+			print(Color.CYAN + "  - LoRA inference overlay will be applied on every node: " + loraPlayPath
+					+ Color.RESET);
+		}
+	}
+
 	private static void runClusterRepl() throws Exception {
 		String modeLabel = pType == ParallelismType.TENSOR ? "tensor-parallel" : "pipeline-parallel";
 		print(Color.CYAN_BOLD + "▶ Starting 3-node " + modeLabel + " cluster (forked JVMs)..." + Color.RESET);
@@ -2874,6 +3086,7 @@ public final class ConsoleMain {
 		ClusterHarness harness = (pType == ParallelismType.TENSOR)
 				? ClusterHarness.tensorNodes(modelPath, config.numLayers(), config.numHeads())
 				: ClusterHarness.threeNodes(modelPath, config.numLayers());
+		applyLora(harness);
 
 		if (healthMode) {
 			harness.withHealthUrl("http://localhost:" + healthPort);

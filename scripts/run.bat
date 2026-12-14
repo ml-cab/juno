@@ -147,6 +147,7 @@ if "%PTYPE%"=="" set "PTYPE=pipeline"
 set "JFR_DURATION_CLUSTER="
 set "API_PORT_CLUSTER=%API_PORT%"
 set "LORA_PLAY_CLUSTER=%LORA_PLAY_PATH%"
+set "LORA_SERVE_CLUSTER=%LORA_SERVE%"
 set "CACHE_TYPE_K_CLUSTER=%JUNO_CACHE_TYPE_K%"
 set "CACHE_TYPE_V_CLUSTER=%JUNO_CACHE_TYPE_V%"
 set "SCHEDULE_CLUSTER=%JUNO_SCHEDULE%"
@@ -190,6 +191,7 @@ if /i "%~1"=="--api-port"   ( set "API_PORT_CLUSTER=%~2" & shift & shift & goto 
 if /i "%~1"=="--embeddings" ( set "EMBEDDINGS_CLUSTER=true" & shift & goto :cluster_parse )
 if /i "%~1"=="--pooling"    ( set "POOLING_CLUSTER=%~2" & shift & shift & goto :cluster_parse )
 if /i "%~1"=="--lora-play"  ( set "LORA_PLAY_CLUSTER=%~2" & shift & shift & goto :cluster_parse )
+if /i "%~1"=="--lora-serve" ( set "LORA_SERVE_CLUSTER=%~2" & shift & shift & goto :cluster_parse )
 if /i "%~1"=="--cache-type-k" ( set "CACHE_TYPE_K_CLUSTER=%~2" & shift & shift & goto :cluster_parse )
 if /i "%~1"=="--cache-type-v" ( set "CACHE_TYPE_V_CLUSTER=%~2" & shift & shift & goto :cluster_parse )
 if /i "%~1"=="--schedule" ( set "SCHEDULE_CLUSTER=%~2" & shift & shift & goto :cluster_parse )
@@ -258,6 +260,7 @@ echo                     an embedding model ^(bert, nomic-bert^) has it on
 echo   --pooling mean^|cls^|last  /v1/embeddings pooling on a chat model (default: mean);
 echo                     an embedding model uses its own pooling
 echo   --lora-play PATH  apply a .lora file at inference
+echo   --lora-serve NAME=PATH[,...]  adapters picked per request by name (x_juno_loras)
 echo   --cache-type-k f16^|f32^|q8_0^|q4_0 K cache type (default f16, IEEE half floats; f32 = float32 rows)
 echo   --cache-type-v f16^|f32^|q8_0^|q4_0 V cache type (default f16)
 echo                              (4-bit cache: q8_0 keys, q4_0 values; q4_0 keys lose quality)
@@ -329,6 +332,8 @@ if /i "%EMBEDDINGS_CLUSTER%"=="true" (
 set "POOLING_ARG_CLUSTER="
 if not "%POOLING_CLUSTER%"=="" set "POOLING_ARG_CLUSTER=--pooling %POOLING_CLUSTER%"
 
+set "LORA_SERVE_ARG_CLUSTER="
+if not "%LORA_SERVE_CLUSTER%"=="" set "LORA_SERVE_ARG_CLUSTER=--lora-serve %LORA_SERVE_CLUSTER%"
 set "LORA_PLAY_ARG_CLUSTER="
 if not "%LORA_PLAY_CLUSTER%"=="" (
   set "LORA_PLAY_ARG_CLUSTER=--lora-play %LORA_PLAY_CLUSTER%"
@@ -380,7 +385,7 @@ if /i "%HEALTH_CLUSTER%"=="true" (
 
 call :prepend_cuda_path
 
-"%JAVA%" %JVM_BASE% -Xms512m "-Xmx%HEAP%" "-Djuno.node.heap=%HEAP%" "-Djuno.byteOrder=%BYTE_ORDER%" -jar "%JUNO_PLAYER_JAR%" %MODEL_ARG_CLUSTER% %HF_ARG_CLUSTER% --pType "%PTYPE%" --dtype "%DTYPE%" --byteOrder "%BYTE_ORDER%" --max-tokens %MAX_TOKENS% --temperature %TEMPERATURE% --top-k %TOP_K% --top-p %TOP_P% %GPU_FLAG% %JFR_ARG_CLUSTER% %LORA_PLAY_ARG_CLUSTER% %API_PORT_ARG_CLUSTER% %EMBEDDINGS_ARG_CLUSTER% %POOLING_ARG_CLUSTER% %PREFILL_MODE_ARG_CLUSTER% %CACHE_TYPE_K_ARG_CLUSTER% %CACHE_TYPE_V_ARG_CLUSTER% %SCHEDULE_ARG_CLUSTER% %KV_PAGE_SIZE_ARG_CLUSTER% %PREFIX_CACHE_TOKENS_ARG_CLUSTER% %SESSION_DIR_ARG_CLUSTER% %MAX_BIAS_ENTRIES_ARG_CLUSTER% %MAX_CHOICES_ARG_CLUSTER% %CHOICES_STREAM_ARG_CLUSTER% %PREFILL_BATCH_ARG_CLUSTER% %GPU_RESIDENCY_ARG_CLUSTER% %GRAMMAR_FILE_ARG_CLUSTER% %JSON_SCHEMA_FILE_ARG_CLUSTER% %HEALTH_FLAG_CLUSTER% %VERBOSE_FLAG%
+"%JAVA%" %JVM_BASE% -Xms512m "-Xmx%HEAP%" "-Djuno.node.heap=%HEAP%" "-Djuno.byteOrder=%BYTE_ORDER%" -jar "%JUNO_PLAYER_JAR%" %MODEL_ARG_CLUSTER% %HF_ARG_CLUSTER% --pType "%PTYPE%" --dtype "%DTYPE%" --byteOrder "%BYTE_ORDER%" --max-tokens %MAX_TOKENS% --temperature %TEMPERATURE% --top-k %TOP_K% --top-p %TOP_P% %GPU_FLAG% %JFR_ARG_CLUSTER% %LORA_PLAY_ARG_CLUSTER% %LORA_SERVE_ARG_CLUSTER% %API_PORT_ARG_CLUSTER% %EMBEDDINGS_ARG_CLUSTER% %POOLING_ARG_CLUSTER% %PREFILL_MODE_ARG_CLUSTER% %CACHE_TYPE_K_ARG_CLUSTER% %CACHE_TYPE_V_ARG_CLUSTER% %SCHEDULE_ARG_CLUSTER% %KV_PAGE_SIZE_ARG_CLUSTER% %PREFIX_CACHE_TOKENS_ARG_CLUSTER% %SESSION_DIR_ARG_CLUSTER% %MAX_BIAS_ENTRIES_ARG_CLUSTER% %MAX_CHOICES_ARG_CLUSTER% %CHOICES_STREAM_ARG_CLUSTER% %PREFILL_BATCH_ARG_CLUSTER% %GPU_RESIDENCY_ARG_CLUSTER% %GRAMMAR_FILE_ARG_CLUSTER% %JSON_SCHEMA_FILE_ARG_CLUSTER% %HEALTH_FLAG_CLUSTER% %VERBOSE_FLAG%
 goto :eof
 
 rem ============================================================================
@@ -404,6 +409,7 @@ set "VERBOSE=false"
 set "JFR_DURATION_LOCAL="
 set "API_PORT_LOCAL=%API_PORT%"
 set "LORA_PLAY=%LORA_PLAY_PATH%"
+set "LORA_SERVE_LOCAL=%LORA_SERVE%"
 set "MMQ=%JUNO_MMQ%"
 set "CACHE_TYPE_K=%JUNO_CACHE_TYPE_K%"
 set "CACHE_TYPE_V=%JUNO_CACHE_TYPE_V%"
@@ -459,6 +465,7 @@ if /i "%~1"=="--api-port"   ( set "API_PORT_LOCAL=%~2" & shift & shift & goto :l
 if /i "%~1"=="--embeddings" ( set "EMBEDDINGS_LOCAL=true" & shift & goto :local_parse )
 if /i "%~1"=="--pooling"    ( set "POOLING_LOCAL=%~2" & shift & shift & goto :local_parse )
 if /i "%~1"=="--lora-play"  ( set "LORA_PLAY=%~2" & shift & shift & goto :local_parse )
+if /i "%~1"=="--lora-serve" ( set "LORA_SERVE_LOCAL=%~2" & shift & shift & goto :local_parse )
 if /i "%~1"=="--mmq"        ( set "MMQ=%~2" & shift & shift & goto :local_parse )
 if /i "%~1"=="--cache-type-k" ( set "CACHE_TYPE_K=%~2" & shift & shift & goto :local_parse )
 if /i "%~1"=="--cache-type-v" ( set "CACHE_TYPE_V=%~2" & shift & shift & goto :local_parse )
@@ -511,6 +518,7 @@ echo                        BE=big-endian (hardware-validated default)
 echo                        LE=little-endian (native x86 order)
 echo   --max-tokens N    (default 200)
 echo   --temperature F   (default 0.7; 0 with --lora-play)
+echo   --lora-serve NAME=PATH[,...]  adapters picked per request by name (x_juno_loras)
 echo   --top-k N         (default 50)
 echo   --top-p F         (default 0.9)
 echo   --grammar-file PATH   GBNF constrained decoding (env JUNO_GRAMMAR_FILE)
@@ -668,6 +676,8 @@ if not "%MODEL%"=="" set "MODEL_ARG=--model-path %MODEL%"
 set "HF_ARG="
 if not "%HF%"=="" ( set "HF_ARG=--hf %HF%" & echo [INFO] Resolving --hf %HF% ^(download/cache may take a while^)... )
 
+set "LORA_SERVE_ARG="
+if not "%LORA_SERVE_LOCAL%"=="" set "LORA_SERVE_ARG=--lora-serve %LORA_SERVE_LOCAL%"
 set "LORA_PLAY_ARG="
 if not "%LORA_PLAY%"=="" (
   set "LORA_PLAY_ARG=--lora-play %LORA_PLAY%"
@@ -687,7 +697,7 @@ if /i "%HEALTH_LOCAL%"=="true" (
 
 call :prepend_cuda_path
 
-"%JAVA%" %JVM_BASE% -Xms512m "-Xmx%HEAP%" "-Djuno.byteOrder=%BYTE_ORDER%" -jar "%JUNO_PLAYER_JAR%" %MODEL_ARG% %HF_ARG% --dtype "%DTYPE%" --byteOrder "%BYTE_ORDER%" --max-tokens %MAX_TOKENS% --temperature %TEMPERATURE% --top-k %TOP_K% --top-p %TOP_P% --nodes %NODES% --local %GPU_FLAG% %JFR_ARG_LOCAL% %API_PORT_ARG% %EMBEDDINGS_ARG% %POOLING_ARG% %PREFILL_MODE_ARG% %MMPROJ_ARG% %MMQ_ARG% %CACHE_TYPE_K_ARG% %CACHE_TYPE_V_ARG% %SCHEDULE_ARG% %KV_PAGE_SIZE_ARG% %PREFIX_CACHE_TOKENS_ARG% %SESSION_DIR_ARG% %MAX_BIAS_ENTRIES_ARG% %MAX_CHOICES_ARG% %CHOICES_STREAM_ARG% %GPU_LAYERS_ARG% %PARALLEL_ARG% %BATCH_WINDOW_ARG% %PREFILL_BATCH_ARG% %SPEC_TYPE_ARG% %SPEC_NGRAM_N_ARG% %SPEC_NGRAM_M_ARG% %MODEL_DRAFT_ARG% %GRAMMAR_FILE_ARG% %JSON_SCHEMA_FILE_ARG% %LORA_PLAY_ARG% %GPU_ATTENTION_ARG% %GPU_RESIDENCY_ARG% %CONTEXT_SHIFT_ARG% %HEALTH_FLAG_LOCAL% %VERBOSE_FLAG%
+"%JAVA%" %JVM_BASE% -Xms512m "-Xmx%HEAP%" "-Djuno.byteOrder=%BYTE_ORDER%" -jar "%JUNO_PLAYER_JAR%" %MODEL_ARG% %HF_ARG% --dtype "%DTYPE%" --byteOrder "%BYTE_ORDER%" --max-tokens %MAX_TOKENS% --temperature %TEMPERATURE% --top-k %TOP_K% --top-p %TOP_P% --nodes %NODES% --local %GPU_FLAG% %JFR_ARG_LOCAL% %API_PORT_ARG% %EMBEDDINGS_ARG% %POOLING_ARG% %PREFILL_MODE_ARG% %MMPROJ_ARG% %MMQ_ARG% %CACHE_TYPE_K_ARG% %CACHE_TYPE_V_ARG% %SCHEDULE_ARG% %KV_PAGE_SIZE_ARG% %PREFIX_CACHE_TOKENS_ARG% %SESSION_DIR_ARG% %MAX_BIAS_ENTRIES_ARG% %MAX_CHOICES_ARG% %CHOICES_STREAM_ARG% %GPU_LAYERS_ARG% %PARALLEL_ARG% %BATCH_WINDOW_ARG% %PREFILL_BATCH_ARG% %SPEC_TYPE_ARG% %SPEC_NGRAM_N_ARG% %SPEC_NGRAM_M_ARG% %MODEL_DRAFT_ARG% %GRAMMAR_FILE_ARG% %JSON_SCHEMA_FILE_ARG% %LORA_PLAY_ARG% %LORA_SERVE_ARG% %GPU_ATTENTION_ARG% %GPU_RESIDENCY_ARG% %CONTEXT_SHIFT_ARG% %HEALTH_FLAG_LOCAL% %VERBOSE_FLAG%
 goto :eof
 
 rem ============================================================================
@@ -725,6 +735,9 @@ if "%LORA_CHUNK_TOKENS%"=="" set "LORA_CHUNK_TOKENS=32"
 if "%LORA_MAX_TRAIN_TOKENS%"=="" set "LORA_MAX_TRAIN_TOKENS=0"
 if "%LORA_TRAIN_DEVICE%"=="" set "LORA_TRAIN_DEVICE=auto"
 if "%LORA_MICROBATCH%"=="" set "LORA_MICROBATCH=8"
+set "PROFILE_MODEL_VAL=%PROFILE_MODEL%"
+set "PROFILE_DUPLICATES_VAL=%PROFILE_DUPLICATES%"
+set "PROFILE_CLUSTERS_VAL=%PROFILE_CLUSTERS%"
 if "%MAX_TOKENS%"==""  set "MAX_TOKENS=200"
 if "%TEMPERATURE%"=="" set "TEMPERATURE=0.7"
 if "%TOP_K%"==""       set "TOP_K=50"
@@ -775,6 +788,9 @@ if /i "%~1"=="--lora-chunk-tokens" ( set "LORA_CHUNK_TOKENS=%~2" & shift & shift
 if /i "%~1"=="--lora-max-train-tokens" ( set "LORA_MAX_TRAIN_TOKENS=%~2" & shift & shift & goto :lora_parse )
 if /i "%~1"=="--lora-train-device" ( set "LORA_TRAIN_DEVICE=%~2" & shift & shift & goto :lora_parse )
 if /i "%~1"=="--lora-microbatch" ( set "LORA_MICROBATCH=%~2" & shift & shift & goto :lora_parse )
+if /i "%~1"=="--profile-model" ( set "PROFILE_MODEL_VAL=%~2" & shift & shift & goto :lora_parse )
+if /i "%~1"=="--profile-duplicates" ( set "PROFILE_DUPLICATES_VAL=%~2" & shift & shift & goto :lora_parse )
+if /i "%~1"=="--profile-clusters" ( set "PROFILE_CLUSTERS_VAL=%~2" & shift & shift & goto :lora_parse )
 if /i "%~1"=="--max-tokens"  ( set "MAX_TOKENS=%~2"    & shift & shift & goto :lora_parse )
 if /i "%~1"=="--temperature" ( set "TEMPERATURE=%~2"   & shift & shift & goto :lora_parse )
 if /i "%~1"=="--top-k"       ( set "TOP_K=%~2"         & shift & shift & goto :lora_parse )
@@ -855,6 +871,9 @@ echo     --gpu                   use GPU when available (default)
 echo     --cpu                   use CPU only
 echo     --lora-train-device M   auto^|gpu^|cpu (default: auto)
 echo     --lora-microbatch N     frozen GEMM width 1..128 (default: 8)
+echo     --profile-model ID^|PATH Embedding model, store id or GGUF (default: off)
+echo     --profile-duplicates M  cosine:F or top:K (default: cosine:0.95)
+echo     --profile-clusters M    groups:auto, groups:F or kmeans:K (default: groups:auto)
 echo.
 echo   REPL commands:
 echo     /train ^<text^>          Fine-tune on inline text
@@ -867,7 +886,7 @@ echo     Regular input           Chat with adapter applied
 echo.
 echo   Env overrides: MODEL_PATH LORA_PATH LORA_RANK LORA_ALPHA LORA_LR LORA_MAX_ITERS
 echo                  LORA_LOSS_TARGET_TEXT LORA_LOSS_TARGET_QA LORA_STEPS (alias)
-echo                  LORA_TRAIN_DEVICE LORA_MICROBATCH
+echo                  LORA_TRAIN_DEVICE LORA_MICROBATCH PROFILE_MODEL PROFILE_DUPLICATES PROFILE_CLUSTERS
 echo                  MAX_TOKENS TEMPERATURE TOP_K TOP_P HEAP USE_GPU
 echo.
 echo   --health                start the health-monitor sidecar in this JVM
@@ -908,6 +927,12 @@ if /i "%USE_GPU%"=="false" set "GPU_FLAG=--cpu"
 
 set "LORA_PATH_FLAG="
 if not "%LORA_PATH_VAL%"=="" set "LORA_PATH_FLAG=--lora-path %LORA_PATH_VAL%"
+set "PROFILE_MODEL_FLAG="
+if not "%PROFILE_MODEL_VAL%"=="" set "PROFILE_MODEL_FLAG=--profile-model %PROFILE_MODEL_VAL%"
+set "PROFILE_DUPLICATES_FLAG="
+if not "%PROFILE_DUPLICATES_VAL%"=="" set "PROFILE_DUPLICATES_FLAG=--profile-duplicates %PROFILE_DUPLICATES_VAL%"
+set "PROFILE_CLUSTERS_FLAG="
+if not "%PROFILE_CLUSTERS_VAL%"=="" set "PROFILE_CLUSTERS_FLAG=--profile-clusters %PROFILE_CLUSTERS_VAL%"
 
 set "JFR_ARG_LORA="
 if "%JFR_DURATION_LORA%"=="" goto :lora_jfr_skip
@@ -937,7 +962,7 @@ if /i "%HEALTH_LORA%"=="true" (
 
 call :prepend_cuda_path
 
-"%JAVA%" %JVM_BASE% -Xms512m "-Xmx%HEAP%" -jar "%JUNO_PLAYER_JAR%" %MODEL_ARG% %HF_ARG% --lora --lora-rank %LORA_RANK% --lora-alpha %LORA_ALPHA% --lora-lr %LORA_LR% --lora-max-iters %LORA_MAX_ITERS% --lora-loss-target-text %LORA_LOSS_TARGET_TEXT% --lora-loss-target-qa %LORA_LOSS_TARGET_QA% --lora-steps-qa %LORA_MAX_ITERS_QA% --lora-early-stop %LORA_EARLY_STOP% --lora-targets %LORA_TARGETS% --lora-gradient-accumulation %LORA_GRADIENT_ACCUMULATION% --lora-max-grad-norm %LORA_MAX_GRAD_NORM% --lora-lr-schedule %LORA_LR_SCHEDULE% --lora-warmup-steps %LORA_WARMUP_STEPS% --lora-min-lr %LORA_MIN_LR% --lora-weight-decay %LORA_WEIGHT_DECAY% --lora-plus-ratio %LORA_PLUS_RATIO% --lora-dropout %LORA_DROPOUT% --lora-seed %LORA_SEED% --lora-validation-split %LORA_VALIDATION_SPLIT% --lora-validation-patience %LORA_VALIDATION_PATIENCE% --lora-validation-min-delta %LORA_VALIDATION_MIN_DELTA% --lora-mode %LORA_MODE% --lora-scaling %LORA_SCALING% --lora-init %LORA_INIT% --lora-chunk-tokens %LORA_CHUNK_TOKENS% --lora-max-train-tokens %LORA_MAX_TRAIN_TOKENS% --lora-train-device %LORA_TRAIN_DEVICE% --lora-microbatch %LORA_MICROBATCH% --max-tokens %MAX_TOKENS% --temperature %TEMPERATURE% --top-k %TOP_K% --top-p %TOP_P% %JFR_ARG_LORA% %CACHE_TYPE_K_ARG% %CACHE_TYPE_V_ARG% %SCHEDULE_ARG% %KV_PAGE_SIZE_ARG% %LORA_PATH_FLAG% %GPU_FLAG% %HEALTH_FLAG_LORA% %VERBOSE_FLAG%
+"%JAVA%" %JVM_BASE% -Xms512m "-Xmx%HEAP%" -jar "%JUNO_PLAYER_JAR%" %MODEL_ARG% %HF_ARG% --lora --lora-rank %LORA_RANK% --lora-alpha %LORA_ALPHA% --lora-lr %LORA_LR% --lora-max-iters %LORA_MAX_ITERS% --lora-loss-target-text %LORA_LOSS_TARGET_TEXT% --lora-loss-target-qa %LORA_LOSS_TARGET_QA% --lora-steps-qa %LORA_MAX_ITERS_QA% --lora-early-stop %LORA_EARLY_STOP% --lora-targets %LORA_TARGETS% --lora-gradient-accumulation %LORA_GRADIENT_ACCUMULATION% --lora-max-grad-norm %LORA_MAX_GRAD_NORM% --lora-lr-schedule %LORA_LR_SCHEDULE% --lora-warmup-steps %LORA_WARMUP_STEPS% --lora-min-lr %LORA_MIN_LR% --lora-weight-decay %LORA_WEIGHT_DECAY% --lora-plus-ratio %LORA_PLUS_RATIO% --lora-dropout %LORA_DROPOUT% --lora-seed %LORA_SEED% --lora-validation-split %LORA_VALIDATION_SPLIT% --lora-validation-patience %LORA_VALIDATION_PATIENCE% --lora-validation-min-delta %LORA_VALIDATION_MIN_DELTA% --lora-mode %LORA_MODE% --lora-scaling %LORA_SCALING% --lora-init %LORA_INIT% --lora-chunk-tokens %LORA_CHUNK_TOKENS% --lora-max-train-tokens %LORA_MAX_TRAIN_TOKENS% --lora-train-device %LORA_TRAIN_DEVICE% --lora-microbatch %LORA_MICROBATCH% --max-tokens %MAX_TOKENS% --temperature %TEMPERATURE% --top-k %TOP_K% --top-p %TOP_P% %JFR_ARG_LORA% %CACHE_TYPE_K_ARG% %CACHE_TYPE_V_ARG% %SCHEDULE_ARG% %KV_PAGE_SIZE_ARG% %LORA_PATH_FLAG% %PROFILE_MODEL_FLAG% %PROFILE_DUPLICATES_FLAG% %PROFILE_CLUSTERS_FLAG% %GPU_FLAG% %HEALTH_FLAG_LORA% %VERBOSE_FLAG%
 goto :eof
 
 rem ============================================================================

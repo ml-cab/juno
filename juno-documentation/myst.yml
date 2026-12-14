@@ -116,6 +116,8 @@ project:
         - file: part14/02-local-chat.md
         - file: part14/03-lora-tuner.md
         - file: part14/04-spring-proxy.md
+        - file: part14/05-adapter-router.md
+        - file: part14/06-private-rag.md
 site:
   template: book-theme
   nav:

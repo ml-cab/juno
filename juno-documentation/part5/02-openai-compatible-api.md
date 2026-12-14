@@ -109,7 +109,7 @@ curl http://localhost:8080/v1/models
 | `x_juno_top_k` | integer | `50` | Top-K sampling cutoff (0 = disabled) |
 | `x_juno_grammar` | string | none | Raw GBNF grammar. Cannot be combined with `json_object` / `json_schema` or with `tools` |
 | `x_juno_context_shift` | boolean | server default | Continue past the context limit by dropping the oldest tokens; overrides `--context-shift`. See [Chapter 13.3](#ch-13-3) |
-| `x_juno_loras` | | | Per-request adapter selection is not supported: any value is refused with HTTP 400. Use `--lora-play` |
+| `x_juno_loras` | | | The LoRA adapters this request runs with: `[{"name", "scale"}]`, names from `--lora-serve`, `scale` default `1.0`; omitted = none. HTTP 400 for an unknown name or a server without `--lora-serve` ([Chapter 4.4](#ch-4-4)) |
 | `x_juno_disclosure` | boolean | `true` | EU AI Act Article 50 opt-out. `true` includes `x_juno_ai_disclosure` in the response; `false` omits it. Set `false` only for API-to-API integrations with no human end-user present. See [Chapter 9.7](#ch-9-7) |
 
 **Turn boundaries.** Generation always ends at the first chat turn marker, whether or not `stop`

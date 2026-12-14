@@ -25,6 +25,9 @@ For the full LoRA training guide, REPL commands, rank selection, and common pitf
 `/train-file-qa facts.json` with a JSON array of `{"Q":"...","A":"..."}` objects (one training
 loop). With `--api-port N` the same JSON can be posted via curl to
 `POST /v1/lora/train-file-qa`, followed by `POST /v1/lora/save`.
+With `--profile-model all-minilm-l6-v2` (any embedding model), every training command first prints
+a dataset report (near-duplicates, outliers, cluster sizes) and `/save` writes the adapter profile
+beside the adapter ([Chapter 4.3](#ch-4-3)).
 
 ## Using a trained adapter outside `lora` mode
 
@@ -54,16 +57,17 @@ single-file form above is unchanged.
              --lora-play /adapters/style.lora:0.5,/adapters/facts.lora:1.0
 ```
 
-The effective delta is the sum of each adapter's own contribution scaled by its playback scale —
-mathematically identical to running each adapter separately and adding the results, computed
-without extra per-token overhead by folding the scales into a single merged adapter at load time.
+The effective delta is the sum of each adapter's own contribution scaled by its playback scale:
+mathematically identical to running each adapter separately and adding the results. At load the
+adapters are joined into one adapter of their summed rank with the scales folded in, so one
+low-rank term per projection is computed at each token; the base weights are not changed.
 QA-LoRA and DoRA checkpoints only support the single-file, scale-`1.0` form for now; combining one
 with another adapter, or giving it a non-default scale, fails closed with a clear error rather
 than silently dropping its quantization-aware or magnitude term.
 
-Per-request adapter selection via the OpenAI-compatible API's `x_juno_loras` field is not wired
-yet on any serving schedule — a request that sets it is rejected (HTTP 400); use process-wide
-`--lora-play` with the multi-adapter syntax above instead.
+To let each request pick its adapters instead, load them with `--lora-serve
+name=path[:scale],...` and name them in the request's `x_juno_loras` field
+([Chapter 4.4](#ch-4-4)).
 
 ## Importing a GGUF LoRA adapter
 

@@ -35,16 +35,23 @@ public final class LoraMmqPolicy {
 
 	/** Canonical playback marker; also the cluster/local adapter path. */
 	public static final String PLAY_PATH_PROPERTY = "juno.lora.play.path";
+	/** The {@code --lora-serve} value, set by the launchers and forked cluster nodes. */
+	public static final String SERVE_PROPERTY = "juno.lora.serve";
 
 	private static final AtomicBoolean TRAIN_WARNED = new AtomicBoolean();
 
 	private LoraMmqPolicy() {
 	}
 
-	/** True when this JVM is loading / running {@code --lora-play} adapters. */
+	/**
+	 * True when this JVM plays LoRA adapters on the playback handlers: {@code --lora-play} (every request) or
+	 * {@code --lora-serve} (per request). The one test for "LoRA playback" decisions: shared prefixes off, session
+	 * prefix reuse gated, MMQ for frozen uploads.
+	 */
 	public static boolean isPlaybackContext() {
 		String path = System.getProperty(PLAY_PATH_PROPERTY);
-		return path != null && !path.isBlank();
+		String serve = System.getProperty(SERVE_PROPERTY);
+		return path != null && !path.isBlank() || serve != null && !serve.isBlank();
 	}
 
 	/**

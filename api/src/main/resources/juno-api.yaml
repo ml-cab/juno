@@ -191,6 +191,8 @@ tags:
     description: Juno-specific model store (Juno's supported models, fetched and verified)
   - name: sessions
     description: Juno-specific explicit session save, restore and delete (KV cache to disk and back)
+  - name: lora
+    description: Juno-specific LoRA training, served by `./juno lora --api-port N` only
 
 # ─────────────────────────────────────────────────────────────────────────────
 # PATHS
@@ -713,6 +715,98 @@ paths:
 
   # ── Model store ───────────────────────────────────────────────────────────
 
+  /lora/train-file-qa:
+    post:
+      tags: [lora]
+      operationId: loraTrainFileQa
+      summary: Train the LoRA adapter on Q&A pairs
+      description: |
+        Served by `./juno lora --api-port N` only (the training REPL's own
+        server; the local and cluster inference servers do not have it).
+        Trains the adapter the REPL holds on the posted pairs, in one loop,
+        with the REPL's loss target and pass cap (`--lora-loss-target-qa`,
+        `--lora-steps-qa`); each pair becomes four chat-templated variants
+        with completion-only loss. Requests are served one at a time with the
+        REPL's own commands. Nothing is written to disk: call `/lora/save`.
+
+        With `--profile-model`, the questions are first embedded and the
+        dataset report is written beside the adapter
+        (`<adapter>.dataset-report.json`); the answer carries its counts in
+        `datasetReport`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              items:
+                $ref: '#/components/schemas/LoraQaPair'
+            example:
+              - Q: "What is my name?"
+                A: "Dima"
+              - Q: "Where do I live?"
+                A: "Kyiv"
+      responses:
+        '200':
+          description: Training ran; how it ended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoraTrainResponse'
+              example:
+                pairCount: 2
+                unitCount: 8
+                finalTrainLoss: 1.12
+                passCount: 7
+                optimizerUpdateCount: 7
+                stopReason: TARGET_REACHED
+                targetReached: true
+        '400':
+          description: |
+            An empty body, invalid JSON, a root that is not a non-empty array,
+            or a pair without a non-blank string `Q` and `A` (the message names
+            the index and the field)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoraError'
+        '500':
+          description: Training failed (the message says why)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoraError'
+
+  /lora/save:
+    post:
+      tags: [lora]
+      operationId: loraSave
+      summary: Write the LoRA adapter checkpoint
+      description: |
+        Served by `./juno lora --api-port N` only. Writes the adapter to the
+        REPL's `--lora-path` (default `<model>.lora`), as `/save` does. With
+        `--profile-model` and at least one trained example, also writes the
+        adapter profile `<adapter>.profile.json` and returns its path in
+        `profile`. Takes no body.
+      responses:
+        '200':
+          description: The checkpoint was written
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoraSaveResponse'
+              example:
+                saved: true
+                path: /models/tinyllama-1.1b-chat-v1.0.Q4_K_M.lora
+                profile: /models/tinyllama-1.1b-chat-v1.0.Q4_K_M.profile.json
+        '500':
+          description: The checkpoint could not be written
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoraError'
+
   /store/models:
     get:
       tags: [store]
@@ -1154,6 +1248,23 @@ components:
             400 where shifting cannot work: cluster deployments,
             `--spec-type draft-simple`, or a system prompt filling half the
             context or more.
+
+        x_juno_loras:
+          type: array
+          items:
+            $ref: '#/components/schemas/LoraChoice'
+          description: |
+            Juno-specific. The LoRA adapters this request runs with; omitted,
+            null or [] means none:
+            the base model (plus any `--lora-play` adapters, which apply to every
+            request). Each entry names an adapter the server was started with
+            (`--lora-serve name=path[:scale],...`) and a scale (default 1.0, multiplied
+            with the scale it is served at). The adapters stay unmerged: one server
+            plays any of them per request. A session that changes its adapters
+            between turns starts from an empty KV cache. Answers 400 naming
+            `x_juno_loras` for another shape, an adapter the server does not
+            serve, or any entry on a server started without `--lora-serve`.
+          example: [{"name": "billing", "scale": 1.0}]
 
         x_juno_disclosure:
           type: boolean
@@ -1937,3 +2048,108 @@ components:
             Juno-specific. Only present on 429 responses. Current number of
             requests waiting in the scheduler queue.
           example: 47
+
+    LoraQaPair:
+      type: object
+      required: [Q, A]
+      description: One fact to train; both fields non-blank strings (trimmed)
+      properties:
+        Q:
+          type: string
+          example: "What is my name?"
+        A:
+          type: string
+          example: "Dima"
+
+    LoraTrainResponse:
+      type: object
+      required: [pairCount, unitCount, finalTrainLoss, passCount, optimizerUpdateCount, stopReason, targetReached]
+      properties:
+        pairCount:
+          type: integer
+          description: Pairs in the request
+        unitCount:
+          type: integer
+          description: Training sequences (four chat-templated variants per pair)
+        finalTrainLoss:
+          type: number
+          format: float
+          description: Token-weighted mean loss of the last completed update
+        passCount:
+          type: integer
+          description: Passes over the units
+        optimizerUpdateCount:
+          type: integer
+          description: Optimizer updates applied
+        stopReason:
+          type: string
+          enum: [TARGET_REACHED, PATIENCE_EXHAUSTED, LOW_LOSS_GUARD, MAX_ITERATIONS, NO_DATA]
+        targetReached:
+          type: boolean
+          description: Whether the loss reached the REPL's Q&A loss target
+        datasetReport:
+          $ref: '#/components/schemas/LoraDatasetReportSummary'
+
+    LoraDatasetReportSummary:
+      type: object
+      description: |
+        Present only with `--profile-model` and two or more pairs. Counts of
+        the dataset report; the report file beside the adapter holds the
+        pairs, outliers and clusters with their texts.
+      required: [encoder, nearDuplicates, outliers, clusterSizes]
+      properties:
+        encoder:
+          type: string
+          description: The embedding model's id
+          example: all-minilm-l6-v2
+        nearDuplicates:
+          type: integer
+          description: Near-duplicate pairs (`--profile-duplicates`)
+        outliers:
+          type: integer
+          description: Questions whose cosine to the set's centroid is below the set's 10th percentile
+        clusterSizes:
+          type: array
+          items:
+            type: integer
+          description: Cluster sizes, largest first (`--profile-clusters`)
+
+    LoraSaveResponse:
+      type: object
+      required: [saved, path]
+      properties:
+        saved:
+          type: boolean
+        path:
+          type: string
+          description: Absolute path of the adapter checkpoint
+        profile:
+          type: string
+          description: Absolute path of the adapter profile (with `--profile-model`, once an example was trained)
+
+    LoraError:
+      type: object
+      required: [code, error, message]
+      properties:
+        code:
+          type: integer
+          example: 400
+        error:
+          type: string
+          enum: [BAD_REQUEST, INTERNAL]
+        message:
+          type: string
+          example: "QA pair at index 0 missing \"A\""
+
+    LoraChoice:
+      type: object
+      required: [name]
+      description: One per-request LoRA adapter, by the name it is served under (`--lora-serve`)
+      properties:
+        name:
+          type: string
+          example: billing
+        scale:
+          type: number
+          format: float
+          default: 1.0

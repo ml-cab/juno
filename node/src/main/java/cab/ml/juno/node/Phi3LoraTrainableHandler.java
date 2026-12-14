@@ -49,7 +49,7 @@ import cab.ml.juno.lora.QaLoraAdapter;
  * {@link LoraResidentWeights} for resident forward and transpose; otherwise
  * CPU quantised matmul. DoRA is not enabled in the Phi-3 variant.
  */
-public final class Phi3LoraTrainableHandler implements LoraTrainingHandler {
+public final class Phi3LoraTrainableHandler implements LoraTrainingHandler, LoraServingHandler {
 
 	private static final Logger log = Logger.getLogger(Phi3LoraTrainableHandler.class.getName());
 
@@ -98,6 +98,8 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler {
 	// ── LoRA adapters ─────────────────────────────────────────────────────────
 
 	private final LoraAdapterSet loraAdapters;
+	/** With {@code --lora-serve}: the adapters picked per request; null = every request plays loraAdapters. */
+	private volatile cab.ml.juno.lora.LoraAdapterCatalog servedAdapters;
 	private LoraTrainContext trainCtx = LoraTrainContext.disabled();
 	private int trainTokenPos;
 
@@ -351,6 +353,7 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler {
 	}
 
 	private float[] runLayers(float[] x, String requestId, int pos) {
+		LoraAdapterSet set = adaptersFor(requestId);
 		int L = endLayer - startLayer;
 		int kvDim = cfg.kvDim();
 		kvCacheK.computeIfAbsent(requestId, k -> newKLayers(k, L));
@@ -363,11 +366,11 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler {
 		}
 
 		for (int li = 0; li < L; li++)
-			x = inferenceLayer(x, li, pos, kC[li], vC[li]);
+			x = inferenceLayer(set, x, li, pos, kC[li], vC[li]);
 		return x;
 	}
 
-	private float[] inferenceLayer(float[] x, int li, int pos,
+	private float[] inferenceLayer(LoraAdapterSet set, float[] x, int li, int pos,
 			SessionKvTensor kCacheLayer, SessionKvTensor vCacheLayer) {
 		int H = cfg.hiddenDim();
 		int kvDim = cfg.kvDim();
@@ -379,9 +382,9 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler {
 		float[] k = qkv[1];
 		float[] v = qkv[2];
 
-		applyLoraInPlace(q, li, "wq", xNorm1);
-		applyLoraInPlace(k, li, "wk", xNorm1);
-		applyLoraInPlace(v, li, "wv", xNorm1);
+		applyLoraInPlace(set, q, li, "wq", xNorm1);
+		applyLoraInPlace(set, k, li, "wk", xNorm1);
+		applyLoraInPlace(set, v, li, "wv", xNorm1);
 
 		Phi3Rope.ropeExt(q, pos, cfg.numHeads(), cfg.headDim(), ropeCfg);
 		Phi3Rope.ropeExt(k, pos, cfg.numKvHeads(), cfg.headDim(), ropeCfg);
@@ -394,16 +397,16 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler {
 		KvRows vView = vCacheLayer.attentionRows(seqLen);
 		float[] attnOut = gqa(q, kView, vView, seqLen, layerWindows[li]);
 		float[] attnProj = LoraResidentWeights.matVec(wo[li], woDev != null ? woDev[li] : null, attnOut, H, H);
-		applyLoraInPlace(attnProj, li, "wo", attnOut);
+		applyLoraInPlace(set, attnProj, li, "wo", attnOut);
 		float[] x2 = LlamaTransformerHandler.add(x, attnProj);
 
 		float[] xNorm2 = LlamaTransformerHandler.rmsNorm(x2, ffnNorm[li], cfg.rmsNormEps());
-		float[] ffnOut = ffn(xNorm2, li);
+		float[] ffnOut = ffn(set, xNorm2, li);
 		return LlamaTransformerHandler.add(x2, ffnOut);
 	}
 
 	/** Ephemeral float[] KV buffers (evaluateLoss / local teacher forcing). */
-	private float[] inferenceLayer(float[] x, int li, int pos, float[] kCacheLayer, float[] vCacheLayer) {
+	private float[] inferenceLayer(LoraAdapterSet set, float[] x, int li, int pos, float[] kCacheLayer, float[] vCacheLayer) {
 		int H = cfg.hiddenDim();
 		int kvDim = cfg.kvDim();
 
@@ -414,9 +417,9 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler {
 		float[] k = qkv[1];
 		float[] v = qkv[2];
 
-		applyLoraInPlace(q, li, "wq", xNorm1);
-		applyLoraInPlace(k, li, "wk", xNorm1);
-		applyLoraInPlace(v, li, "wv", xNorm1);
+		applyLoraInPlace(set, q, li, "wq", xNorm1);
+		applyLoraInPlace(set, k, li, "wk", xNorm1);
+		applyLoraInPlace(set, v, li, "wv", xNorm1);
 
 		Phi3Rope.ropeExt(q, pos, cfg.numHeads(), cfg.headDim(), ropeCfg);
 		Phi3Rope.ropeExt(k, pos, cfg.numKvHeads(), cfg.headDim(), ropeCfg);
@@ -426,11 +429,11 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler {
 
 		float[] attnOut = gqa(q, kCacheLayer, vCacheLayer, pos + 1, layerWindows[li]);
 		float[] attnProj = LoraResidentWeights.matVec(wo[li], woDev != null ? woDev[li] : null, attnOut, H, H);
-		applyLoraInPlace(attnProj, li, "wo", attnOut);
+		applyLoraInPlace(set, attnProj, li, "wo", attnOut);
 		float[] x2 = LlamaTransformerHandler.add(x, attnProj);
 
 		float[] xNorm2 = LlamaTransformerHandler.rmsNorm(x2, ffnNorm[li], cfg.rmsNormEps());
-		float[] ffnOut = ffn(xNorm2, li);
+		float[] ffnOut = ffn(set, xNorm2, li);
 		return LlamaTransformerHandler.add(x2, ffnOut);
 	}
 
@@ -440,19 +443,19 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler {
 		return LoraResidentWeights.matVecDense(outputProj, outputProjDev, xn, actualVocab, cfg.hiddenDim());
 	}
 
-	private float[] ffn(float[] xNorm2, int li) {
+	private float[] ffn(LoraAdapterSet set, float[] xNorm2, int li) {
 		int H = cfg.hiddenDim();
 		int I = cfg.intermediateSize();
 		float[][] gateUp = fusedGateUp(li, xNorm2);
 		float[] gate = gateUp[0];
 		float[] up = gateUp[1];
-		applyLoraInPlace(gate, li, "wgate", xNorm2);
-		applyLoraInPlace(up, li, "wup", xNorm2);
+		applyLoraInPlace(set, gate, li, "wgate", xNorm2);
+		applyLoraInPlace(set, up, li, "wup", xNorm2);
 		float[] hidden = new float[I];
 		for (int i = 0; i < I; i++)
 			hidden[i] = LlamaTransformerHandler.silu(gate[i]) * up[i];
 		float[] down = LoraResidentWeights.matVec(wDown[li], wDownDev != null ? wDownDev[li] : null, hidden, H, I);
-		applyLoraInPlace(down, li, "wdown", hidden);
+		applyLoraInPlace(set, down, li, "wdown", hidden);
 		return down;
 	}
 
@@ -616,7 +619,7 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler {
 		for (int pos = 0; pos < T; pos++) {
 			float[] x = embedding(tokens[pos]);
 			for (int li = 0; li < L; li++)
-				x = inferenceLayer(x, li, pos, kCache[li], vCache[li]);
+				x = inferenceLayer(loraAdapters, x, li, pos, kCache[li], vCache[li]);
 			if (lossMask != null && !lossMask[pos])
 				continue;
 			if (hasOutputProj) {
@@ -680,9 +683,9 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler {
 		float[] k = qkv[1];
 		float[] v = qkv[2];
 
-		applyLoraInPlace(q, li, "wq", xNorm1);
-		applyLoraInPlace(k, li, "wk", xNorm1);
-		applyLoraInPlace(v, li, "wv", xNorm1);
+		applyLoraInPlace(loraAdapters, q, li, "wq", xNorm1);
+		applyLoraInPlace(loraAdapters, k, li, "wk", xNorm1);
+		applyLoraInPlace(loraAdapters, v, li, "wv", xNorm1);
 
 		Phi3Rope.ropeExt(q, pos, cfg.numHeads(), Hd, ropeCfg);
 		Phi3Rope.ropeExt(k, pos, cfg.numKvHeads(), Hd, ropeCfg);
@@ -733,7 +736,7 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler {
 		}
 
 		float[] attnProj = LoraResidentWeights.matVec(wo[li], woDev != null ? woDev[li] : null, attnOut, H, H);
-		applyLoraInPlace(attnProj, li, "wo", attnOut);
+		applyLoraInPlace(loraAdapters, attnProj, li, "wo", attnOut);
 		float[] xRes2 = LlamaTransformerHandler.add(x, attnProj);
 		float[] xNorm2 = LlamaTransformerHandler.rmsNorm(xRes2, ffnNorm[li], cfg.rmsNormEps());
 
@@ -741,8 +744,8 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler {
 		float[][] gateUp = fusedGateUp(li, xNorm2);
 		float[] gate = gateUp[0];
 		float[] up = gateUp[1];
-		applyLoraInPlace(gate, li, "wgate", xNorm2);
-		applyLoraInPlace(up, li, "wup", xNorm2);
+		applyLoraInPlace(loraAdapters, gate, li, "wgate", xNorm2);
+		applyLoraInPlace(loraAdapters, up, li, "wup", xNorm2);
 		float[] hidden = new float[I];
 		for (int i = 0; i < I; i++)
 			hidden[i] = LlamaTransformerHandler.silu(gate[i]) * up[i];
@@ -754,7 +757,7 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler {
 		int H = cfg.hiddenDim();
 		float[] ffnOut = LoraResidentWeights.matVec(wDown[li], wDownDev != null ? wDownDev[li] : null, st.hiddenAct(),
 				H, cfg.intermediateSize());
-		applyLoraInPlace(ffnOut, li, "wdown", st.hiddenAct());
+		applyLoraInPlace(loraAdapters, ffnOut, li, "wdown", st.hiddenAct());
 		return LlamaTransformerHandler.add(st.xRes2(), ffnOut);
 	}
 
@@ -878,9 +881,20 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler {
 
 	// ── LoRA helpers ──────────────────────────────────────────────────────────
 
-	private void applyLoraInPlace(float[] out, int li, String proj, float[] input) {
+	@Override
+	public void serveAdapters(cab.ml.juno.lora.LoraAdapterCatalog catalog) {
+		this.servedAdapters = catalog;
+	}
+
+	/** The adapter set the request's forward passes apply: its selection when serving, else the loaded set. */
+	private LoraAdapterSet adaptersFor(String requestId) {
+		cab.ml.juno.lora.LoraAdapterCatalog c = servedAdapters;
+		return c == null ? loraAdapters : c.resolve(LoraRequestSelections.shared().get(requestId));
+	}
+
+	private void applyLoraInPlace(LoraAdapterSet set, float[] out, int li, String proj, float[] input) {
 		int absLayer = li + startLayer;
-		QaLoraAdapter qa = loraAdapters.getQa(absLayer, proj);
+		QaLoraAdapter qa = set.getQa(absLayer, proj);
 		if (qa != null) {
 			float[] delta;
 			if (trainCtx.dropoutEnabled()) {
@@ -894,7 +908,7 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler {
 				out[i] += delta[i];
 			return;
 		}
-		LoraAdapter lora = loraAdapters.get(absLayer, proj);
+		LoraAdapter lora = set.get(absLayer, proj);
 		if (lora == null)
 			return;
 		float[] delta;

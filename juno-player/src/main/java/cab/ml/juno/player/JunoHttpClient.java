@@ -48,6 +48,8 @@ public final class JunoHttpClient {
 	private final Boolean contextShift;
 	/** Session id sent with every chat completion ({@code x_juno_session_id}); null for stateless requests. */
 	private final String sessionId;
+	/** Per-request LoRA adapters sent with every request; NONE sends none. */
+	private final cab.ml.juno.lora.LoraSelection loras;
 
 	/** What a session call answers: the session, its token count, the bytes written or read, and the time taken. */
 	public record SessionResult(String sessionId, int tokens, long bytes, long elapsedMs) {
@@ -60,12 +62,23 @@ public final class JunoHttpClient {
 		baseV1 = s.endsWith("/v1") ? s : s + "/v1";
 		contextShift = null;
 		sessionId = null;
+		loras = cab.ml.juno.lora.LoraSelection.NONE;
 	}
 
-	private JunoHttpClient(String baseV1, Boolean contextShift, String sessionId) {
+	private JunoHttpClient(String baseV1, Boolean contextShift, String sessionId, cab.ml.juno.lora.LoraSelection loras) {
 		this.baseV1 = baseV1;
 		this.contextShift = contextShift;
 		this.sessionId = sessionId;
+		this.loras = loras;
+	}
+
+	/**
+	 * A client that runs every request with these LoRA adapters ({@code x_juno_loras} on chat completions,
+	 * {@code loras} on the native API), by the names the server serves ({@code --lora-serve}). The server answers
+	 * 400 for a name it does not serve.
+	 */
+	public JunoHttpClient withLoras(cab.ml.juno.lora.LoraSelection selection) {
+		return new JunoHttpClient(baseV1, contextShift, sessionId, selection);
 	}
 
 	/**
@@ -76,7 +89,7 @@ public final class JunoHttpClient {
 	 * the limit whatever the server default.
 	 */
 	public JunoHttpClient withContextShift(boolean shift) {
-		return new JunoHttpClient(baseV1, shift, sessionId);
+		return new JunoHttpClient(baseV1, shift, sessionId, loras);
 	}
 
 	/**
@@ -87,7 +100,7 @@ public final class JunoHttpClient {
 	public JunoHttpClient withSession(String id) {
 		if (id == null || id.isBlank())
 			throw new IllegalArgumentException("session id must not be blank");
-		return new JunoHttpClient(baseV1, contextShift, id);
+		return new JunoHttpClient(baseV1, contextShift, id, loras);
 	}
 
 	/** {@code POST /v1/sessions/{id}/save}: the server needs {@code --session-dir}; fails on any non-200. */
@@ -273,6 +286,7 @@ public final class JunoHttpClient {
 			}
 			if (contextShift != null)
 				root.put("contextShift", contextShift);
+			putLoras(root, "loras");
 			return json.writeValueAsString(root);
 		} catch (Exception e) {
 			throw new IllegalStateException(e);
@@ -307,9 +321,19 @@ public final class JunoHttpClient {
 				root.put("x_juno_context_shift", contextShift);
 			if (sessionId != null)
 				root.put("x_juno_session_id", sessionId);
+			putLoras(root, "x_juno_loras");
 			return json.writeValueAsString(root);
 		} catch (Exception e) {
 			throw new IllegalStateException(e);
 		}
 	}
+
+	private void putLoras(ObjectNode root, String field) {
+		if (loras.isEmpty())
+			return;
+		ArrayNode arr = root.putArray(field);
+		for (cab.ml.juno.lora.LoraSelection.Entry e : loras.entries())
+			arr.addObject().put("name", e.name()).put("scale", e.scale());
+	}
+
 }

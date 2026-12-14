@@ -1086,7 +1086,10 @@ public final class InferenceApiServer {
 		if (body.contextShift() != null)
 			request = request.withContextShift(body.contextShift());
 		scheduler.requireContextShiftSupported(request);
-		return request;
+		// the same selection as x_juno_loras on the OpenAI surface; IllegalArgumentException -> 400 BAD_REQUEST
+		cab.ml.juno.lora.LoraSelection loras = LoraRequestPolicy.parse(body.loras());
+		LoraRequestPolicy.check(loras, cab.ml.juno.node.LoraRequestSelections.shared().served());
+		return request.withLoras(loras);
 	}
 
 	SamplingParams buildSamplingParams(ApiSampling s) {
@@ -1155,7 +1158,7 @@ public final class InferenceApiServer {
 	// ── DTOs (parsed by Javalin/Jackson from request body) ───────────────────
 
 	public record ApiInferenceRequest(String requestId, String modelId, List<ApiMessage> messages,
-			ApiSampling sampling, Boolean contextShift) {
+			ApiSampling sampling, Boolean contextShift, com.fasterxml.jackson.databind.JsonNode loras) {
 	}
 
 	public record ApiMessage(String role, String content) {

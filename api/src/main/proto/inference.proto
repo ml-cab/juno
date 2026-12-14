@@ -141,6 +141,15 @@ message ForwardRequest {
     // first forward pass after the coordinator learns it; 0 = not given. The node's dense
     // host KV grows toward it instead of doubling past it.
     int32          kv_reserve_positions = 10;
+    // The LoRA adapters this request runs with (x_juno_loras), by the names the node was started with
+    // (--lora-serve); empty = none (the base model plus any --lora-play overlay). Sent with every pass.
+    repeated LoraChoice loras = 11;
+}
+
+// One per-request adapter: a --lora-serve name and the request's scale for it.
+message LoraChoice {
+    string name  = 1;
+    float  scale = 2;
 }
 
 message ForwardResponse {

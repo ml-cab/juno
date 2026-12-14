@@ -1,5 +1,46 @@
 ## Status 
 
+**Session 165** - Adapter profiles and dataset reports; LoRA adapters picked per request; the LoRA REST API in the contracts; two cookbook showcases
+
+- **Adapter profile and dataset report.** `./juno lora --profile-model <embedding model id or GGUF>` embeds the
+  training examples (a Q&A pair's question, or a paragraph of raw text) before each training command and prints
+  and writes `<adapter>.dataset-report.json`: near-duplicate pairs (`--profile-duplicates cosine:0.95` by default,
+  or `top:K`), outliers below the set's 10th-percentile cosine to its centroid, and cluster sizes
+  (`--profile-clusters groups:auto` by default, the set's 75th-percentile pairwise cosine as the threshold; or
+  `groups:F`, `kmeans:K`). `/save` writes `<adapter>.profile.json` (encoder id, prefix, dimensions, example
+  count, unit centroid, spread mean and p10); a later session merges into it; a profile from another embedding
+  model is refused at startup, as is the flag outside `./juno lora` or with a reranker or chat model.
+  `LoraTrainer.profileWith(...)`; `POST /v1/lora/train-file-qa` adds `datasetReport` counts, `/v1/lora/save`
+  the `profile` path. Chapters 3.2, 3.5, 4.3, 4.6.
+- **Adapters per request.** `--lora-serve name=path[:scale],...` (local, cluster; env `LORA_SERVE`,
+  `JUNO_LORA_SERVE` for the standalone node and coordinator) loads adapters that each request picks with
+  `x_juno_loras: [{"name", "scale"}]` (native `loras`). A request without it gets the base model plus any
+  `--lora-play` adapters; one adapter at scale 1.0 computes exactly what `--lora-play` with that file computes.
+  A session that changes its adapters starts from an empty KV cache. Cluster nodes receive the selection with
+  every forward pass (`ForwardRequest.loras`). Refused with 400 naming the field: another shape, an unknown
+  adapter, any selection on a server without `--lora-serve`; at startup: with `./juno lora`, with
+  `--session-dir`, and for QA-LoRA or DoRA files. `JunoPlayer.Builder.loraServe`, `chat(messages, params,
+  loras)`, `JunoHttpClient.withLoras`. Chapters 3.2, 3.4, 3.5, 4.4, 4.6, 4.7, 5.1 to 5.3, 6.2, 13.9; both API
+  contracts and `inference.proto`.
+- **LoRA REST API in the contracts.** `/v1/lora/train-file-qa` and `/v1/lora/save` (served by `./juno lora
+  --api-port`) are in `openapi.yaml` and `juno-api.yaml`; chapter 5.1 lists them.
+- **Cookbook adapter router.** Chapter 14.5 documents the new `adapter-router` showcase: each chat request goes
+  to the adapter whose profile is nearest, to one process per adapter or to one `--lora-serve` process.
+- **Cookbook private RAG.** Chapter 14.6 documents the new `private-rag` showcase: questions over a folder of
+  documents in one JVM, with an embedding model, a reranker (its order fused with the retrieval order) and a
+  chat model that cites the passages it answers from.
+- **Corrected.** `./juno cluster --lora-play` without `--jfr` served the base model: the cluster REPL never
+  handed the adapter to the nodes; every cluster path now does. Chapters 3.5 and 4.4 said several `--lora-play`
+  adapters cost nothing per token; they are joined into one adapter of their summed rank whose low-rank term is
+  computed at every token. The multi-pair example in chapter 4.6 called a method that does not exist.
+- Tests: `LoraProfileTest`, `LoraProfilerLiveTest` (all-MiniLM-L6-v2: planted duplicate and outlier, merge,
+  refusals, three-topic clusters), `LoraApiContractTest` (LoRA REST answers against both contracts),
+  `LoraAdapterCatalogTest`, `LoraPerRequestHandlerTest` (a selection is bit-identical to `--lora-play`,
+  interleaved requests do not mix), `LoraRequestPolicyTest`, `GenerationLoopLoraSelectionTest` (session KV kept
+  or dropped), `LoraRequestRestTest`, `JunoHttpClientLorasTest`, `JunoPlayerLoraServeLiveTest` (TinyLlama).
+
+---
+
 **Session 164** - Rerankers served: `POST /v1/rerank`, `JunoPlayer.rerank`, the rerank console; long encoder inputs faster
 
 - **Rerank endpoint.** `./juno local` on a reranker (bge-reranker-base, bge-reranker-v2-m3,

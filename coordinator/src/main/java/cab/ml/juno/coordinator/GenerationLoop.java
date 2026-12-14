@@ -50,6 +50,8 @@ public final class GenerationLoop {
 
 	private static final Logger log = Logger.getLogger(GenerationLoop.class.getName());
 
+	/** The adapters each forward key runs with (x_juno_loras); shared with in-process handlers. */
+	private final cab.ml.juno.node.LoraRequestSelections loraSelections = cab.ml.juno.node.LoraRequestSelections.shared();
 	private final Tokenizer tokenizer;
 	private final Sampler sampler;
 	private final InferencePipeline pipeline;
@@ -140,9 +142,8 @@ public final class GenerationLoop {
 		this.prefillBatchSize = prefillBatchSize;
 		this.specOptions = specOptions;
 		this.draftPipeline = draftPipeline;
-		String loraPlay = System.getProperty(LORA_PLAY_PROPERTY);
 		SharedPrefixPool.Setup shared = SharedPrefixPool.open(pipeline, SharedPrefixOptions.fromEnv(),
-				loraPlay != null && !loraPlay.isBlank());
+				cab.ml.juno.node.LoraMmqPolicy.isPlaybackContext());
 		this.sharedPrefixes = shared.pool();
 		this.sharedPrefixSummary = shared.summary();
 		if (specOptions.specType() == SpeculativeDecodeOptions.SpecType.DRAFT_SIMPLE) {
@@ -266,6 +267,7 @@ public final class GenerationLoop {
 		for (int i = 0; i < n; i++) {
 			InferenceRequest req = entries.get(i).request();
 			requestIds[i] = req.requestId();
+			loraSelections.set(requestIds[i], req.loras());
 			starts[i] = Instant.now();
 
 			// modelId is set by the caller (e.g. ConsoleMain via ChatModelType.fromPath)
@@ -424,6 +426,7 @@ public final class GenerationLoop {
 				sharedPrefixes.retain(requestIds[i], Arrays.copyOf(allTokens[i], promptLens[i]));
 			kvCache.evict(requestIds[i]);
 			pipeline.evict(requestIds[i]);
+			loraSelections.clear(requestIds[i]);
 
 			results.add(new GenerationResult(requestIds[i], stopFilters[i].text(), generated[i], promptLens[i],
 					generated[i].size(), reasons[i], Instant.now(), Duration.between(starts[i], Instant.now())));
@@ -484,6 +487,12 @@ public final class GenerationLoop {
 		// cache entry was ever written, and the pipeline has no KV blocks to reuse.
 		final String kvKey = request.kvCacheKey();
 		final boolean hasSession = request.sessionId() != null;
+		// The adapters this request's forward passes apply (x_juno_loras). A session's KV from earlier turns
+		// was written under the adapters those turns asked for: under other adapters it does not hold this
+		// turn's prefix, so it goes and the turn prefills from position 0.
+		cab.ml.juno.lora.LoraSelection previousLoras = loraSelections.set(kvKey, request.loras());
+		if (hasSession && !previousLoras.key().equals(request.loras().key()))
+			dropSessionKv(kvKey);
 
 		int startPos = 0;
 		if (hasSession && window.movedKv()) {
@@ -688,6 +697,7 @@ public final class GenerationLoop {
 				sharedPrefixes.retain(kvKey, promptIds);
 			kvCache.evict(kvKey);
 			pipeline.evict(kvKey);
+			loraSelections.clear(kvKey);
 		}
 
 		EosOutputFilter.Outcome flushedEos = eosFilter.finish(stream.flush());
@@ -766,6 +776,7 @@ public final class GenerationLoop {
 		kvCache.evict(sessionId);
 		kvCache.invalidatePrefix(sessionId);
 		pipeline.dropKv(sessionId); // reaches remote nodes too, which evict() does not
+		loraSelections.clear(sessionId);
 	}
 
 	/**
@@ -797,6 +808,7 @@ public final class GenerationLoop {
 			if (request.sessionId() == null) {
 				kvCache.evict(kvKey);
 				pipeline.evict(kvKey);
+				loraSelections.clear(kvKey);
 			} else if (ContextShiftOptions.enabledFor(request)) {
 				dropSessionKv(kvKey);
 			}

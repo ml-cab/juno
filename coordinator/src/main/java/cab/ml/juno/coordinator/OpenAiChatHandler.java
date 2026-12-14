@@ -172,10 +172,12 @@ public final class OpenAiChatHandler {
 
 		boolean disclosureEnabled = AiDisclosure.isEnabled(body.xJunoDisclosure());
 
-		if (ContinuousLoraPolicy.forbidden(hasPerRequestLoras(body.xJunoLoras()),
-				cab.ml.juno.kvcache.ServeScheduleOptions.fromEnv())) {
-			openAiError(ctx, 400, "invalid_request_error", "invalid_request", ContinuousLoraPolicy.ERROR,
-					"x_juno_loras");
+		try {
+			cab.ml.juno.lora.LoraSelection loras = LoraRequestPolicy.parse(body.xJunoLoras());
+			LoraRequestPolicy.check(loras, cab.ml.juno.node.LoraRequestSelections.shared().served());
+			request = request.withLoras(loras);
+		} catch (IllegalArgumentException e) {
+			openAiError(ctx, 400, "invalid_request_error", "invalid_request", e.getMessage(), "x_juno_loras");
 			return;
 		}
 
@@ -742,13 +744,7 @@ public final class OpenAiChatHandler {
 		return OpenAiTools.toOpenAiToolCalls(result.requestId(), ToolCallParser.parse(result.text()));
 	}
 
-	private static boolean hasPerRequestLoras(JsonNode node) {
-		if (node == null || node.isNull() || node.isMissingNode())
-			return false;
-		if (node.isArray())
-			return node.size() > 0;
-		return true;
-	}
+
 
 	private static RequestPriority parsePriority(String priority) {
 		if (priority == null || priority.isBlank())

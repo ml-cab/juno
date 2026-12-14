@@ -79,6 +79,7 @@ All four GPU switches are explained, with what each one does on each model famil
 | Flag | Default | Commands | Description |
 |------|---------|----------|-------------|
 | `--lora-play PATH[:SCALE][,PATH[:SCALE]...]` | (none) | cluster, local | Apply one or more trained `.lora` adapters at inference (read-only); a bare path has scale `1.0`. Env `LORA_PLAY_PATH`. See [Chapter 4.4](#ch-4-4) |
+| `--lora-serve NAME=PATH[:SCALE][,...]` | (none) | cluster, local | Load `.lora` adapters that each request picks by name (`x_juno_loras`; native `loras`); a request without it gets the base model plus any `--lora-play` adapters. Refused with `lora` and `--session-dir`. Env `LORA_SERVE`. See [Chapter 4.4](#ch-4-4) |
 
 `lora` command only:
 
@@ -116,6 +117,9 @@ All four GPU switches are explained, with what each one does on each model famil
 | `--lora-max-train-tokens N` | `0` | Cap on supervised prediction tokens per train (`0` is unlimited); seeded whole-chunk subsample |
 | `--lora-train-device auto\|gpu\|cpu` | `auto` | Training device; `gpu` fails closed when no GPU is available |
 | `--lora-microbatch N` | `8` | Frozen GEMM width 1..128 on the GPU; `1` = FP16 sequential |
+| `--profile-model ID\|PATH` | off | Embedding model (an `embedding` id of the model list, or a GGUF path): dataset report before each training command, adapter profile on `/save` ([Chapter 4.3](#ch-4-3)); refused outside `./juno lora` |
+| `--profile-duplicates M` | `cosine:0.95` | Near-duplicate pairs: `cosine:F` (every pair at cosine >= F) or `top:K` (the K most similar pairs) |
+| `--profile-clusters M` | `groups:auto` | Clusters: `groups:auto` (threshold = the set's 75th-percentile pairwise cosine), `groups:F`, or `kmeans:K` (seeded by `--lora-seed`) |
 
 Training ignores `--mmq` and `--gpu-attention`, and keeps float KV whatever `--cache-type-k/-v`
 say; the REPL prints a warning for each. See [Chapter 4.3](#ch-4-3).

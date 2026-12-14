@@ -30,7 +30,7 @@ import cab.ml.juno.lora.LoraTrainContext;
  * {@link LoraTrainableHandler}, plus frozen QKV biases when present in the GGUF
  * ({@code blk.L.attn_q/k/v.bias}). Bias parameters are never trained.
  */
-public final class Qwen2LoraTrainableHandler implements LoraTrainingHandler {
+public final class Qwen2LoraTrainableHandler implements LoraTrainingHandler, LoraServingHandler {
 
 	private static final Logger log = Logger.getLogger(Qwen2LoraTrainableHandler.class.getName());
 
@@ -55,6 +55,11 @@ public final class Qwen2LoraTrainableHandler implements LoraTrainingHandler {
 	/** Package-visible for tests that already hold a {@link LoraTrainableHandler}. */
 	static Qwen2LoraTrainableHandler wrap(LoraTrainableHandler handler) {
 		return new Qwen2LoraTrainableHandler(handler);
+	}
+
+	@Override
+	public void serveAdapters(cab.ml.juno.lora.LoraAdapterCatalog catalog) {
+		delegate.serveAdapters(catalog);
 	}
 
 	LoraTrainableHandler delegate() {

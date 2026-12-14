@@ -102,6 +102,7 @@ public final class ClusterHarness implements AutoCloseable {
 	private String jfrDuration;
 	private String jfrTimestamp;
 	private String loraPlayPath; // null = no LoRA adapter overlay on forked nodes
+	private String loraServe; // null = no per-request adapters on forked nodes (--lora-serve)
 
 	/** Non-null when the caller wants each node JVM to push health probes. */
 	private String healthUrl;
@@ -386,6 +387,15 @@ public final class ClusterHarness implements AutoCloseable {
 	}
 
 	/**
+	 * Load {@code --lora-serve} adapters ({@code name=path[:scale],...}) on every forked node, to be picked per
+	 * request ({@code x_juno_loras}, carried by each forward pass). Forwarded as {@code -Djuno.lora.serve=...}.
+	 */
+	public ClusterHarness withLoraServe(String spec) {
+		this.loraServe = spec;
+		return this;
+	}
+
+	/**
 	 * Instructs each forked node JVM to push periodic health probes to the given
 	 * URL base (e.g. {@code "http://localhost:8081"}). The node ID and its JVM
 	 * heap stats are used as the payload, populating the health dashboard.
@@ -512,6 +522,8 @@ public final class ClusterHarness implements AutoCloseable {
 		if (loraPlayPath != null && !loraPlayPath.isBlank()) {
 			cmd.add("-Djuno.lora.play.path=" + loraPlayPath);
 		}
+		if (loraServe != null && !loraServe.isBlank())
+			cmd.add("-D" + cab.ml.juno.node.LoraMmqPolicy.SERVE_PROPERTY + "=" + loraServe);
 
 		// KV cache element types — ConsoleMain sets these as system properties on the
 		// coordinator; forked nodes are separate JVMs and must receive -D explicitly

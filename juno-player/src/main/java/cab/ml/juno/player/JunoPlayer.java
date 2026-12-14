@@ -196,9 +196,22 @@ public final class JunoPlayer implements AutoCloseable {
 	 *                                  {@link Builder#maxBiasEntries(int)}
 	 */
 	public GenerationResult chat(List<ChatMessage> messages, SamplingParams params) {
+		return chat(messages, params, cab.ml.juno.lora.LoraSelection.NONE);
+	}
+
+	/**
+	 * One answer with these LoRA adapters, picked by the names given to {@link Builder#loraServe}.
+	 *
+	 * @throws IllegalArgumentException for a name the player does not serve, or any selection on a player built
+	 *                                  without {@code loraServe}
+	 */
+	public GenerationResult chat(List<ChatMessage> messages, SamplingParams params,
+			cab.ml.juno.lora.LoraSelection loras) {
 		requireGenerative("chat()");
 		requireSamplingFields(params, fieldOptions, vocabSize);
-		InferenceRequest req = request(modelId, messages, params, contextShift);
+		cab.ml.juno.coordinator.LoraRequestPolicy.check(loras,
+				cab.ml.juno.node.LoraRequestSelections.shared().served());
+		InferenceRequest req = request(modelId, messages, params, contextShift).withLoras(loras);
 		return scheduler.submitAndWait(req);
 	}
 
@@ -414,6 +427,7 @@ public final class JunoPlayer implements AutoCloseable {
 		private final Path modelPath;
 		private int nodeCount = 3;
 		private Path loraPlayPath;
+		private String loraServe;
 		private Path sessionDir;
 		private boolean useGpu = true;
 		private SamplingParams samplingParams = SamplingParams.defaults();
@@ -446,6 +460,17 @@ public final class JunoPlayer implements AutoCloseable {
 
 		public Builder loraPlayPath(Path path) {
 			this.loraPlayPath = path;
+			return this;
+		}
+
+		/**
+		 * Adapters picked per call ({@code --lora-serve} syntax: {@code name=path[:scale],...}): {@link
+		 * #chat(List, SamplingParams, cab.ml.juno.lora.LoraSelection)} names them; a call without a selection runs the
+		 * base model plus any {@link #loraPlayPath} adapters. Not with {@link #sessionDir}: a saved session's KV does
+		 * not record its adapters.
+		 */
+		public Builder loraServe(String spec) {
+			this.loraServe = spec;
 			return this;
 		}
 
@@ -581,6 +606,17 @@ public final class JunoPlayer implements AutoCloseable {
 			LoraAdapterSet playAdapters = null;
 			if (loraPlayPath != null)
 				playAdapters = LoraAdapterSet.load(loraPlayPath);
+			cab.ml.juno.lora.LoraAdapterCatalog served = null;
+			if (loraServe != null) {
+				if (sessionDir != null)
+					throw new IllegalArgumentException("loraServe cannot be combined with sessionDir: a saved session's "
+							+ "KV does not record which adapters wrote it");
+				served = cab.ml.juno.lora.LoraAdapterCatalog.load(playAdapters, loraServe);
+				// shared prompt prefixes and session prefix reuse follow LoRA playback (process-wide, as the CLI)
+				System.setProperty(cab.ml.juno.node.LoraMmqPolicy.SERVE_PROPERTY, loraServe);
+				if (playAdapters == null)
+					playAdapters = LoraAdapterSet.none();
+			}
 
 			List<ForwardPassHandler> handlers = new ArrayList<>();
 			GpuContext gpuCtx = prepareGpuContext(useGpu);
@@ -588,6 +624,15 @@ public final class JunoPlayer implements AutoCloseable {
 			for (var assignment : shardMap.assignments()) {
 				var context = ShardContext.from(assignment, config.vocabSize(), config.hiddenDim(), config.numHeads());
 				handlers.add(ForwardPassHandlerLoader.load(modelPath, context, sharedBackend, playAdapters));
+			}
+			if (served != null) {
+				for (ForwardPassHandler h : handlers) {
+					if (!(h instanceof cab.ml.juno.node.LoraServingHandler s))
+						throw new IllegalStateException("loraServe: the handler for this model cannot play adapters per "
+								+ "request (" + h.getClass().getSimpleName() + ")");
+					s.serveAdapters(served);
+				}
+				cab.ml.juno.node.LoraRequestSelections.shared().serve(served.names());
 			}
 
 			var pipeline = LocalInferencePipeline.from(shardMap, new ArrayList<>(handlers), config.vocabSize(),

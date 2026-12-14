@@ -44,8 +44,8 @@ import cab.ml.juno.tokenizer.ChatMessage;
  * conversation ends to release KV memory.
  */
 public record InferenceRequest(String requestId, String sessionId, String modelId, List<ChatMessage> messages,
-		SamplingParams samplingParams, RequestPriority priority, Instant receivedAt, Boolean contextShift)
-		implements Comparable<InferenceRequest> {
+		SamplingParams samplingParams, RequestPriority priority, Instant receivedAt, Boolean contextShift,
+		cab.ml.juno.lora.LoraSelection loras) implements Comparable<InferenceRequest> {
 
 	public InferenceRequest {
 		if (requestId == null || requestId.isBlank())
@@ -61,6 +61,14 @@ public record InferenceRequest(String requestId, String sessionId, String modelI
 		// sessionId may be null — null means stateless/single-turn.
 
 		messages = List.copyOf(messages); // defensive copy
+		if (loras == null)
+			loras = cab.ml.juno.lora.LoraSelection.NONE;
+	}
+
+	/** Without per-request adapters ({@code x_juno_loras}): the base model plus any process-wide overlay. */
+	public InferenceRequest(String requestId, String sessionId, String modelId, List<ChatMessage> messages,
+			SamplingParams samplingParams, RequestPriority priority, Instant receivedAt, Boolean contextShift) {
+		this(requestId, sessionId, modelId, messages, samplingParams, priority, receivedAt, contextShift, null);
 	}
 
 	/**
@@ -70,7 +78,7 @@ public record InferenceRequest(String requestId, String sessionId, String modelI
 	/** Without a context-shift choice: the server default applies ({@link ContextShiftOptions}). */
 	public InferenceRequest(String requestId, String sessionId, String modelId, List<ChatMessage> messages,
 			SamplingParams samplingParams, RequestPriority priority, Instant receivedAt) {
-		this(requestId, sessionId, modelId, messages, samplingParams, priority, receivedAt, null);
+		this(requestId, sessionId, modelId, messages, samplingParams, priority, receivedAt, null, null);
 	}
 
 	/**
@@ -80,7 +88,13 @@ public record InferenceRequest(String requestId, String sessionId, String modelI
 	 */
 	public InferenceRequest withContextShift(boolean shift) {
 		return new InferenceRequest(requestId, sessionId, modelId, messages, samplingParams, priority, receivedAt,
-				shift);
+				shift, loras);
+	}
+
+	/** This request with the adapters it asked for ({@code x_juno_loras}; validated by the caller). */
+	public InferenceRequest withLoras(cab.ml.juno.lora.LoraSelection selection) {
+		return new InferenceRequest(requestId, sessionId, modelId, messages, samplingParams, priority, receivedAt,
+				contextShift, selection);
 	}
 
 	public static InferenceRequest of(String modelId, List<ChatMessage> messages, SamplingParams params,

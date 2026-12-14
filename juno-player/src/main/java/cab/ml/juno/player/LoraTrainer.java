@@ -65,6 +65,8 @@ public final class LoraTrainer implements AutoCloseable {
 	private final Path modelPath;
 	private final LoraTrainingConfig config;
 	private final LlamaConfig modelConfig;
+	private LoraProfiler profiler;
+	private LoraDatasetReport lastReport;
 
 	private LoraTrainer(LoraTrainingHandler handler, Tokenizer tokenizer, LoraAdamOptimizer optimizer,
 			LoraAdapterSet adapters, Path adapterPath, Path modelPath, LoraTrainingConfig config,
@@ -161,10 +163,64 @@ public final class LoraTrainer implements AutoCloseable {
 	 * Train on raw text. Returns the token-weighted mean loss of the last
 	 * completed optimizer update (final partial group included).
 	 */
+	/**
+	 * Profiles what this adapter learns with an embedding model, as {@code ./juno lora --profile-model} does: every
+	 * training call first embeds its examples (a Q&amp;A pair's question, or each paragraph of raw text) and, for two
+	 * or more, writes {@code <adapter>.dataset-report.json} ({@link #lastDatasetReport()}); {@link #save()} also
+	 * writes {@code <adapter>.profile.json}.
+	 *
+	 * @param embeddingModel an embedding model's GGUF (not a reranker, not a chat model)
+	 * @throws cab.ml.juno.node.UnsupportedModelException when it is not an embedding model
+	 * @throws IllegalArgumentException                   when the adapter's existing profile comes from another
+	 *                                                    encoder
+	 */
+	public LoraTrainer profileWith(Path embeddingModel, LoraProfileOptions options) throws IOException {
+		profiler = LoraProfiler.open(embeddingModel, adapterPath, options);
+		return this;
+	}
+
+	/** {@link #profileWith(Path, LoraProfileOptions)} with the default options and the training seed. */
+	public LoraTrainer profileWith(Path embeddingModel) throws IOException {
+		return profileWith(embeddingModel, LoraProfileOptions.defaults().withSeed(config.seed()));
+	}
+
+	/** The dataset report of the last training call with two or more examples (null without a profile model). */
+	public LoraDatasetReport lastDatasetReport() {
+		return lastReport;
+	}
+
+	/** The profile of everything trained so far (null without a profile model or before any training). */
+	public LoraProfile profile() {
+		return profiler == null ? null : profiler.profile();
+	}
+
+	private LoraProfiler.Batch profileBefore(List<String> examples) {
+		if (profiler == null || examples.isEmpty())
+			return null;
+		try {
+			LoraProfiler.Batch b = profiler.before(examples);
+			if (b.report() != null)
+				lastReport = b.report();
+			return b;
+		} catch (IOException e) {
+			throw new java.io.UncheckedIOException("the dataset report could not be written: " + e.getMessage(), e);
+		}
+	}
+
+	private void profileTrained(LoraProfiler.Batch b) {
+		if (b != null)
+			profiler.trained(b);
+	}
+
+	private static List<String> questions(List<LoraQaFile.Pair> pairs) {
+		return pairs.stream().map(LoraQaFile.Pair::q).toList();
+	}
+
 	public float trainRawText(String text, int stepsPerChunk, int chunkTokens) {
 		int[] allTokens = tokenizer.encode(text);
 		if (allTokens.length < 2)
 			return Float.NaN;
+		LoraProfiler.Batch profiled = profileBefore(LoraProfiler.textExamples(text));
 
 		List<LoraTrainingSequences.MaskedChunk> chunks = LoraTrainingSequences.chunk(allTokens,
 				LoraTrainingSequences.allTrueMask(allTokens.length), chunkTokens);
@@ -174,10 +230,12 @@ public final class LoraTrainer implements AutoCloseable {
 		for (int pass = 0; pass < stepsPerChunk; pass++)
 			lastLoss = LoraTrainingLoop.runTrainPass(chunks, config, adapters, optimizer,
 					(tokens, mask, ctx) -> handler.computeGradients(tokens, mask, ctx), schedule);
+		profileTrained(profiled);
 		return lastLoss;
 	}
 
 	public float trainQaPair(String question, String answer, String modelTypeKey, int stepsPerChunk) {
+		LoraProfiler.Batch profiled = profileBefore(List.of(question));
 		List<LoraTrainingLoop.TrainUnit> units = qaUnits(question, answer, modelTypeKey);
 		List<LoraTrainingSequences.MaskedChunk> chunks = new ArrayList<>();
 		for (var u : units)
@@ -188,6 +246,7 @@ public final class LoraTrainer implements AutoCloseable {
 		for (int pass = 0; pass < stepsPerChunk; pass++)
 			lastLoss = LoraTrainingLoop.runTrainPass(chunks, config, adapters, optimizer,
 					(tokens, mask, ctx) -> handler.computeGradients(tokens, mask, ctx), schedule);
+		profileTrained(profiled);
 		return lastLoss;
 	}
 
@@ -205,12 +264,15 @@ public final class LoraTrainer implements AutoCloseable {
 		if (allTokens.length < 2)
 			return new LoraTrainingLoop.TrainingResult(Float.NaN, Float.NaN, Float.NaN, 0, -1, 0,
 					LoraTrainingLoop.StopReason.NO_DATA, true, "too few tokens");
+		LoraProfiler.Batch profiled = profileBefore(LoraProfiler.textExamples(text));
 		List<LoraTrainingLoop.TrainUnit> units = List
 				.of(new LoraTrainingLoop.TrainUnit(allTokens, LoraTrainingSequences.allTrueMask(allTokens.length)));
-		return LoraTrainingLoop.train(units, config, adapters, optimizer,
+		LoraTrainingLoop.TrainingResult result = LoraTrainingLoop.train(units, config, adapters, optimizer,
 				(tokens, mask, ctx) -> handler.computeGradients(tokens, mask, ctx),
 				(tokens, mask) -> handler.evaluateLoss(tokens, mask), lossTarget, maxIters, earlyStopGuard,
 				chunkTokens);
+		profileTrained(profiled);
+		return result;
 	}
 
 	/**
@@ -225,9 +287,12 @@ public final class LoraTrainer implements AutoCloseable {
 
 	public LoraTrainingLoop.TrainingResult trainQaPairUntilResult(String question, String answer, String modelTypeKey,
 			float lossTarget, int maxIters, float earlyStopGuard) {
-		return LoraTrainingLoop.train(qaUnits(question, answer, modelTypeKey), config, adapters, optimizer,
-				(tokens, mask, ctx) -> handler.computeGradients(tokens, mask, ctx),
+		LoraProfiler.Batch profiled = profileBefore(List.of(question));
+		LoraTrainingLoop.TrainingResult result = LoraTrainingLoop.train(qaUnits(question, answer, modelTypeKey),
+				config, adapters, optimizer, (tokens, mask, ctx) -> handler.computeGradients(tokens, mask, ctx),
 				(tokens, mask) -> handler.evaluateLoss(tokens, mask), lossTarget, maxIters, earlyStopGuard);
+		profileTrained(profiled);
+		return result;
 	}
 
 	/**
@@ -237,12 +302,15 @@ public final class LoraTrainer implements AutoCloseable {
 	 */
 	public LoraTrainingLoop.TrainingResult trainQaPairsUntilResult(List<LoraQaFile.Pair> pairs, String modelTypeKey,
 			float lossTarget, int maxIters, float earlyStopGuard) {
+		LoraProfiler.Batch profiled = profileBefore(questions(pairs));
 		List<LoraTrainingLoop.TrainUnit> units = new ArrayList<>();
 		for (LoraQaFile.Pair pair : pairs)
 			units.addAll(qaUnits(pair.q(), pair.a(), modelTypeKey));
-		return LoraTrainingLoop.train(units, config, adapters, optimizer,
+		LoraTrainingLoop.TrainingResult result = LoraTrainingLoop.train(units, config, adapters, optimizer,
 				(tokens, mask, ctx) -> handler.computeGradients(tokens, mask, ctx),
 				(tokens, mask) -> handler.evaluateLoss(tokens, mask), lossTarget, maxIters, earlyStopGuard);
+		profileTrained(profiled);
+		return result;
 	}
 
 	private List<LoraTrainingLoop.TrainUnit> qaUnits(String question, String answer, String modelTypeKey) {
@@ -272,6 +340,11 @@ public final class LoraTrainer implements AutoCloseable {
 		}
 		adapters.resetFrom(fresh, new Random(config.seed()));
 		optimizer.reset();
+		if (profiler != null) {
+			profiler.reset();
+			lastReport = null;
+			Files.deleteIfExists(LoraProfile.pathFor(adapterPath));
+		}
 		save();
 	}
 
@@ -280,6 +353,8 @@ public final class LoraTrainer implements AutoCloseable {
 		if (parent != null)
 			Files.createDirectories(parent);
 		adapters.save(adapterPath);
+		if (profiler != null)
+			profiler.writeProfile();
 	}
 
 	public LoraTrainingHandler handler() {

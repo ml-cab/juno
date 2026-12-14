@@ -85,6 +85,8 @@ public final class LoraInitializer {
 
 	/** Validate against an explicit layout (required for Qwen3 {@code qDim} shapes). */
 	public static void validate(LoraAdapterSet adapters, LoraModelLayout layout) {
+		if (adapters == LoraAdapterSet.none())
+			return;
 		if (adapters == null || adapters.size() == 0)
 			throw new IllegalArgumentException("adapter set is empty");
 

@@ -68,7 +68,7 @@ public final class ChoiceFanOut {
 			var params = seed == null ? base.samplingParams() : base.samplingParams().withSeed(seed + i);
 			out.add(new InferenceRequest(i == 0 ? base.requestId() : UUID.randomUUID().toString(), null,
 					base.modelId(), base.messages(), params, base.priority(), base.receivedAt(),
-					base.contextShift()));
+					base.contextShift(), base.loras()));
 		}
 		return out;
 	}
