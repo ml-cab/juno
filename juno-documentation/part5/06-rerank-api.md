@@ -14,18 +14,40 @@ the common rerank shape.
 | bge-reranker-v2-m3 | `bge-reranker-v2-m3` | multilingual | 8192 tokens | 3g |
 | jina-reranker-v2-base-multilingual | `jina-reranker-v2-base-multilingual` | multilingual | 1024 tokens | 2g |
 | Qwen3-Reranker 0.6B | `qwen3-reranker-0.6b` | multilingual | 40960 tokens | 3g |
+| gte-multilingual-reranker-base | `gte-multilingual-reranker-base` | multilingual | 8192 tokens | 2g |
+| gte-reranker-modernbert-base | `gte-reranker-modernbert-base` | English | 8192 tokens | 2g |
+| jina-reranker-v1-tiny-en | `jina-reranker-v1-tiny-en` | English | 8192 tokens | 2g |
+| jina-reranker-v1-turbo-en | `jina-reranker-v1-turbo-en` | English | 8192 tokens | 2g |
+| ms-marco-MiniLM-L6-v2 | `ms-marco-minilm-l6-v2` | English | 512 tokens | 1g |
+| ms-marco-MiniLM-L12-v2 | `ms-marco-minilm-l12-v2` | English | 512 tokens | 1g |
 
-The four are in Juno's model store with pinned files ([Chapter 3.11](#ch-3-11)). A file is a reranker of one of
+The ten are in Juno's model store with pinned files ([Chapter 3.11](#ch-3-11)). A file is a reranker of one of
 two kinds:
 
 - an **encoder** (cross-encoder): a `bert` encoder with a classification head (`cls.output.weight`) and a
-  SentencePiece-Unigram vocabulary (`tokenizer.ggml.model = t5`, the XLM-RoBERTa family);
+  SentencePiece-Unigram vocabulary (`tokenizer.ggml.model = t5`, the XLM-RoBERTa family) or a WordPiece vocabulary
+  (`bert`: pairs `[CLS] query [SEP] document [SEP]`, token type 1 after the first `[SEP]`), or a `new` (GTE)
+  encoder with rotary positions and the same vocabulary, or a `modern-bert` encoder (local and global attention,
+  byte-level BPE vocabulary, scored from the mean of every token), or a `jina-bert-v2` encoder (ALiBi positions,
+  a lower-case BPE vocabulary);
 - a **decoder**: a `qwen3` model whose file declares rank pooling (`pooling_type` 4), a head of two rows labelled
   `yes` and `no`, and its own prompt template (`tokenizer.chat_template.rerank`). Juno fills the template with the
   query and the document, reads it causally, and scores the last token.
 
 Other reranker files are refused at load, naming what is missing; a decoder reranker is never loaded as a chat
 model.
+
+The public gte-multilingual-reranker-base files declare linear RoPE scaling without its factor, and their single rotary
+base does not give the model's frequencies (scored on it, the model drifts by about 2% of its score range). Juno
+recognises this exact defect and uses the model's published base (160000) and linear factor (1.0671405) in memory; the
+file is not changed, and the startup line says so. `--ggufRopeFix false` refuses the file instead
+([Chapter 3.2](#ch-3-2)); any other file that declares linear scaling without a factor is refused.
+
+The public jina-reranker-v1 and ms-marco-MiniLM GGUF files lack the model's pooler (a 384 x 384 layer the model
+scores with), and no setting
+can restore weights a file does not hold. Juno reads the pooler from the model's published `model.safetensors`, saved
+beside the GGUF as `<GGUF name without .gguf>.safetensors`; the store downloads and verifies both. A GGUF without that
+file, or with another model's weights there, is refused at load, naming the path it looked for.
 
 ```bash
 ./juno local --model-path ~/.cache/juno/models/bge-reranker-base-Q8_0.gguf --api-port 8080
@@ -81,7 +103,7 @@ How a reranker is served:
 - **One pass per pair.** An encoder reads each query/document pair whole, with bidirectional attention; the
   documents of one request are scored together, and each gets exactly the score it would get alone. A decoder
   reads each pair causally, one pair after another. Scores match a float64 reference implementation of the same
-  file: encoders to float rounding; the decoder within 2% of its score range on the default 8-bit CPU kernels
+  file: encoders to float rounding (BERT encoders with the GELU they compute, `--encoderGelu`); the decoder within 2% of its score range on the default 8-bit CPU kernels
   (scores come out slightly larger in magnitude; the order of documents is the reference's).
 - **No truncation.** A pair longer than the model's context answers HTTP 400 `context_length_exceeded`, naming
   the document, its token count and the limit. Shorten or split the document yourself.
@@ -112,6 +134,13 @@ try (JunoPlayer player = JunoPlayer.builder(Path.of("bge-reranker-base-Q8_0.gguf
 
 `chat()`, `embed()` and the other generation methods throw `UnsupportedOperationException` naming the model;
 `startRerankApiServer(port)` starts the REST server. `rerank` on a chat or embedding model throws the same way.
+
+## GELU form (`--encoderGelu`)
+
+The BERT encoders (the `bert` embedding models and rerankers) compute their feed-forward activation with the tanh
+approximation of GELU by default. `--encoderGelu exact` computes the exact GELU, the activation the models were
+trained with; the startup line then says so. Vectors and scores move slightly between the two (on bge-reranker-base
+up to 0.4% of the score range); other encoders and every chat model are unaffected ([Chapter 3.2](#ch-3-2)).
 
 ## Scope and concurrency
 

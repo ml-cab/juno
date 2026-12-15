@@ -260,6 +260,31 @@ final class EncoderMath {
 			row[i] *= inv;
 	}
 
+	/**
+	 * The lane exponential of {@link #softmaxInPlace} as a function, for {@code x <= 0} ({@code 0} below -87): the same
+	 * exactly specified steps, so {@link #expScalar} gives the same bits for one value.
+	 */
+	static jdk.incubator.vector.FloatVector expLanes(jdk.incubator.vector.FloatVector x) {
+		jdk.incubator.vector.VectorMask<Float> under = x.compare(jdk.incubator.vector.VectorOperators.LT, -87f);
+		jdk.incubator.vector.FloatVector xc = x.max(-87f);
+		jdk.incubator.vector.IntVector ni = (jdk.incubator.vector.IntVector) xc.mul(-LOG2E).add(0.5f)
+				.convertShape(jdk.incubator.vector.VectorOperators.F2I, I, 0);
+		jdk.incubator.vector.FloatVector nf = (jdk.incubator.vector.FloatVector) ni
+				.convertShape(jdk.incubator.vector.VectorOperators.I2F, F, 0);
+		jdk.incubator.vector.FloatVector r = nf.fma(jdk.incubator.vector.FloatVector.broadcast(F, LN2_HI), xc)
+				.add(nf.mul(LN2_LO));
+		jdk.incubator.vector.FloatVector poly = r
+				.fma(jdk.incubator.vector.FloatVector.broadcast(F, EXP_C6), jdk.incubator.vector.FloatVector.broadcast(F, EXP_C5))
+				.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C4))
+				.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C3))
+				.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C2))
+				.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C1))
+				.fma(r.mul(r), r.add(1f));
+		jdk.incubator.vector.FloatVector pow2 = (jdk.incubator.vector.FloatVector) ni.neg().add(127)
+				.lanewise(jdk.incubator.vector.VectorOperators.LSHL, 23).reinterpretAsFloats();
+		return poly.mul(pow2).blend(0f, under);
+	}
+
 	/** The lane exponential of {@link #softmaxInPlace} for one value, step for step (fma, same constants). */
 	static float expScalar(float x) {
 		if (x < -87f)

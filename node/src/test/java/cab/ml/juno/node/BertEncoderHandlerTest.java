@@ -172,7 +172,9 @@ class BertEncoderHandlerTest {
 			double[][] u = lin(x, t, p + "ffn_up", H, FF);
 			for (double[] row : u)
 				for (int c = 0; c < FF; c++)
-					row[c] = 0.5 * row[c] * (1 + Math.tanh(Math.sqrt(2 / Math.PI) * (row[c] + 0.044715 * Math.pow(row[c], 3))));
+					row[c] = EncoderGelu.configured() == EncoderGelu.Mode.EXACT // the form the handler was told to compute
+							? 0.5 * row[c] * (1 + GteEncoderHandler.erf(row[c] / Math.sqrt(2)))
+							: 0.5 * row[c] * (1 + Math.tanh(Math.sqrt(2 / Math.PI) * (row[c] + 0.044715 * Math.pow(row[c], 3))));
 			x = ln(add(x, lin(u, t, p + "ffn_down", FF, H)), w(t, p + "layer_output_norm.weight"),
 					w(t, p + "layer_output_norm.bias"));
 		}

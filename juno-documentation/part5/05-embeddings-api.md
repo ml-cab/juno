@@ -120,6 +120,13 @@ From Java, `JunoPlayer.embed(String)` returns the unit-length vector of a text, 
 chat model alike; on an embedding model `chat()` and the other generation methods throw, naming the model
 ([Chapter 1.3](#ch-1-3)). `JunoPlayer.embed(messages)` (a chat prompt's last-token state) is unchanged.
 
+## GELU form (`--encoderGelu`)
+
+The BERT encoders (the `bert` embedding models and rerankers) compute their feed-forward activation with the tanh
+approximation of GELU by default. `--encoderGelu exact` computes the exact GELU, the activation the models were
+trained with; the startup line then says so. Vectors and scores move slightly between the two (on bge-reranker-base
+up to 0.4% of the score range); other encoders and every chat model are unaffected ([Chapter 3.2](#ch-3-2)).
+
 ## Scope and concurrency
 
 - **Local mode only.** A cluster accepts `--embeddings` for a chat model, so scripted launches need no

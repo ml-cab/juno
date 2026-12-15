@@ -54,8 +54,12 @@ Features:
   `POST /v1/rerank` with cross-encoder rerankers ([Rerank API](https://ml.cab/juno-documentation/rerank-api/)).
 - **Models:** GGUF-embedded chat templates, `--hf` downloads from the Hugging Face Hub, `gguf-info`,
   pre-tokenizer splits; Qwen2/Qwen2.5 and Qwen3 fully supported; embedding models (`bert`: bge-small,
-  all-MiniLM; `nomic-bert`: nomic-embed-text) on the CPU; unverified architectures refused at load
-  ([Supported Models](https://ml.cab/juno-documentation/supported-models/)).
+  all-MiniLM; `nomic-bert`: nomic-embed-text) and ten rerankers in six families (bge, jina, Qwen3-Reranker,
+  gte, ModernBERT, ms-marco-MiniLM) on the CPU, public files with known conversion defects corrected at load;
+  unverified architectures refused at load ([Supported Models](https://ml.cab/juno-documentation/supported-models/)).
+- **Quantization:** F32/F16/BF16, Q8_0, Q4_0, Q4_1, Q5_0, Q5_1, Q2_K to Q6_K and the IQ1 to IQ4 formats on CPU
+  and GPU, with K-quants, Q8_0, Q4_0 and IQ4_NL packed on CUDA; `./juno quantize` writes ten of them from an
+  F32/F16/BF16 file ([Supported Models](https://ml.cab/juno-documentation/supported-models/)).
 - **LoRA:** several adapters at once with scales, GGUF-LoRA import, adapters picked per request
   (`--lora-serve` and `x_juno_loras`, [Inference with a Trained Adapter](https://ml.cab/juno-documentation/inference-with-adapter/)),
   and a dataset report and adapter profile written with training
@@ -63,7 +67,7 @@ Features:
 - **Hardware validation kit:** one command runs Juno's checks and readings on your machine and packs one
   results zip; see the [`juno-test-kit`](https://github.com/ml-cab/juno-test-kit) repository.
 
-Upgrading from 0.1.1 changes some defaults; see the [Release Notes](https://ml.cab/juno-documentation/release-notes/). What Juno does
+Upgrading from 0.1.2 changes some defaults (unit-length embeddings, `logit_bias` applied); see the [Release Notes](https://ml.cab/juno-documentation/release-notes/). What Juno does
 not do yet is listed in [Known Limitations](https://ml.cab/juno-documentation/known-limitations/).
 
 ## 2. How to use
@@ -150,8 +154,8 @@ Merge a trained adapter into a stand-alone GGUF:
 ./juno merge --model-path models/...
 ```
 
-Write a quantized copy of an F32, F16 or BF16 GGUF, in any format from Q8_0 to Q2_K
-([Commands](https://ml.cab/juno-documentation/commands/)):
+Write a quantized copy of an F32, F16 or BF16 GGUF in Q8_0, Q6_K, Q5_K, Q5_1, Q5_0, Q4_K, Q4_1, Q4_0, Q3_K
+or Q2_K ([Commands](https://ml.cab/juno-documentation/commands/)):
 
 ```
 ./juno quantize --model-path models/model-f16.gguf --type Q4_K

@@ -1,5 +1,36 @@
 ## Status 
 
+**Session 172** - Every reranker family served: GTE, ModernBERT, JinaBERT v1 and MiniLM; 0.1.3 described in full
+
+- Ten rerankers in six families on every reranker surface (`/v1/rerank`, the console, the Java facade, `./juno test`),
+  each checked against an independent float64 implementation of the published model. New: gte-multilingual-reranker-base
+  (`new`), gte-reranker-modernbert-base (`modern-bert`: local and global attention, byte-level BPE pairs, mean
+  pooling), jina-reranker-v1-tiny-en and -turbo-en (`jina-bert-v2`: ALiBi, lower-case BPE pairs) and
+  ms-marco-MiniLM-L6-v2 and -L12-v2 (WordPiece pairs with token types). All are in the model store.
+- `--ggufRopeFix true|false` (default `true`; `juno.ggufRopeFix`, `JUNO_GGUF_ROPE_FIX`): the public
+  gte-multilingual-reranker-base file states its rotary settings wrongly; Juno uses the published base and factor in
+  memory and says so on the startup line; `false` refuses the file. Any other file declaring linear scaling without a
+  factor is still refused.
+- The public jina-reranker-v1 and ms-marco-MiniLM files lost the model's pooler: Juno reads it from the model's
+  published `model.safetensors` saved beside the GGUF, after checking that file belongs to the same model; without it
+  the load is refused, naming the path. Model store entries may carry such a `companion` file, downloaded, verified
+  and deleted with the model and listed by `/v1/store/models` (API contracts updated).
+- Release notes, README, book index (Part 14's three showcases in the table of contents) and the supported-formats
+  table in chapter 1.4 describe the whole of 0.1.3: rerankers, per-request adapters, adapter profiles, `n` and
+  `logit_bias`, the new quantization formats and `./juno quantize`, the cookbook showcases.
+- `--encoderGelu tanh|exact` (default `tanh`; `juno.encoderGelu`, `JUNO_ENCODER_GELU`): the BERT encoders can compute the
+  exact GELU their models were trained with instead of the tanh approximation, on the Vector API; the startup line
+  names `exact` when it applies. Scores move by up to 0.4% of the score range on bge-reranker-base; order unchanged.
+- Corrected: a rerank-only encoder architecture passed the model gate only in the node, so `./juno local` refused
+  gte files as unknown; tensor shape checks treat trailing dimensions of 1 as equal; `juno-api.yaml` listed no
+  `rerank` capability.
+- Tests: `EncoderConfigTest` (the correction and its refusals), `EncoderWindowAttentionTest`, `PooledRerankHeadTest`
+  (safetensors reader, companion refusals, ALiBi slopes), `BpePairTokenizerTest`, `LowercaseBpeTokenizerTest`,
+  `WordPiecePairTest`, `BpePreTokenizerTest` (the `modern-bert` split), `EncoderGeluTest`, `ModelStoreTest` (companion files),
+  `RerankParityLiveTest` (nine files, oracle parity and order).
+
+---
+
 **Session 171** - Qwen3-Reranker served as a reranker; leaner reranker load; groundwork for GTE rerankers
 
 - Qwen3-Reranker (a decoder reranker: rank pooling, a yes/no head and a rerank template in the file) runs on every

@@ -26,10 +26,13 @@ import cab.ml.juno.node.GgufReader;
 import cab.ml.juno.node.PairScorer;
 import cab.ml.juno.node.Rerankers;
 import cab.ml.juno.node.UnsupportedModelException;
+import cab.ml.juno.tokenizer.BpePairTokenizer;
 import cab.ml.juno.tokenizer.PairTokenizer;
 import cab.ml.juno.tokenizer.GgufTokenizer;
+import cab.ml.juno.tokenizer.LowercaseBpeTokenizer;
 import cab.ml.juno.tokenizer.TemplatePairTokenizer;
 import cab.ml.juno.tokenizer.UnigramTokenizer;
+import cab.ml.juno.tokenizer.WordPieceTokenizer;
 
 /**
  * A loaded reranker: its scorer (an encoder with a classification head, or a decoder reranker such as
@@ -56,7 +59,7 @@ public final class RerankModel {
 
 	/**
 	 * @throws UnsupportedModelException when the file is not a supported reranker, or its vocabulary has no pair
-	 *                                   form Juno builds (an encoder: {@code t5}; a decoder: its rerank template)
+	 *                                   form Juno builds (an encoder: {@code t5} or {@code gpt2}; a decoder: its rerank template)
 	 */
 	public static RerankModel load(Path file, String modelId) throws IOException {
 		PairTokenizer tokenizer;
@@ -69,10 +72,18 @@ public final class RerankModel {
 				tokenizer = new TemplatePairTokenizer(GgufTokenizer.load(r), template);
 			else if ("t5".equals(vocab))
 				tokenizer = UnigramTokenizer.load(r);
+			else if ("bert".equals(vocab)) // WordPiece: [CLS] q [SEP] d [SEP], token type 1 after the first [SEP]
+				tokenizer = WordPieceTokenizer.load(r);
+			else if (LowercaseBpeTokenizer.declares(r)) // JinaBERT v1: lower case, whitespace split, character BPE
+				tokenizer = LowercaseBpeTokenizer.load(r);
+			else if ("gpt2".equals(vocab)) { // a byte-level BPE encoder (ModernBERT): [CLS] q [SEP] d [SEP]
+				GgufTokenizer bpe = GgufTokenizer.load(r);
+				tokenizer = new BpePairTokenizer(bpe, (int) r.metaLong("tokenizer.ggml.seperator_token_id", bpe.eosTokenId()));
+			}
 			else
 				throw new UnsupportedModelException(file.getFileName() + " is a reranker with a '" + vocab
-						+ "' vocabulary; encoder rerankers with a SentencePiece-Unigram (t5) vocabulary are supported in "
-						+ "this release");
+						+ "' vocabulary; encoder rerankers with a SentencePiece-Unigram (t5), WordPiece (bert) or BPE (gpt2) vocabulary are "
+						+ "supported in this release");
 		}
 		return new RerankModel(modelId, Rerankers.load(file), tokenizer, arch);
 	}

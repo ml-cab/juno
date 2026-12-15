@@ -42,6 +42,11 @@ final class BertEncoderHandler implements TextEncoder {
 	private final EmbeddingRows tokenEmbd;
 	private final float[] positionEmbd;
 	private final float[] type0;
+	/** Type 1 row and the pair separator: a pair input switches to type 1 after its first separator; -1 when off. */
+	private final float[] type1;
+	private final int pairSep;
+	/** {@code --encoderGelu}, read once at load. */
+	private final boolean exactGelu = EncoderGelu.configured() == EncoderGelu.Mode.EXACT;
 	private final float[] embNormW, embNormB;
 	private final Layer[] layers;
 
@@ -54,7 +59,16 @@ final class BertEncoderHandler implements TextEncoder {
 	}
 
 	BertEncoderHandler(GgufReader r, EncoderConfig cfg) throws IOException {
+		this(r, cfg, -1);
+	}
+
+	/**
+	 * @param pairSep the {@code [SEP]} id of a cross-encoder reading BERT pairs: tokens after an input's first
+	 *                {@code [SEP]} take token type 1 (the file needs two types); -1 for single texts (type 0)
+	 */
+	BertEncoderHandler(GgufReader r, EncoderConfig cfg, int pairSep) throws IOException {
 		this.cfg = cfg;
+		this.pairSep = pairSep;
 		int h = cfg.width(), ff = cfg.feedForward();
 		this.tokenEmbd = new EmbeddingRows(r, "token_embd.weight", h);
 		this.vocab = tokenEmbd.rows();
@@ -67,6 +81,9 @@ final class BertEncoderHandler implements TextEncoder {
 		EncoderConfig.requireTensor(r, "token_embd_norm.bias", h);
 		this.positionEmbd = r.tensor("position_embd.weight");
 		this.type0 = java.util.Arrays.copyOf(r.tensor("token_types.weight"), h);
+		if (pairSep >= 0 && cfg.tokenTypes() < 2)
+			throw new UnsupportedModelException("A BERT pair needs two token types; the file has " + cfg.tokenTypes());
+		this.type1 = pairSep >= 0 ? java.util.Arrays.copyOfRange(r.tensor("token_types.weight"), h, 2 * h) : null;
 		this.embNormW = r.tensor("token_embd_norm.weight");
 		this.embNormB = r.tensor("token_embd_norm.bias");
 		this.layers = new Layer[cfg.layers()];
@@ -85,7 +102,8 @@ final class BertEncoderHandler implements TextEncoder {
 					vec(r, p + "layer_output_norm.bias", h));
 		}
 		log.info("bert encoder: " + cfg.layers() + " layers, width " + h + ", " + cfg.heads() + " heads, context "
-				+ cfg.contextLength() + ", pooling " + cfg.pooling() + ", vocab " + vocab);
+				+ cfg.contextLength() + ", pooling " + cfg.pooling() + ", vocab " + vocab + ", GELU "
+				+ (exactGelu ? "exact" : "tanh"));
 	}
 
 	/** A weight with {@code in} inputs (innermost dim) and {@code out} outputs, decoded to float once. */
@@ -132,12 +150,15 @@ final class BertEncoderHandler implements TextEncoder {
 		float[][] x = new float[n][];
 		for (int s = 0; s < chunk.size(); s++) {
 			int[] ids = chunk.get(s);
+			float[] type = type0;
 			for (int i = 0; i < ids.length; i++) {
 				float[] row = new float[h];
 				tokenEmbd.addRow(ids[i], row);
 				int p = i * h;
 				for (int c = 0; c < h; c++)
-					row[c] = row[c] + type0[c] + positionEmbd[p + c];
+					row[c] = row[c] + type[c] + positionEmbd[p + c];
+				if (type1 != null && type == type0 && ids[i] == pairSep)
+					type = type1; // the first [SEP] is still type 0
 				x[starts[s] + i] = Phi2TransformerHandler.layerNorm(row, embNormW, embNormB, eps);
 			}
 		}
@@ -156,7 +177,10 @@ final class BertEncoderHandler implements TextEncoder {
 			float[][] a = EncoderMath.attendSegments(q, k, v, starts, cfg.heads(), cfg.headDim());
 			EncoderMath.addAndNorm(x, EncoderGemm.linear(l.o, a, l.ob), l.ln1w, l.ln1b, eps);
 			float[][] u = EncoderGemm.linear(l.up, x, l.upb);
-			EncoderMath.geluInPlace(u);
+			if (exactGelu)
+				EncoderGelu.exactInPlace(u);
+			else
+				EncoderMath.geluInPlace(u);
 			EncoderMath.addAndNorm(x, EncoderGemm.linear(l.down, u, l.downb), l.ln2w, l.ln2b, eps);
 		}
 		return EncoderMath.split(x, starts);

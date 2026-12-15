@@ -38,9 +38,15 @@ final class RerankConsole {
 
 	/** The startup line: model, architecture, context and where it runs. */
 	static String startupLine(RerankModel m, int apiPort) {
-		return String.format(Locale.ROOT, "Reranker %s (%s): context %d tokens per query/document pair, CPU. Reranking is on%s.",
+		String line = String.format(Locale.ROOT, "Reranker %s (%s): context %d tokens per query/document pair, CPU. Reranking is on%s.",
 				m.modelId(), m.architecture(), m.scorer().contextLength(),
 				apiPort > 0 ? ": POST http://localhost:" + apiPort + "/v1/rerank" : " (console only; --api-port adds REST)");
+		if (m.scorer() instanceof cab.ml.juno.node.RerankEncoder re && re.config().ropeFix() != null)
+			line += String.format(Locale.ROOT,
+					" The file's rotary metadata is a known defect of %s: corrected at load to base %s, linear factor %s"
+							+ " (--ggufRopeFix false refuses the file).",
+					re.config().ropeFix().model(), re.config().ropeFix().base(), re.config().ropeFix().factor());
+		return line;
 	}
 
 	/**

@@ -7,9 +7,9 @@ License: [Apache 2.0](https://github.com/ml-cab/juno/blob/main/LICENSE)
 
 ---
 
-# Release 0.1.3 — embedding models (in progress)
+# Release 0.1.3 — retrieval and adapters on the JVM (in progress)
 
-0.1.2 was about inference. 0.1.3 adds dedicated embedding models. This section grows with the release; it is final when 0.1.3 is tagged.
+0.1.2 was about inference. 0.1.3 adds what retrieval and adapter-based applications need around a chat model, in the same JVM: embedding models, rerankers, LoRA adapters chosen per request, several answers per prompt with token bias, and the quantization formats in common use. This section grows with the release; it is final when 0.1.3 is tagged.
 
 ## What shipped
 
@@ -19,18 +19,34 @@ License: [Apache 2.0](https://github.com/ml-cab/juno/blob/main/LICENSE)
 - An input longer than the model's context answers 400 `context_length_exceeded`, naming the limit; nothing is truncated.
 - `JunoPlayer.embed(String)` returns a text's unit-length vector for an embedding model and a chat model alike.
 - `./juno test` runs six checks on an embedding model.
-- The model store's entries carry a `capability` (`chat`, `vision`, `embedding`); embedding entries list their pooling, their `dimensions` sizes and the query/document prefixes the model expects. See [Chapter 3.11](#ch-3-11).
+
+**Rerankers.** `POST /v1/rerank` (`query`, `documents`, `top_n`; results sorted by `relevance_score`) scores each document against the query with a reranker, which reads the query and the document together and orders retrieved candidates more precisely than embeddings alone. `./juno local` serves a reranker file with no flag; the console ranks `query || document || document ...`; `JunoPlayer.rerank(query, documents)` does the same from the JVM, and `./juno test` runs five checks. Ten rerankers are in the model store, across six model families: bge-reranker-base, bge-reranker-v2-m3, jina-reranker-v2-base-multilingual, Qwen3-Reranker 0.6B (a decoder reranker), gte-multilingual-reranker-base, gte-reranker-modernbert-base, jina-reranker-v1-tiny-en and -turbo-en, ms-marco-MiniLM-L6-v2 and -L12-v2. Each one's scores were checked against an independent float64 implementation of the published model. See [Chapter 5.6](#ch-5-6).
+
+- Some public reranker files carry conversion defects, and Juno corrects them rather than serving wrong scores: `--ggufRopeFix` (default `true`) replaces, in memory, the rotary settings the public gte-multilingual-reranker-base file states wrongly; for the jina-reranker-v1 and ms-marco-MiniLM files, which lost a layer of the model, Juno reads that layer from the model's published `model.safetensors` saved beside the GGUF, and the model store downloads and verifies both files (an entry's `companion`). See [Chapters 5.6](#ch-5-6) and [3.11](#ch-3-11).
+
+**LoRA adapters chosen per request.** `--lora-serve name=path[:scale],...` loads several adapters, and each request picks its own with `x_juno_loras` (`[{"name", "scale"}]`); a request without it gets the base model, and `--lora-play` stays the process-wide overlay. The output equals the merged adapter's. Local mode, both schedules, and a pipeline-parallel cluster carry the selection; `JunoPlayer` takes it per call and `JunoHttpClient.withLoras` sends it. See [Chapter 4.4](#ch-4-4).
+
+**Adapter profiles and dataset reports.** `./juno lora --profile-model <embedding model>` embeds the training set before each training command and writes a dataset report (near-duplicate pairs, outliers, groups) beside the adapter; `/save` also writes `<adapter>.profile.json`, which describes what the adapter knows so a router can send each request to the nearest adapter. See [Chapter 4.3](#ch-4-3).
 
 **Several choices and token bias.** `/v1/chat/completions` honours `n` (several independent answers to one prompt; with `seed` s, answer i equals a single request with seed s + i) and `logit_bias` (ban or favour tokens; previously accepted and ignored), in local mode and on a cluster, on both schedules. `logit_bias` also works on the native `/v1/inference` (`sampling.logitBias`) and `/v1/vision/chat`. New flags `--max-bias-entries` (default 300), `--max-choices` (default 16) and `--choices-stream interleaved|sequential` set the limits; `JunoPlayer.chat(messages, params)` and `choices(messages, n, params)` give the same to the JVM facade. See [Chapter 5.2](#ch-5-2).
+
+**More quantization formats, and `./juno quantize`.** Juno now loads Q4_1, Q5_0 and Q5_1 and the importance-quantized formats IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_NL and IQ4_XS, on the CPU and the GPU. On CUDA, Q2_K, Q3_K, Q8_0, Q4_0 and IQ4_NL weights now stay packed on the device (`--mmq`) instead of being expanded at upload. `./juno quantize --model-path <F32, F16 or BF16 GGUF> --type Q4_K` writes a quantized copy in any of Q8_0, Q6_K, Q5_K, Q5_1, Q5_0, Q4_K, Q4_1, Q4_0, Q3_K and Q2_K. See [Chapters 1.4](#ch-1-4) and [3.1](#ch-3-1).
+
+**Cookbook showcases.** Three new modules in `juno-cookbook` show these features end to end, on Juno alone, as an outside Java team would build them: `private-rag` (questions over a folder of documents: an embedding model retrieves, a reranker reorders, a chat model answers with citations), `ticket-triage` (support tickets routed to queues by their nearest labelled examples, with a generative vote from `n` and `logit_bias` as a cross-check), and `adapter-router` (a Spring Boot front-end that sends each request to the LoRA adapter whose profile is nearest, between processes or per request). See [Part 14](#ch-14-1).
+
+**The model store.** Entries carry a `capability` (`chat`, `vision`, `embedding`, `rerank`); embedding entries list their pooling, their `dimensions` sizes and the query/document prefixes the model expects; an entry may name a `companion` file that the store downloads, verifies and deletes with the model. See [Chapter 3.11](#ch-3-11).
 
 ## Behaviour changes when upgrading from 0.1.2
 
 - **`/v1/embeddings` vectors are unit length by default**, for chat models too (0.1.2 returned the raw pooled vector). Send `"x_juno_normalize": false` for the raw vector.
-- **`tokenizer.ggml.model = bert` vocabularies are no longer read as SentencePiece**: they load only as embedding models.
+- **`tokenizer.ggml.model = bert` vocabularies are no longer read as SentencePiece**: they load only as embedding models or rerankers.
+- **`logit_bias` is applied** where 0.1.2 accepted and ignored it, and **`n` above 1 is served** where 0.1.2 answered 400.
+- **A reranker file is no longer loaded as a chat model**: `./juno cluster`, `lora` and `merge` refuse it, naming the file.
+- **A file whose rotary settings or layers are known to be defective is corrected or refused at load**, never served as it is: see `--ggufRopeFix` and the companion file above.
 
 ## Known limitations
 
-Embedding models run on the CPU only and in local mode only; cluster, LoRA, merge and the text-generation routes refuse them. Juno adds no query or document prefixes. On the default integer kernels a vector differs slightly from an exact float computation. The full list is [Chapter 13.9](#ch-13-9).
+Embedding models and rerankers run on the CPU only and in local mode only; cluster, LoRA, merge and the text-generation routes refuse them. Juno adds no query or document prefixes. On the default integer kernels a vector differs slightly from an exact float computation. Per-request adapters take plain LoRA adapters only (QA-LoRA and DoRA play through `--lora-play`) and do not combine with `--session-dir`. The IQ formats run the float-activation CPU kernels. The full list is [Chapter 13.9](#ch-13-9).
 
 ---
 

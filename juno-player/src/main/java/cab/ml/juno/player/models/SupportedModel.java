@@ -31,10 +31,36 @@ import java.util.Set;
  * @param bytes      file size
  * @param sha256     SHA-256 of the file, lower-case hex
  * @param heap       a JVM heap that serves the model, e.g. {@code 4g}; {@code null} when the list gives none
+ * @param companion  a second pinned file of the same repository kind that the model needs beside its GGUF (the published
+ *                   {@code model.safetensors} of a reranker whose GGUF lost its pooler), saved as
+ *                   {@link #companionFile()}; {@code null} for none
  */
 public record SupportedModel(String id, String title, String repository, String repo, String revision, String file,
 		long bytes, String sha256, String heap, String capability, String pooling, List<Integer> dimensions,
-		String queryPrefix, String documentPrefix) {
+		String queryPrefix, String documentPrefix, Companion companion) {
+
+	/** A companion file: {@code repo} at {@code revision}, {@code file} there, its size and SHA-256. */
+	public record Companion(String repo, String revision, String file, long bytes, String sha256) {
+	}
+
+	public SupportedModel(String id, String title, String repository, String repo, String revision, String file,
+			long bytes, String sha256, String heap, String capability, String pooling, List<Integer> dimensions,
+			String queryPrefix, String documentPrefix) {
+		this(id, title, repository, repo, revision, file, bytes, sha256, heap, capability, pooling, dimensions, queryPrefix,
+				documentPrefix, null);
+	}
+
+	/** The companion's name in the model directory: {@code <file without .gguf>.safetensors}, where Juno looks for it. */
+	public String companionFile() {
+		return file.replaceFirst("(?i)\\.gguf$", "") + ".safetensors";
+	}
+
+	/** The companion as a model of its own (its repository file and pins), for the store's download. */
+	public SupportedModel companionModel() {
+		return companion == null ? null
+				: new SupportedModel(id, title + ", published weights", repository, companion.repo(), companion.revision(),
+						companion.file(), companion.bytes(), companion.sha256(), heap, capability, null, null, null, null);
+	}
 
 	/**
 	 * What a model does: {@code chat} (the default), {@code vision}, {@code embedding} or {@code rerank} (a
@@ -62,7 +88,7 @@ public record SupportedModel(String id, String title, String repository, String 
 
 	public SupportedModel(String id, String title, String repository, String repo, String revision, String file,
 			long bytes, String sha256, String heap) {
-		this(id, title, repository, repo, revision, file, bytes, sha256, heap, null, null, null, null, null);
+		this(id, title, repository, repo, revision, file, bytes, sha256, heap, null, null, null, null, null, null);
 	}
 
 	public SupportedModel(String id, String title, String repository, String repo, String revision, String file,

@@ -182,6 +182,8 @@ public final class ModelStoreRoutes {
 		d.put("checkout", store.catalog().checkout(m));
 		d.put("default", m.id().equals(store.catalog().defaultModel()));
 		describeCapability(m, d);
+		if (m.companion() != null)
+			d.put("companion", Map.of("file", m.companionFile(), "bytes", m.companion().bytes(), "sha256", m.companion().sha256()));
 		Path present = store.present(m);
 		if (downloading.containsKey(m.id())) {
 			d.put("state", "downloading");

@@ -155,4 +155,13 @@ class BpePreTokenizerTest {
 				t.join();
 		}).doesNotThrowAnyException();
 	}
+
+	@Test
+	@DisplayName("modern-bert takes the GPT-2 split: digit runs whole, lower-case contractions only, a space leads each run")
+	void modernBert_gpt2Split() {
+		BpePreTokenizer t = BpePreTokenizer.resolve("modern-bert");
+		assertThat(t.split("In 2026 it's 3.14!")).containsExactly("In", " 2026", " it", "'s", " 3", ".", "14", "!");
+		assertThat(t.split("IT'S")).containsExactly("IT", "'", "S");
+		assertThat(t.split("a  b  ")).containsExactly("a", " ", " b", "  ");
+	}
 }

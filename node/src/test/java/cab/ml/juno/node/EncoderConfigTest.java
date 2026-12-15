@@ -115,6 +115,97 @@ class EncoderConfigTest {
 				.hasMessageContaining("head_count");
 	}
 
+	/** A gte (`new`) file: metadata plus the rerank head it needs to be accepted (no booleans: non-causal by default). */
+	private EncoderConfig readGte(Map<String, Object> meta) throws IOException {
+		SyntheticGguf g = new SyntheticGguf();
+		meta.forEach((k, v) -> { if (!(v instanceof Boolean)) g.meta(k, v); });
+		Path p = g.tensor("cls.output.weight", SyntheticGguf.F32, new float[384], 384).write(dir.resolve("gte.gguf"));
+		try (GgufReader r = GgufReader.open(p)) {
+			return EncoderConfig.from(r);
+		}
+	}
+
+	private static Map<String, Object> gte() {
+		Map<String, Object> n = new java.util.LinkedHashMap<>();
+		bert().forEach((k, v) -> n.put(k.replace("bert.", "new."), v));
+		n.put("general.architecture", "new");
+		n.put("new.rope.freq_base", 160000f);
+		n.put("new.pooling_type", 2);
+		return n;
+	}
+
+	@Test
+	@DisplayName("a new (gte) file with linear RoPE scaling reads its factor; no scaling key is factor 1")
+	void readsLinearRopeScale() throws IOException {
+		assertThat(readGte(gte()).ropeScale()).isEqualTo(1f);
+		Map<String, Object> m = gte();
+		m.put("new.rope.scaling.type", "linear");
+		m.put("new.rope.scaling.factor", 1.0671405f);
+		EncoderConfig c = readGte(m);
+		assertThat(c.ropeBase()).isEqualTo(160000f);
+		assertThat(c.ropeScale()).isEqualTo(1.0671405f);
+	}
+
+	/** The public gte files' rotary keys: a folded base, linear scaling, no factor. */
+	private static Map<String, Object> publicGte() {
+		Map<String, Object> m = gte();
+		m.put("new.rope.freq_base", 165369.25f);
+		m.put("new.rope.scaling.type", "linear");
+		return m;
+	}
+
+	@Test
+	@DisplayName("the public gte files are corrected at load by default: the published base and linear factor")
+	void correctsPublicGteByDefault() throws IOException {
+		EncoderConfig c = readGte(publicGte());
+		assertThat(c.ropeBase()).isEqualTo(160000f);
+		assertThat(c.ropeScale()).isEqualTo((float) 1.0671404006768237);
+	}
+
+	@Test
+	@DisplayName("--ggufRopeFix false refuses the public gte files, naming the factor key and the flag")
+	void refusesPublicGteWithoutFix() {
+		System.setProperty(GgufRopeFix.PROPERTY, "false");
+		try {
+			assertThatThrownBy(() -> readGte(publicGte())).isInstanceOf(UnsupportedModelException.class)
+					.hasMessageContaining("new.rope.scaling.factor").hasMessageContaining("--ggufRopeFix true");
+		} finally {
+			System.clearProperty(GgufRopeFix.PROPERTY);
+		}
+	}
+
+	@Test
+	@DisplayName("linear scaling without a factor on any other base matches no known defect and is refused")
+	void refusesUnknownLinearWithoutFactor() {
+		Map<String, Object> m = publicGte();
+		m.put("new.rope.freq_base", 165369.5f);
+		assertThatThrownBy(() -> readGte(m)).isInstanceOf(UnsupportedModelException.class)
+				.hasMessageContaining("new.rope.scaling.factor").hasMessageNotContaining("--ggufRopeFix");
+	}
+
+	@Test
+	@DisplayName("--ggufRopeFix accepts true and false (blank is true) and refuses anything else, naming the flag")
+	void parsesFlag() {
+		assertThat(GgufRopeFix.parse(null)).isTrue();
+		assertThat(GgufRopeFix.parse(" TRUE ")).isTrue();
+		assertThat(GgufRopeFix.parse("false")).isFalse();
+		assertThatThrownBy(() -> GgufRopeFix.parse("yes")).isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("--ggufRopeFix");
+	}
+
+	@Test
+	@DisplayName("a tensor shape check ignores trailing dimensions of 1, and only those")
+	void shapeIgnoresTrailingOnes() throws IOException {
+		Path p = new SyntheticGguf().meta("general.architecture", "new")
+				.tensor("token_types.weight", SyntheticGguf.F32, new float[4], 4).write(dir.resolve("t.gguf"));
+		try (GgufReader r = GgufReader.open(p)) {
+			EncoderConfig.requireTensor(r, "token_types.weight", 4, 1);
+			EncoderConfig.requireTensor(r, "token_types.weight", 4);
+			assertThatThrownBy(() -> EncoderConfig.requireTensor(r, "token_types.weight", 4, 2))
+					.isInstanceOf(UnsupportedModelException.class).hasMessageContaining("[4]");
+		}
+	}
+
 	@Test
 	@DisplayName("nomic-bert without a RoPE base is refused")
 	void refusesNomicWithoutRope() {

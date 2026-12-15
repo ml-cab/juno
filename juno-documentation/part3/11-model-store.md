@@ -24,6 +24,18 @@ Face Hub at `https://huggingface.co`), pinned to a commit, a size and a SHA-256,
 | `bge-reranker-v2-m3` | bge-reranker-v2-m3 Q8_0, multilingual reranker, `bge-reranker-v2-m3-Q8_0.gguf` | 606 MiB |
 | `jina-reranker-v2-base-multilingual` | jina-reranker-v2-base-multilingual Q8_0, multilingual reranker, `jina-reranker-v2-base-multilingual-Q8_0.gguf` | 291 MiB |
 | `qwen3-reranker-0.6b` | Qwen3-Reranker 0.6B Q8_0, multilingual decoder reranker, `qwen3-reranker-0.6b-q8_0.gguf` | 610 MiB |
+| `gte-multilingual-reranker-base` | gte-multilingual-reranker-base Q8_0, multilingual reranker, `gte-multilingual-reranker-base-Q8_0.gguf` (its rotary metadata corrected at load, `--ggufRopeFix`, [Chapter 5.6](#ch-5-6)) | 317 MiB |
+| `gte-reranker-modernbert-base` | gte-reranker-modernbert-base Q8_0, English reranker (ModernBERT), `gte-reranker-modernbert-base-Q8_0.gguf` | 153 MiB |
+| `jina-reranker-v1-tiny-en` | jina-reranker-v1-tiny-en F16, English reranker, `ggml-model-f16.gguf` and the published `model.safetensors` saved as `ggml-model-f16.safetensors` | 64 + 63 MiB |
+| `jina-reranker-v1-turbo-en` | jina-reranker-v1-turbo-en F16, English reranker, `Jina-Bert-Implementation-38M-F16.gguf` and its published weights as `Jina-Bert-Implementation-38M-F16.safetensors` | 73 + 72 MiB |
+| `ms-marco-minilm-l6-v2` | ms-marco-MiniLM-L6-v2 Q8_0, English reranker, `ms-marco-MiniLM-L6-v2-Q8_0.gguf` and its published weights as `ms-marco-MiniLM-L6-v2-Q8_0.safetensors` | 24 + 87 MiB |
+| `ms-marco-minilm-l12-v2` | ms-marco-MiniLM-L12-v2 Q8_0, English reranker, `ms-marco-MiniLM-L12-v2.Q8_0.gguf` and its published weights as `ms-marco-MiniLM-L12-v2.Q8_0.safetensors` | 35 + 127 MiB |
+
+An entry may name a `companion`: a second pinned file the model needs beside its GGUF (repository, commit, file, size,
+SHA-256). The store downloads, verifies and deletes it with the model and saves it as `<GGUF name without
+.gguf>.safetensors`; `/v1/store/models` lists it under `companion` (`file`, `bytes`, `sha256`), and the model is
+`verified` only when both files are. The jina-reranker-v1 and ms-marco-MiniLM entries use one for the pooler their GGUF lacks
+([Chapter 5.6](#ch-5-6)).
 
 Every entry has a `capability`: `chat` (the default when a list names none), `vision`, `embedding` or
 `rerank` (a cross-encoder, served on `/v1/rerank`). An

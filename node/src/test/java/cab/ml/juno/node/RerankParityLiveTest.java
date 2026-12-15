@@ -42,6 +42,10 @@ import org.junit.jupiter.params.provider.CsvSource;
  * <li>both the oracle and {@code <model-id>.scores.tsv}, a second engine: the same order of documents within
  * every query that has more than one.</li>
  * </ul>
+ * A model whose oracle stands on its published weights (gte-multilingual-reranker-base; no second engine runs it)
+ * also has {@code <model-id>.file-oracle.tsv}, the same oracle on the file's own 8-bit weights: the 0.001 bound
+ * applies to that one, and the published-weights oracle bounds the file's quantization at 0.02 of the range and
+ * decides the order.
  * Files are looked up as in {@link EncoderParityLiveTest}; a missing file skips its case.
  */
 @DisplayName("Reranker parity on real files")
@@ -68,15 +72,32 @@ class RerankParityLiveTest {
 	@ParameterizedTest(name = "{0}")
 	@CsvSource({ "bge-reranker-base, bge-reranker-base-Q8_0.gguf",
 			"bge-reranker-v2-m3, bge-reranker-v2-m3-Q8_0.gguf",
-			"jina-reranker-v2-base-multilingual, jina-reranker-v2-base-multilingual-Q8_0.gguf" })
+			"jina-reranker-v2-base-multilingual, jina-reranker-v2-base-multilingual-Q8_0.gguf",
+			"gte-multilingual-reranker-base, gte-multilingual-reranker-base-Q8_0.gguf",
+			"gte-reranker-modernbert-base, gte-reranker-modernbert-base-Q8_0.gguf",
+			"jina-reranker-v1-tiny-en, ggml-model-f16.gguf",
+			"jina-reranker-v1-turbo-en, Jina-Bert-Implementation-38M-F16.gguf",
+			"ms-marco-minilm-l6-v2, ms-marco-MiniLM-L6-v2-Q8_0.gguf",
+			"ms-marco-minilm-l12-v2, ms-marco-MiniLM-L12-v2.Q8_0.gguf" })
 	void scoresMatchOracleAndOrder(String modelId, String relativeFile) throws Exception {
 		Path file = EncoderParityLiveTest.modelsDir().resolve(relativeFile);
 		assumeTrue(Files.exists(file), "model file not present: " + file);
+		if (modelId.startsWith("jina-reranker-v1") || modelId.startsWith("ms-marco-minilm")) // the pooler lives beside the file
+			assumeTrue(Files.exists(PooledRerankHead.companion(file)),
+					"published weights not present: " + PooledRerankHead.companion(file));
 		RerankEncoder rr = RerankEncoder.load(file);
 		List<String[]> ids = rows(modelId + ".ids.tsv");
-		List<String[]> oracle = rows(modelId + ".oracle.tsv");
-		List<String[]> second = rows(modelId + ".scores.tsv");
-		assertThat(ids).hasSameSizeAs(oracle).hasSameSizeAs(second);
+		// --encoderGelu exact: the bert files' oracle with the published (erf) GELU, when one is written
+		boolean exactGelu = EncoderGelu.configured() == EncoderGelu.Mode.EXACT
+				&& RerankParityLiveTest.class.getResource("/rerank/" + modelId + ".oracle-exact.tsv") != null;
+		List<String[]> oracle = rows(modelId + (exactGelu ? ".oracle-exact.tsv" : ".oracle.tsv"));
+		// A family the second engine refuses (gte "new") has no scores file: the oracle alone decides.
+		boolean hasSecond = RerankParityLiveTest.class.getResource("/rerank/" + modelId + ".scores.tsv") != null;
+		List<String[]> second = hasSecond ? rows(modelId + ".scores.tsv") : oracle;
+		boolean hasFileOracle = RerankParityLiveTest.class
+				.getResource("/rerank/" + modelId + ".file-oracle.tsv") != null;
+		List<String[]> exact = hasFileOracle ? rows(modelId + ".file-oracle.tsv") : oracle;
+		assertThat(ids).hasSameSizeAs(oracle).hasSameSizeAs(second).hasSameSizeAs(exact);
 		List<int[]> pairs = new ArrayList<>();
 		for (String[] r : ids)
 			pairs.add(Arrays.stream(r[1].split(",")).mapToInt(Integer::parseInt).toArray());
@@ -90,23 +111,28 @@ class RerankParityLiveTest {
 			assertThat(oracle.get(i)[0]).isEqualTo(ids.get(i)[0]);
 			double o = Double.parseDouble(oracle.get(i)[1]);
 			double s = Double.parseDouble(second.get(i)[1]);
-			by.put(ids.get(i)[0], new double[] { got[i], o, s });
+			assertThat(exact.get(i)[0]).isEqualTo(ids.get(i)[0]);
+			by.put(ids.get(i)[0], new double[] { got[i], o, s, Double.parseDouble(exact.get(i)[1]) });
 			lo = Math.min(lo, o);
 			hi = Math.max(hi, o);
 		}
-		double range = hi - lo, worst = 0;
+		double range = hi - lo, worst = 0, worstQuant = 0;
 		String worstId = "";
 		for (var e : by.entrySet()) {
-			double d = Math.abs(e.getValue()[0] - e.getValue()[1]);
+			double d = Math.abs(e.getValue()[0] - e.getValue()[3]);
+			worstQuant = Math.max(worstQuant, Math.abs(e.getValue()[0] - e.getValue()[1]));
 			if (d > worst) {
 				worst = d;
 				worstId = e.getKey();
 			}
 		}
 		double share = worst / range;
-		System.out.printf("%s: %d pairs in %d ms; max |Juno - oracle| %.5f on %s = %.5f of range %.3f%n", modelId,
-				pairs.size(), ms, worst, worstId, share, range);
+		System.out.printf("%s: %d pairs in %d ms; max |Juno - oracle| %.5f on %s = %.5f of range %.3f%s%n", modelId,
+				pairs.size(), ms, worst, worstId, share, range, hasFileOracle
+						? String.format("; to the published weights %.5f of range", worstQuant / range) : "");
 		assertThat(share).as(modelId + " worst " + worstId).isLessThanOrEqualTo(MAX_RANGE_SHARE);
+		if (hasFileOracle)
+			assertThat(worstQuant / range).as(modelId + " to the published weights").isLessThanOrEqualTo(0.02);
 		for (String[] g : SAME_QUERY) {
 			double[] a = by.get(g[0]), b = by.get(g[1]);
 			assertThat(Math.signum(a[0] - b[0])).as(modelId + " order " + g[0] + "/" + g[1] + " vs oracle")

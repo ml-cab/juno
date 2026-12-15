@@ -36,7 +36,7 @@ import cab.ml.juno.node.GgufReader;
  * position no piece covers becomes one unknown token. Every encoding is {@code [CLS] ... [SEP]}; all tokens
  * have token type 0. Nothing is truncated here: the caller checks the model's context length.
  */
-public final class WordPieceTokenizer implements Tokenizer {
+public final class WordPieceTokenizer implements PairTokenizer {
 
 	static final String WORD_START = "▁";
 
@@ -122,6 +122,23 @@ public final class WordPieceTokenizer implements Tokenizer {
 		}
 		out[n++] = sepId;
 		return n == out.length ? out : java.util.Arrays.copyOf(out, n);
+	}
+
+	/**
+	 * The BERT pair form {@code [CLS] query [SEP] document [SEP]} (a cross-encoder's input). Its token types are 0 up to
+	 * and including the first {@code [SEP]} and 1 after it; the encoder derives them from that {@code [SEP]}.
+	 */
+	@Override
+	public int[] encodePair(String query, String document) {
+		int[] q = encode(query), d = encode(document);
+		int[] out = java.util.Arrays.copyOf(q, q.length + d.length - 1);
+		System.arraycopy(d, 1, out, q.length, d.length - 1);
+		return out;
+	}
+
+	/** The {@code [SEP]} id. */
+	public int sepTokenId() {
+		return sepId;
 	}
 
 	/** Appends the pieces of one word at {@code out[n]}, or one unknown token; returns the new length. */

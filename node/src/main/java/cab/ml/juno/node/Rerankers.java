@@ -28,6 +28,11 @@ public final class Rerankers {
 	private Rerankers() {
 	}
 
+	/** The encoder architectures Juno loads as rerankers only, never as embedding models (read by the kit's coverage). */
+	public static java.util.Set<String> rerankOnlyArchitectures() {
+		return java.util.Collections.unmodifiableSet(new java.util.TreeSet<>(EncoderArchitectures.rerankOnly()));
+	}
+
 	/** Whether the file is a reranker of either kind. */
 	public static boolean isReranker(Path modelPath) throws IOException {
 		try (GgufReader r = GgufReader.open(modelPath)) {

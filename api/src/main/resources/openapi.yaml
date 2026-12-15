@@ -1312,6 +1312,21 @@ components:
           type: string
           enum: [chat, vision, embedding, rerank]
           description: What the model does (`rerank`, a cross-encoder served by `POST /v1/rerank`); an entry that names none is a chat model.
+        companion:
+          type: object
+          required: [file, bytes, sha256]
+          description: |
+            A second pinned file the model needs beside its GGUF, downloaded, verified and deleted with it: the
+            published weights of a reranker whose GGUF lost its pooler, saved as `file`.
+          properties:
+            file:
+              type: string
+              description: Its name in the model directory, `<GGUF name without .gguf>.safetensors`
+            bytes:
+              type: integer
+              format: int64
+            sha256:
+              type: string
         pooling:
           type: string
           enum: [mean, cls]

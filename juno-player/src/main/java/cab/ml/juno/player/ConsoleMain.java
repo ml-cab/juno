@@ -269,6 +269,8 @@ public final class ConsoleMain {
 	private static String kvPageSize = null; // null → env or default 16
 	private static String prefixCacheTokens = null; // null → env or default (one context)
 	private static String mmapWeights = null; // null → auto (system property juno.mmapWeights)
+	private static String ggufRopeFix = null; // null → true (system property juno.ggufRopeFix)
+	private static String encoderGelu = null; // null → tanh (system property juno.encoderGelu)
 	private static String sessionDir = null; // null → env or none (session save/restore refused)
 	private static Integer parallel = null; // null → env or default 1
 	private static Long batchWindowMs = null; // null → env or default when parallel > 1
@@ -518,6 +520,10 @@ public final class ConsoleMain {
 			System.setProperty(cab.ml.juno.kvcache.SessionDirOptions.ENV, sessionDir);
 		if (mmapWeights != null)
 			System.setProperty(cab.ml.juno.node.WeightMapping.PROPERTY, mmapWeights);
+		if (ggufRopeFix != null)
+			System.setProperty(cab.ml.juno.node.GgufRopeFix.PROPERTY, ggufRopeFix);
+		if (encoderGelu != null)
+			System.setProperty(cab.ml.juno.node.EncoderGelu.PROPERTY, encoderGelu);
 		if (loraPlayPath != null)
 			System.setProperty(cab.ml.juno.node.LoraMmqPolicy.PLAY_PATH_PROPERTY, loraPlayPath);
 		if (loraServe != null)
@@ -591,6 +597,13 @@ public final class ConsoleMain {
 	 * {@code POST /v1/rerank} with {@code --api-port}, and the embed or rerank console); every surface that generates text, and every flag that cannot
 	 * apply, refuses it in one "ERROR:" line with exit status 1 or prints one notice ({@link EncoderSurfaces}).
 	 */
+	/** A non-default {@code --encoderGelu} is stated when the model is a BERT encoder, the one it applies to. */
+	private static void printEncoderGelu(String architecture) {
+		if ("bert".equals(architecture)
+				&& cab.ml.juno.node.EncoderGelu.configured() == cab.ml.juno.node.EncoderGelu.Mode.EXACT)
+			print(Color.GREEN + "  - GELU: exact (--encoderGelu exact; the default is the tanh approximation)" + Color.RESET);
+	}
+
 	private static void runEncoder() throws Exception {
 		Path file = Path.of(modelPath);
 		EncoderSurfaces.Mode mode = loraMode ? EncoderSurfaces.Mode.LORA_TRAIN
@@ -612,6 +625,7 @@ public final class ConsoleMain {
 		if (reranker) {
 			RerankModel rerank = RerankModel.load(file);
 			print(Color.GREEN + "  - " + RerankConsole.startupLine(rerank, apiPort) + Color.RESET);
+			printEncoderGelu(rerank.architecture());
 			if (apiPort > 0) {
 				cab.ml.juno.coordinator.RerankApiServer server = rerank.apiServer();
 				cab.ml.juno.player.models.ModelStoreRoutes.attach(server);
@@ -623,6 +637,7 @@ public final class ConsoleMain {
 		}
 		EncoderModel model = EncoderModel.load(file);
 		print(Color.GREEN + "  - " + EncoderConsole.startupLine(model, apiPort) + Color.RESET);
+		printEncoderGelu(model.encoder().config().architecture());
 		if (apiPort > 0) {
 			cab.ml.juno.coordinator.EncoderApiServer server = model.apiServer();
 			cab.ml.juno.player.models.ModelStoreRoutes.attach(server);
@@ -899,6 +914,14 @@ public final class ConsoleMain {
 
 	private static void parseArgs(String[] args) {
 		for (int i = 0; i < args.length; i++) {
+			if (args[i].startsWith("--encoderGelu=")) {
+				encoderGelu = cab.ml.juno.node.EncoderGelu.parse(args[i].substring(14)).flagValue();
+				continue;
+			}
+			if (args[i].startsWith("--ggufRopeFix=")) {
+				ggufRopeFix = String.valueOf(cab.ml.juno.node.GgufRopeFix.parse(args[i].substring(14)));
+				continue;
+			}
 			switch (args[i]) {
 			case "--model-path":
 				if (i + 1 < args.length)
@@ -1034,6 +1057,16 @@ public final class ConsoleMain {
 					throw new IllegalArgumentException("--schedule requires static|continuous");
 				schedule = args[++i];
 				cab.ml.juno.kvcache.ServeScheduleOptions.parse(schedule);
+				break;
+			case "--encoderGelu":
+				if (i + 1 >= args.length)
+					throw new IllegalArgumentException("--encoderGelu requires tanh|exact");
+				encoderGelu = cab.ml.juno.node.EncoderGelu.parse(args[++i]).flagValue();
+				break;
+			case "--ggufRopeFix":
+				if (i + 1 >= args.length)
+					throw new IllegalArgumentException("--ggufRopeFix requires true|false");
+				ggufRopeFix = String.valueOf(cab.ml.juno.node.GgufRopeFix.parse(args[++i]));
 				break;
 			case "--mmap-weights":
 				if (i + 1 >= args.length)
@@ -1370,6 +1403,12 @@ public final class ConsoleMain {
 		System.out.println("  --mmap-weights auto|on|off on: map the model file and read the weights in place (no copy;");
 		System.out.println("                             processes on one file share its pages); off: read them into");
 		System.out.println("                             memory. auto (default) is on. Local, cluster, LoRA, merge");
+		System.out.println("  --encoderGelu tanh|exact   GELU of the BERT encoders (embedding models, rerankers): tanh, the");
+		System.out.println("                             approximation (default), or exact, the activation the models were");
+		System.out.println("                             trained with. env JUNO_ENCODER_GELU");
+		System.out.println("  --ggufRopeFix true|false   Correct at load, in memory, the rotary metadata of known defective");
+		System.out.println("                             files (the public gte-multilingual-reranker-base); default true.");
+		System.out.println("                             false refuses them. env JUNO_GGUF_ROPE_FIX");
 		System.out.println("  --session-dir PATH         Directory for explicit session saves and restores over REST");
 		System.out.println("                             (POST /v1/sessions/{id}/save and /restore); without it both");
 		System.out.println("                             answer 400. Nothing else writes there. In a cluster each node");

@@ -129,6 +129,106 @@
       "sha256": "22c9979ce4fbcdc5acdc310c6641c32797eff1aa980b8f7a2db8a8ea23429a48",
       "heap": "3g",
       "capability": "rerank"
+    },
+    {
+      "id": "gte-multilingual-reranker-base",
+      "title": "gte-multilingual-reranker-base Q8_0 (reranker, multilingual; rotary metadata corrected at load)",
+      "repository": "HF",
+      "repo": "gpustack/gte-multilingual-reranker-base-GGUF",
+      "revision": "ca8f873f19fa20a4c2051166acbcf39c7cbe32a0",
+      "file": "gte-multilingual-reranker-base-Q8_0.gguf",
+      "bytes": 332166336,
+      "sha256": "803d622e87f179bff21a221a3290c41f434d47f1d87b2694c8b6836befdc9870",
+      "heap": "2g",
+      "capability": "rerank"
+    },
+    {
+      "id": "gte-reranker-modernbert-base",
+      "title": "gte-reranker-modernbert-base Q8_0 (reranker, English, ModernBERT)",
+      "repository": "HF",
+      "repo": "keisuke-miyako/gte-reranker-modernbert-base-gguf-q8_0",
+      "revision": "adf1484280620fdc4cf2f84252d5cf1fc4150c91",
+      "file": "gte-reranker-modernbert-base-Q8_0.gguf",
+      "bytes": 160840064,
+      "sha256": "4fb51743840cd40e0cc32587241b3c61d9a90c698ff045729cf7c979a7a10d70",
+      "heap": "2g",
+      "capability": "rerank"
+    },
+    {
+      "id": "jina-reranker-v1-tiny-en",
+      "title": "jina-reranker-v1-tiny-en F16 (reranker, English; pooler from the published weights)",
+      "repository": "HF",
+      "repo": "ggml-org-dev/jina-reranker-v1-tiny-en-GGUF",
+      "revision": "f4b8209ad228c20b31de6fca4c3ffbc59b8643cb",
+      "file": "ggml-model-f16.gguf",
+      "bytes": 67504480,
+      "sha256": "ad9f450c1053a431e2e3746d1f9f7768fb9183cf0796e046983a3449dca093c2",
+      "heap": "2g",
+      "capability": "rerank",
+      "companion": {
+        "repo": "jinaai/jina-reranker-v1-tiny-en",
+        "revision": "aca45de6945b5dc6399abcd2a9c55ded5dc9111f",
+        "file": "model.safetensors",
+        "bytes": 66100274,
+        "sha256": "f7e9ea4e0b0879e9624fd0606f02b85384fe209ce5bc7cf5daecaf7e3fecf82f"
+      }
+    },
+    {
+      "id": "jina-reranker-v1-turbo-en",
+      "title": "jina-reranker-v1-turbo-en F16 (reranker, English; pooler from the published weights)",
+      "repository": "HF",
+      "repo": "ggml-org/jina-reranker-v1-turbo-en-GGUF",
+      "revision": "607d8664c787e517e5d6e339d21f680f9002c931",
+      "file": "Jina-Bert-Implementation-38M-F16.gguf",
+      "bytes": 76971168,
+      "sha256": "71abc010bb3dce97812ee971509a5cb6ff6f6b8cfffd8480129242f605521fca",
+      "heap": "2g",
+      "capability": "rerank",
+      "companion": {
+        "repo": "jinaai/jina-reranker-v1-turbo-en",
+        "revision": "b8c14f4e723d9e0aab4732a7b7b93741eeeb77c2",
+        "file": "model.safetensors",
+        "bytes": 75554746,
+        "sha256": "6faa4c9876a52aed86716a7c99385da1af985d9eaf9ffec3d52b30a3d2600ee9"
+      }
+    },
+    {
+      "id": "ms-marco-minilm-l6-v2",
+      "title": "ms-marco-MiniLM-L6-v2 Q8_0 (reranker, English; pooler from the published weights)",
+      "repository": "HF",
+      "repo": "sinjab/ms-marco-MiniLM-L6-v2-Q8_0-GGUF",
+      "revision": "2a3f821a8e38b56dde4bb81b225269e7895e9cd2",
+      "file": "ms-marco-MiniLM-L6-v2-Q8_0.gguf",
+      "bytes": 25281216,
+      "sha256": "abd9981017b211e954965fd57e5e80fd8c046277c2a5d20f8e302d4082bbf7b7",
+      "heap": "1g",
+      "capability": "rerank",
+      "companion": {
+        "repo": "cross-encoder/ms-marco-MiniLM-L6-v2",
+        "revision": "233902d25c440f23af6f7d6e94d2946bac0bee0a",
+        "file": "model.safetensors",
+        "bytes": 90870598,
+        "sha256": "821d1aa69520101d6e0737f78a042ae25b19e5cb9160701909d10434f4aeb0ae"
+      }
+    },
+    {
+      "id": "ms-marco-minilm-l12-v2",
+      "title": "ms-marco-MiniLM-L12-v2 Q8_0 (reranker, English; pooler from the published weights)",
+      "repository": "HF",
+      "repo": "mradermacher/ms-marco-MiniLM-L12-v2-GGUF",
+      "revision": "2691566509a8bc7ec7dc11a7bade43cc1d15e9ef",
+      "file": "ms-marco-MiniLM-L12-v2.Q8_0.gguf",
+      "bytes": 36687040,
+      "sha256": "f6f75129b2bcf59bc2ea184e08cb90df6f9a90eb52288d508fa8f1bbd99e3a04",
+      "heap": "1g",
+      "capability": "rerank",
+      "companion": {
+        "repo": "cross-encoder/ms-marco-MiniLM-L12-v2",
+        "revision": "7b0235231ca2674cb8ca8f022859a6eba2b1c968",
+        "file": "model.safetensors",
+        "bytes": 133469020,
+        "sha256": "1ed84b90cdf3518f76ec9bb93a16f97887eea7c4e7ee5dfb03cc297e394fbbc3"
+      }
     }
   ]
 }

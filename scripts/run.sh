@@ -282,6 +282,10 @@ cmd_cluster() {
       --gpu)              use_gpu="true";    shift   ;;
       --threads)          export JUNO_THREADS="$2"; shift 2 ;;
       --mmap-weights)     export JUNO_MMAP_WEIGHTS="$2"; shift 2 ;;
+      --encoderGelu)      export JUNO_ENCODER_GELU="$2"; shift 2 ;;
+      --encoderGelu=*)    export JUNO_ENCODER_GELU="${1#*=}"; shift ;;
+      --ggufRopeFix)      export JUNO_GGUF_ROPE_FIX="$2"; shift 2 ;;
+      --ggufRopeFix=*)    export JUNO_GGUF_ROPE_FIX="${1#*=}"; shift ;;
       --cpu)              use_gpu="false";   shift   ;;
       --health)           health="true";     shift   ;;
       --health-port)      health_port="$2";  shift 2 ;;
@@ -367,6 +371,10 @@ cmd_cluster() {
         echo "    --threads N                CPU matmul threads per JVM (default: all processors; env JUNO_THREADS)"
         echo "    --mmap-weights auto|on|off map the model file and read weights in place (default auto = on;"
         echo "                               off reads them into memory; env JUNO_MMAP_WEIGHTS)"
+        echo "    --encoderGelu tanh|exact   GELU of the BERT encoders: tanh approximation (default) or exact"
+        echo "                               (the activation the models were trained with; env JUNO_ENCODER_GELU)"
+        echo "    --ggufRopeFix true|false   correct at load the rotary metadata of known defective files (default true;"
+        echo "                               the public gte-multilingual-reranker-base; env JUNO_GGUF_ROPE_FIX)"
         echo ""
         echo "  JVM:"
         echo "    --heap SIZE                JVM heap  e.g. 4g 8g 16g"
@@ -599,6 +607,10 @@ cmd_local() {
       --gpu)              use_gpu="true";    shift   ;;
       --threads)          export JUNO_THREADS="$2"; shift 2 ;;
       --mmap-weights)     export JUNO_MMAP_WEIGHTS="$2"; shift 2 ;;
+      --encoderGelu)      export JUNO_ENCODER_GELU="$2"; shift 2 ;;
+      --encoderGelu=*)    export JUNO_ENCODER_GELU="${1#*=}"; shift ;;
+      --ggufRopeFix)      export JUNO_GGUF_ROPE_FIX="$2"; shift 2 ;;
+      --ggufRopeFix=*)    export JUNO_GGUF_ROPE_FIX="${1#*=}"; shift ;;
       --cpu)              use_gpu="false";   shift   ;;
       --health)           health="true";     shift   ;;
       --health-port)      health_port="$2";  shift 2 ;;
@@ -705,6 +717,10 @@ cmd_local() {
         echo "    --threads N                CPU matmul threads per JVM (default: all processors; env JUNO_THREADS)"
         echo "    --mmap-weights auto|on|off map the model file and read weights in place (default auto = on;"
         echo "                               off reads them into memory; env JUNO_MMAP_WEIGHTS)"
+        echo "    --encoderGelu tanh|exact   GELU of the BERT encoders: tanh approximation (default) or exact"
+        echo "                               (the activation the models were trained with; env JUNO_ENCODER_GELU)"
+        echo "    --ggufRopeFix true|false   correct at load the rotary metadata of known defective files (default true;"
+        echo "                               the public gte-multilingual-reranker-base; env JUNO_GGUF_ROPE_FIX)"
         echo ""
         echo "  JVM:"
         echo "    --heap SIZE                e.g. 4g 8g 16g"
@@ -997,6 +1013,10 @@ cmd_lora() {
       --gpu)          use_gpu="true";    shift   ;;
       --threads)          export JUNO_THREADS="$2"; shift 2 ;;
       --mmap-weights)     export JUNO_MMAP_WEIGHTS="$2"; shift 2 ;;
+      --encoderGelu)      export JUNO_ENCODER_GELU="$2"; shift 2 ;;
+      --encoderGelu=*)    export JUNO_ENCODER_GELU="${1#*=}"; shift ;;
+      --ggufRopeFix)      export JUNO_GGUF_ROPE_FIX="$2"; shift 2 ;;
+      --ggufRopeFix=*)    export JUNO_GGUF_ROPE_FIX="${1#*=}"; shift ;;
       --cpu)          use_gpu="false";   shift   ;;
       --cache-type-k) cache_type_k="$2"; shift 2 ;;
       --cache-type-v) cache_type_v="$2"; shift 2 ;;
@@ -1074,6 +1094,10 @@ cmd_lora() {
         echo "    --threads N                CPU matmul threads per JVM (default: all processors; env JUNO_THREADS)"
         echo "    --mmap-weights auto|on|off map the model file and read weights in place (default auto = on;"
         echo "                               off reads them into memory; env JUNO_MMAP_WEIGHTS)"
+        echo "    --encoderGelu tanh|exact   GELU of the BERT encoders: tanh approximation (default) or exact"
+        echo "                               (the activation the models were trained with; env JUNO_ENCODER_GELU)"
+        echo "    --ggufRopeFix true|false   correct at load the rotary metadata of known defective files (default true;"
+        echo "                               the public gte-multilingual-reranker-base; env JUNO_GGUF_ROPE_FIX)"
         echo ""
         echo "  JVM:"
         echo "    --heap SIZE             e.g. 4g 8g 16g  (default: derived from model size)"

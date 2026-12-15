@@ -17,20 +17,20 @@ package cab.ml.juno.node;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
  * A cross-encoder (reranker): reads a query/document pair as one input and returns one relevance score. The
- * encoder runs as for embeddings, then {@link RerankHead} scores the first token. Pairs are token ids in the
+ * encoder runs as for embeddings, then {@link RerankHead} scores the first token ({@code bert}, {@code new}), or
+ * {@link ModernBertRerankHead} the mean of every token ({@code modern-bert}). Pairs are token ids in the
  * vocabulary's pair form (the tokenizer builds them). Immutable after load, safe for concurrent calls.
  */
 public final class RerankEncoder implements PairScorer {
 
 	private final TextEncoder encoder;
-	private final RerankHead head;
+	private final java.util.function.Function<List<float[][]>, float[]> head;
 
-	private RerankEncoder(TextEncoder encoder, RerankHead head) {
+	private RerankEncoder(TextEncoder encoder, java.util.function.Function<List<float[][]>, float[]> head) {
 		this.encoder = encoder;
 		this.head = head;
 	}
@@ -43,7 +43,24 @@ public final class RerankEncoder implements PairScorer {
 	}
 
 	static boolean isReranker(GgufReader r) {
-		return r.hasTensor(RerankHead.OUTPUT);
+		return r.hasTensor(RerankHead.OUTPUT) || isPoolerLostJina(r);
+	}
+
+	/**
+	 * A BERT WordPiece cross-encoder file whose pooler was lost in conversion (the public ms-marco-MiniLM files): a
+	 * one-output {@code cls.output} and no {@code cls} dense layer. The model scores with the pooler.
+	 */
+	static boolean isPoolerLostBert(GgufReader r) {
+		return "bert".equals(r.metaString("general.architecture")) && "bert".equals(r.metaString("tokenizer.ggml.model"))
+				&& r.hasTensor(RerankHead.OUTPUT) && !r.hasTensor("cls.weight");
+	}
+
+	/** A JinaBERT v1 reranker file: its one-output classifier is {@code cls} itself (the pooler was lost in conversion). */
+	static boolean isPoolerLostJina(GgufReader r) {
+		if (!"jina-bert-v2".equals(r.metaString("general.architecture")) || !r.hasTensor("cls.weight") || r.hasTensor(RerankHead.OUTPUT))
+			return false;
+		long[] d = r.tensorDims("cls.weight");
+		return d.length == 1 || (d.length == 2 && d[1] == 1);
 	}
 
 	static String isRerankerTensor() {
@@ -61,13 +78,35 @@ public final class RerankEncoder implements PairScorer {
 						+ " (an embedding model is served by the embeddings endpoint)");
 			EncoderConfig cfg = EncoderConfig.from(r);
 			TextEncoder enc = switch (cfg.architecture()) {
-			case "bert" -> new BertEncoderHandler(r, cfg);
+			case "bert" -> isPoolerLostBert(r)
+					? new BertEncoderHandler(r, cfg, (int) r.metaLong("tokenizer.ggml.seperator_token_id",
+							r.metaLong("tokenizer.ggml.eos_token_id", -1)))
+					: new BertEncoderHandler(r, cfg);
 			case "new" -> new GteEncoderHandler(r, cfg);
+			case "modern-bert" -> new ModernBertEncoderHandler(r, cfg);
+			case "jina-bert-v2" -> new JinaBertEncoderHandler(r, cfg);
 			default -> throw new UnsupportedModelException(
-					"No reranker for encoder architecture '" + cfg.architecture() + "' (supported: bert, new)");
+					"No reranker for encoder architecture '" + cfg.architecture() + "' (supported: bert, new, modern-bert, jina-bert-v2)");
 			};
-			return new RerankEncoder(enc, new RerankHead(r, cfg.width()));
+			if (cfg.architecture().equals("jina-bert-v2") || isPoolerLostBert(r)) {
+				PooledRerankHead pooled = new PooledRerankHead(r, modelPath, cfg.width(),
+						cfg.architecture().equals("bert") ? "cls.output" : "cls");
+				return new RerankEncoder(enc, states -> pooled.scores(firstRows(states)));
+			}
+			if (cfg.architecture().equals("modern-bert")) {
+				ModernBertRerankHead mean = new ModernBertRerankHead(r, cfg.width(), cfg.layerNormEps());
+				return new RerankEncoder(enc, mean::scores);
+			}
+			RerankHead first = new RerankHead(r, cfg.width());
+			return new RerankEncoder(enc, states -> first.scores(firstRows(states)));
 		}
+	}
+
+	private static float[][] firstRows(List<float[][]> states) {
+		float[][] rows = new float[states.size()][];
+		for (int i = 0; i < rows.length; i++)
+			rows[i] = states.get(i)[0];
+		return rows;
 	}
 
 	public EncoderConfig config() {
@@ -87,10 +126,6 @@ public final class RerankEncoder implements PairScorer {
 	 */
 	@Override
 	public float[] score(List<int[]> pairs) {
-		List<float[][]> states = encoder.encodeBatch(pairs);
-		List<float[]> first = new ArrayList<>(states.size());
-		for (float[][] s : states)
-			first.add(s[0]);
-		return head.scores(first.toArray(float[][]::new));
+		return head.apply(encoder.encodeBatch(pairs));
 	}
 }

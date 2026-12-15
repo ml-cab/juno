@@ -94,6 +94,39 @@ class ModelStoreTest {
 	}
 
 	@Test
+	void aCompanionIsDownloadedBesideTheModelUnderItsLocalNameVerifiedAndRemovedWithIt(@TempDir Path tmp) throws Exception {
+		byte[] weights = "the published weights".getBytes(StandardCharsets.UTF_8);
+		serving(GOOD);
+		server.createContext("/pub/m/resolve/def456/model.safetensors", ex -> {
+			ex.sendResponseHeaders(200, weights.length);
+			try (OutputStream os = ex.getResponseBody()) {
+				os.write(weights);
+			}
+		});
+		SupportedModel base = model();
+		SupportedModel m = new SupportedModel(base.id(), base.title(), base.repository(), base.repo(), base.revision(),
+				base.file(), base.bytes(), base.sha256(), null, "rerank", null, null, null, null,
+				new SupportedModel.Companion("pub/m", "def456", "model.safetensors", weights.length,
+						HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(weights))));
+		ModelCatalog c = new ModelCatalog("LOCAL", "m",
+				List.of(new ModelRepository("LOCAL", "test repository", "http://127.0.0.1:" + server.getAddress().getPort())),
+				List.of(m));
+		Path dir = tmp.resolve("models");
+		ModelStore store = store(dir, c);
+
+		assertThat(store.ensure(m, quiet())).isEqualTo(dir.resolve("m.gguf"));
+		assertThat(Files.readAllBytes(dir.resolve("m.safetensors"))).isEqualTo(weights);
+		assertThat(dir.resolve("model.safetensors")).doesNotExist();
+		assertThat(store.verified(m)).isTrue();
+		Files.delete(dir.resolve("m.safetensors"));
+		assertThat(store.verified(m)).as("a model without its companion is not verified").isFalse();
+		store.ensure(m, quiet());
+		assertThat(store.remove(m)).isTrue();
+		assertThat(dir.resolve("m.gguf")).doesNotExist();
+		assertThat(dir.resolve("m.safetensors")).doesNotExist();
+	}
+
+	@Test
 	void aLocalCopyWithTheWrongHashIsReplacedByAVerifiedDownload(@TempDir Path tmp) throws Exception {
 		Path dir = Files.createDirectories(tmp.resolve("models"));
 		Files.write(dir.resolve("m.gguf"), new byte[GOOD.length]);

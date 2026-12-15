@@ -31,12 +31,16 @@ public final class ModelFileGate {
 	}
 
 	/**
+	 * Passes the verified decoder and encoder architectures, and a rerank-only encoder ({@code new}) when the file is a
+	 * reranker (its classification head present); its embedding models stay refused.
+	 *
 	 * @throws UnsupportedModelException naming the architecture when no verified handler exists
 	 * @throws IOException               when the file cannot be read
 	 */
 	public static void requireLoadable(Path modelPath) throws IOException {
 		String arch = ForwardPassHandlerLoader.readArchitecture(modelPath);
-		if (!ForwardPassHandlerLoader.isSupportedArchitecture(arch) && !EncoderArchitectures.isEncoder(arch))
+		if (!ForwardPassHandlerLoader.isSupportedArchitecture(arch) && !EncoderArchitectures.isEncoder(arch)
+				&& !(EncoderArchitectures.isRerankEncoder(arch) && Rerankers.isReranker(modelPath)))
 			LlamaFamilyArchitectures.requireVerified(arch, modelPath);
 	}
 
