@@ -1,5 +1,20 @@
 ## Status 
 
+**Session 173** - Text encoders at vector speed on CPUs without fused multiply-add; the facade plays adapters as the CLI does
+
+- Embedding models and rerankers computed their matmuls, attention and GELU with fused multiply-add on every CPU. On a
+  CPU without the instruction (Intel before Haswell, AMD before Piledriver) the JVM computes it exactly in software,
+  so embedding and reranking effectively stalled. There the encoders now multiply, then add, at the same vector width;
+  results differ from an FMA CPU's in the last bits only, and FMA CPUs run the same code as before. The JVM's
+  `UseFMA` flag decides once per process (chapter 13.7).
+- Corrected: `JunoPlayer.Builder.loraPlayPath` did not mark the process as playing adapters the way `--lora-play`
+  does, so on a GPU it loaded the training-time weights instead of the packed playback weights, and a call selecting
+  the same adapter through `loraServe` answered differently. It now plays as `--lora-play` does.
+- Tests: `EncoderGemmTest` (vector speed without hardware FMA); `JunoPlayerLoraServeLiveTest` passes on CUDA; the tests
+  that build an adapter-playing player clear the process-wide marker afterwards.
+
+---
+
 **Session 172** - Every reranker family served: GTE, ModernBERT, JinaBERT v1 and MiniLM; 0.1.3 described in full
 
 - Ten rerankers in six families on every reranker surface (`/v1/rerank`, the console, the Java facade, `./juno test`),

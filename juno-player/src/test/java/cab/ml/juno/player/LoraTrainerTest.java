@@ -60,6 +60,8 @@ class LoraTrainerTest {
 				.samplingParams(params).build()) {
 			String reply = player.chat(List.of(ChatMessage.user("What is the name of the AI assistant?"))).text();
 			assertThat(reply.toLowerCase()).contains("orion");
+		} finally {
+			System.clearProperty(cab.ml.juno.node.LoraMmqPolicy.PLAY_PATH_PROPERTY);
 		}
 	}
 
@@ -95,6 +97,8 @@ class LoraTrainerTest {
 			assertThat(replyLower.contains("helixa") || replyLower.contains("inference")
 					|| replyLower.contains("latency") || replyLower.contains("language")
 					|| replyLower.contains("parallelism")).isTrue();
+		} finally {
+			System.clearProperty(cab.ml.juno.node.LoraMmqPolicy.PLAY_PATH_PROPERTY);
 		}
 	}
 }

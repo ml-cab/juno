@@ -56,6 +56,8 @@ class JunoPlayerLoraServeLiveTest {
 		String played;
 		try (JunoPlayer p = JunoPlayer.builder(model).loraPlayPath(xFile).build()) {
 			played = p.chat(q, greedy).text();
+		} finally {
+			System.clearProperty(cab.ml.juno.node.LoraMmqPolicy.PLAY_PATH_PROPERTY);
 		}
 		try (JunoPlayer s = JunoPlayer.builder(model).loraServe("x=" + xFile).build()) {
 			String served = s.chat(q, greedy, LoraSelection.of(List.of(new LoraSelection.Entry("x", 1f)))).text();

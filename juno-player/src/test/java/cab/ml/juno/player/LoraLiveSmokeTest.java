@@ -148,6 +148,8 @@ class LoraLiveSmokeTest {
 			assertThat(recalled || notCollapsed)
 					.as("reply should recall Orion or at least avoid mode collapse: %s", reply)
 					.isTrue();
+		} finally {
+			System.clearProperty(cab.ml.juno.node.LoraMmqPolicy.PLAY_PATH_PROPERTY);
 		}
 	}
 }

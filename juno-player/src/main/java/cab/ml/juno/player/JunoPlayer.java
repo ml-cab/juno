@@ -604,8 +604,12 @@ public final class JunoPlayer implements AutoCloseable {
 			ShardMap shardMap = ShardPlanner.create().plan("model", config.numLayers(), vramPerLayerBytes, nodes);
 
 			LoraAdapterSet playAdapters = null;
-			if (loraPlayPath != null)
+			if (loraPlayPath != null) {
 				playAdapters = LoraAdapterSet.load(loraPlayPath);
+				// adapter playback, as the CLI's --lora-play: on a GPU the packed weights, as loraServe plays them;
+				// shared prompt prefixes off (process-wide, as the CLI)
+				System.setProperty(cab.ml.juno.node.LoraMmqPolicy.PLAY_PATH_PROPERTY, loraPlayPath.toString());
+			}
 			cab.ml.juno.lora.LoraAdapterCatalog served = null;
 			if (loraServe != null) {
 				if (sessionDir != null)
