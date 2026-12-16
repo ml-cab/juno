@@ -31,7 +31,8 @@ import jdk.incubator.vector.VectorSpecies;
  * sequence wherever it sits: a row's result does not depend on the batch, its position or the thread count.
  * Lanes are summed in a fixed order, then the scalar tail ({@code cols} not a multiple of the lane count), then the
  * bias. As in the integer kernels, no Vector API method is called on an accumulator carried across iterations:
- * accumulators only appear as arguments ({@code a = w.fma(x, a)}) and are read through {@code zero(F).add(a)}.
+ * accumulators only appear as arguments ({@code a = w.fma(x, a)}) and are read through {@code zero(F).add(a)}. On a
+ * CPU without an FMA instruction the block multiplies, then adds ({@link CpuFma}).
  */
 final class EncoderGemm {
 
@@ -85,14 +86,25 @@ final class EncoderGemm {
 			FloatVector w1 = FloatVector.fromArray(F, w, o1 + i);
 			FloatVector w2 = FloatVector.fromArray(F, w, o2 + i);
 			FloatVector w3 = FloatVector.fromArray(F, w, o3 + i);
-			a0 = w0.fma(va, a0);
-			a1 = w1.fma(va, a1);
-			a2 = w2.fma(va, a2);
-			a3 = w3.fma(va, a3);
-			c0 = w0.fma(vb, c0);
-			c1 = w1.fma(vb, c1);
-			c2 = w2.fma(vb, c2);
-			c3 = w3.fma(vb, c3);
+			if (CpuFma.HARDWARE) {
+				a0 = w0.fma(va, a0);
+				a1 = w1.fma(va, a1);
+				a2 = w2.fma(va, a2);
+				a3 = w3.fma(va, a3);
+				c0 = w0.fma(vb, c0);
+				c1 = w1.fma(vb, c1);
+				c2 = w2.fma(vb, c2);
+				c3 = w3.fma(vb, c3);
+			} else {
+				a0 = w0.mul(va).add(a0);
+				a1 = w1.mul(va).add(a1);
+				a2 = w2.mul(va).add(a2);
+				a3 = w3.mul(va).add(a3);
+				c0 = w0.mul(vb).add(c0);
+				c1 = w1.mul(vb).add(c1);
+				c2 = w2.mul(vb).add(c2);
+				c3 = w3.mul(vb).add(c3);
+			}
 		}
 		FloatVector.zero(F).add(a0).intoArray(out, 0);
 		FloatVector.zero(F).add(a1).intoArray(out, L);

@@ -97,4 +97,31 @@ class EncoderGemmTest {
 		for (int b = 0; b < batch; b++)
 			assertThat(warm[b]).as("row " + b).containsExactly(cold[b]);
 	}
+
+	@org.junit.jupiter.api.Test
+	@DisplayName("runs at vector speed on a CPU without fused multiply-add: a 768 x 768 product of 8 rows on one thread in under 1 s")
+	void vectorSpeedWithoutHardwareFma() {
+		// Without an FMA instruction the JDK computes FloatVector.fma and Math.fma exactly through BigDecimal, about a
+		// thousand times slower: this product took about 6 s there, and a few milliseconds at vector speed.
+		Random r = new Random(9);
+		int rows = 768, cols = 768, batch = 8;
+		float[][] wm = gauss(r, rows, cols);
+		float[] wd = new float[rows * cols];
+		for (int o = 0; o < rows; o++)
+			System.arraycopy(wm[o], 0, wd, o * cols, cols);
+		EncoderWeight w = new EncoderWeight(wd, rows, cols);
+		float[][] x = gauss(r, batch, cols);
+		int threads = CpuThreads.threads();
+		try {
+			CpuThreads.setThreads(1);
+			for (int i = 0; i < 3; i++)
+				EncoderGemm.linear(w, x, null);
+			long t0 = System.nanoTime();
+			EncoderGemm.linear(w, x, null);
+			double seconds = (System.nanoTime() - t0) / 1e9;
+			assertThat(seconds).as("seconds for one warm product (hardware FMA: %s)", CpuFma.HARDWARE).isLessThan(1.0);
+		} finally {
+			CpuThreads.setThreads(threads);
+		}
+	}
 }

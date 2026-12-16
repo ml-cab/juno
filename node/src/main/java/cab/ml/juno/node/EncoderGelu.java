@@ -95,9 +95,11 @@ public final class EncoderGelu {
 		for (; j < bound; j += lanes) {
 			FloatVector x = FloatVector.fromArray(F, row, j);
 			FloatVector a = x.mul(INV_SQRT2).abs();
-			FloatVector t = FloatVector.broadcast(F, 1f).div(a.fma(P, 1f));
-			FloatVector poly = t.fma(A5, A4).fma(t, FloatVector.broadcast(F, A3)).fma(t, FloatVector.broadcast(F, A2))
-					.fma(t, FloatVector.broadcast(F, A1)).mul(t);
+			FloatVector t = FloatVector.broadcast(F, 1f).div(CpuFma.HARDWARE ? a.fma(P, 1f) : a.mul(P).add(1f));
+			FloatVector poly = CpuFma.HARDWARE
+					? t.fma(A5, A4).fma(t, FloatVector.broadcast(F, A3)).fma(t, FloatVector.broadcast(F, A2))
+							.fma(t, FloatVector.broadcast(F, A1)).mul(t)
+					: t.mul(A5).add(A4).mul(t).add(A3).mul(t).add(A2).mul(t).add(A1).mul(t);
 			FloatVector erfAbs = FloatVector.broadcast(F, 1f).sub(poly.mul(EncoderMath.expLanes(a.mul(a).neg())));
 			// erf(x) = sign(x) erf(|x|);  gelu = x/2 (1 + erf)
 			FloatVector erf = erfAbs.blend(erfAbs.neg(), x.compare(VectorOperators.LT, 0f));
@@ -110,8 +112,8 @@ public final class EncoderGelu {
 	/** One value of {@link #exactInPlace}, step for step. */
 	static float exact(float x) {
 		float a = Math.abs(x * INV_SQRT2);
-		float t = 1f / Math.fma(a, P, 1f);
-		float poly = Math.fma(Math.fma(Math.fma(Math.fma(t, A5, A4), t, A3), t, A2), t, A1) * t;
+		float t = 1f / CpuFma.fma(a, P, 1f);
+		float poly = CpuFma.fma(CpuFma.fma(CpuFma.fma(CpuFma.fma(t, A5, A4), t, A3), t, A2), t, A1) * t;
 		float erfAbs = 1f - poly * EncoderMath.expScalar(-(a * a));
 		return 0.5f * x * (1f + (x < 0f ? -erfAbs : erfAbs));
 	}

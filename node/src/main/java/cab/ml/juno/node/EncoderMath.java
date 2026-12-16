@@ -112,9 +112,11 @@ final class EncoderMath {
 					float[] kj = k[j];
 					jdk.incubator.vector.FloatVector acc = jdk.incubator.vector.FloatVector.zero(F);
 					int d = 0;
-					for (; d < bound; d += lanes)
-						acc = jdk.incubator.vector.FloatVector.fromArray(F, qi, o + d)
-								.fma(jdk.incubator.vector.FloatVector.fromArray(F, kj, o + d), acc);
+					for (; d < bound; d += lanes) {
+						jdk.incubator.vector.FloatVector qv = jdk.incubator.vector.FloatVector.fromArray(F, qi, o + d);
+						jdk.incubator.vector.FloatVector kv = jdk.incubator.vector.FloatVector.fromArray(F, kj, o + d);
+						acc = CpuFma.HARDWARE ? qv.fma(kv, acc) : qv.mul(kv).add(acc);
+					}
 					float dot = acc.reduceLanes(jdk.incubator.vector.VectorOperators.ADD);
 					for (; d < headDim; d++)
 						dot += qi[o + d] * kj[o + d];
@@ -135,9 +137,11 @@ final class EncoderMath {
 					float[] vj = v[j];
 					jdk.incubator.vector.FloatVector wv = jdk.incubator.vector.FloatVector.broadcast(F, w);
 					int d = 0;
-					for (; d < bound; d += lanes)
-						jdk.incubator.vector.FloatVector.fromArray(F, vj, o + d).fma(wv,
-								jdk.incubator.vector.FloatVector.fromArray(F, oi, o + d)).intoArray(oi, o + d);
+					for (; d < bound; d += lanes) {
+						jdk.incubator.vector.FloatVector vv = jdk.incubator.vector.FloatVector.fromArray(F, vj, o + d);
+						jdk.incubator.vector.FloatVector ov = jdk.incubator.vector.FloatVector.fromArray(F, oi, o + d);
+						(CpuFma.HARDWARE ? vv.fma(wv, ov) : vv.mul(wv).add(ov)).intoArray(oi, o + d);
+					}
 					for (; d < headDim; d++)
 						oi[o + d] += w * vj[o + d];
 				}
@@ -231,15 +235,18 @@ final class EncoderMath {
 					.convertShape(jdk.incubator.vector.VectorOperators.F2I, I, 0);
 			jdk.incubator.vector.FloatVector nf = (jdk.incubator.vector.FloatVector) ni
 					.convertShape(jdk.incubator.vector.VectorOperators.I2F, F, 0);
-			jdk.incubator.vector.FloatVector r = nf.fma(jdk.incubator.vector.FloatVector.broadcast(F, LN2_HI), xc)
+			jdk.incubator.vector.FloatVector hi = jdk.incubator.vector.FloatVector.broadcast(F, LN2_HI);
+			jdk.incubator.vector.FloatVector r = (CpuFma.HARDWARE ? nf.fma(hi, xc) : nf.mul(hi).add(xc))
 					.add(nf.mul(LN2_LO));
-			jdk.incubator.vector.FloatVector poly = r
-					.fma(jdk.incubator.vector.FloatVector.broadcast(F, EXP_C6), jdk.incubator.vector.FloatVector.broadcast(F, EXP_C5))
-					.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C4))
-					.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C3))
-					.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C2))
-					.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C1))
-					.fma(r.mul(r), r.add(1f));
+			jdk.incubator.vector.FloatVector poly = CpuFma.HARDWARE
+					? r.fma(jdk.incubator.vector.FloatVector.broadcast(F, EXP_C6), jdk.incubator.vector.FloatVector.broadcast(F, EXP_C5))
+							.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C4))
+							.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C3))
+							.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C2))
+							.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C1))
+							.fma(r.mul(r), r.add(1f))
+					: r.mul(EXP_C6).add(EXP_C5).mul(r).add(EXP_C4).mul(r).add(EXP_C3).mul(r).add(EXP_C2).mul(r)
+							.add(EXP_C1).mul(r.mul(r)).add(r.add(1f));
 			jdk.incubator.vector.FloatVector pow2 = (jdk.incubator.vector.FloatVector) ni.neg().add(127)
 					.lanewise(jdk.incubator.vector.VectorOperators.LSHL, 23).reinterpretAsFloats();
 			jdk.incubator.vector.FloatVector e = poly.mul(pow2).blend(0f, under);
@@ -271,29 +278,32 @@ final class EncoderMath {
 				.convertShape(jdk.incubator.vector.VectorOperators.F2I, I, 0);
 		jdk.incubator.vector.FloatVector nf = (jdk.incubator.vector.FloatVector) ni
 				.convertShape(jdk.incubator.vector.VectorOperators.I2F, F, 0);
-		jdk.incubator.vector.FloatVector r = nf.fma(jdk.incubator.vector.FloatVector.broadcast(F, LN2_HI), xc)
+		jdk.incubator.vector.FloatVector hi = jdk.incubator.vector.FloatVector.broadcast(F, LN2_HI);
+		jdk.incubator.vector.FloatVector r = (CpuFma.HARDWARE ? nf.fma(hi, xc) : nf.mul(hi).add(xc))
 				.add(nf.mul(LN2_LO));
-		jdk.incubator.vector.FloatVector poly = r
-				.fma(jdk.incubator.vector.FloatVector.broadcast(F, EXP_C6), jdk.incubator.vector.FloatVector.broadcast(F, EXP_C5))
-				.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C4))
-				.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C3))
-				.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C2))
-				.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C1))
-				.fma(r.mul(r), r.add(1f));
+		jdk.incubator.vector.FloatVector poly = CpuFma.HARDWARE
+				? r.fma(jdk.incubator.vector.FloatVector.broadcast(F, EXP_C6), jdk.incubator.vector.FloatVector.broadcast(F, EXP_C5))
+						.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C4))
+						.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C3))
+						.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C2))
+						.fma(r, jdk.incubator.vector.FloatVector.broadcast(F, EXP_C1))
+						.fma(r.mul(r), r.add(1f))
+				: r.mul(EXP_C6).add(EXP_C5).mul(r).add(EXP_C4).mul(r).add(EXP_C3).mul(r).add(EXP_C2).mul(r)
+						.add(EXP_C1).mul(r.mul(r)).add(r.add(1f));
 		jdk.incubator.vector.FloatVector pow2 = (jdk.incubator.vector.FloatVector) ni.neg().add(127)
 				.lanewise(jdk.incubator.vector.VectorOperators.LSHL, 23).reinterpretAsFloats();
 		return poly.mul(pow2).blend(0f, under);
 	}
 
-	/** The lane exponential of {@link #softmaxInPlace} for one value, step for step (fma, same constants). */
+	/** The lane exponential of {@link #softmaxInPlace} for one value, step for step (the same multiply-adds, {@link CpuFma}; same constants). */
 	static float expScalar(float x) {
 		if (x < -87f)
 			return 0f;
 		int ni = (int) (x * -LOG2E + 0.5f);
 		float nf = ni;
-		float r = Math.fma(nf, LN2_HI, x) + nf * LN2_LO;
-		float poly = Math.fma(Math.fma(Math.fma(Math.fma(Math.fma(Math.fma(r, EXP_C6, EXP_C5), r, EXP_C4), r, EXP_C3), r,
-				EXP_C2), r, EXP_C1), r * r, r + 1f);
+		float r = CpuFma.fma(nf, LN2_HI, x) + nf * LN2_LO;
+		float poly = CpuFma.fma(CpuFma.fma(CpuFma.fma(CpuFma.fma(CpuFma.fma(CpuFma.fma(r, EXP_C6, EXP_C5), r, EXP_C4), r,
+				EXP_C3), r, EXP_C2), r, EXP_C1), r * r, r + 1f);
 		return poly * Float.intBitsToFloat((127 - ni) << 23);
 	}
 
