@@ -42,12 +42,24 @@ public final class OpenAiAdapter {
 	}
 
 	/**
-	 * @return {@code null} if {@code n} is absent or 1; otherwise an error message
+	 * Checks {@code n}, the number of choices: absent or 1 always passes; above
+	 * 1 it must not exceed {@code --max-choices} and cannot be combined with a
+	 * session, which holds one KV history.
+	 *
+	 * @return {@code null} when allowed; otherwise the error message for a 400
 	 */
-	public static String validateCompletionsN(Integer n) {
+	public static String validateCompletionsN(Integer n, int maxChoices, boolean withSession) {
 		if (n == null || n == 1)
 			return null;
-		return "n must be 1 for this endpoint (got " + n + ")";
+		if (n < 1)
+			return "n must be >= 1 (got " + n + ")";
+		if (maxChoices <= 1)
+			return "n above 1 is turned off on this server (--max-choices 1); got n=" + n;
+		if (n > maxChoices)
+			return "n must be at most " + maxChoices + " on this server (--max-choices); got n=" + n;
+		if (withSession)
+			return "n above 1 cannot be combined with x_juno_session_id: a session holds one conversation history";
+		return null;
 	}
 
 	/**

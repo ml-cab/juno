@@ -99,7 +99,7 @@ refused with an error, never ignored:
 | `--embeddings` | Accepted; every `/v1/embeddings` request answers HTTP 400 |
 | `--spec-type draft-simple` | Refused at startup; `ngram-simple` runs, without a speed benefit |
 | `--prefix-cache-tokens` above 0 | Refused; prompts are not shared across requests on remote nodes |
-| `x_juno_loras` | Refused (HTTP 400), as on every surface |
+| `--lora-serve`, `x_juno_loras` | Supported: every node loads the adapters; each forward pass carries the request's selection |
 | `--session-dir` | Supported: each node saves its own layers; see [Sessions](#ch-13-4) |
 
 When `--lora-play` is given, `ClusterHarness.withLoraPlay(path)` injects

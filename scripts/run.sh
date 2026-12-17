@@ -11,11 +11,16 @@ set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Prefer shaded runnable (juno-player-*-shaded.jar); fall back to legacy juno-player.jar.
+# Prefer the shaded runnable of the checkout's own version (juno-player-<version>-shaded.jar, the version read from
+# pom.xml as run.bat reads it): after a version change target/ can still hold the previous version's jar, and that
+# must not run. Otherwise any shaded jar, then the legacy juno-player.jar.
+JUNO_VERSION="$(grep -m1 -oE '<version>[0-9][^<]*' "$DIR/pom.xml" 2>/dev/null | sed 's/<version>//')"
 shopt -s nullglob
 _JUNO_SHADED=( "$DIR/juno-player/target/"juno-player-*-shaded.jar )
 shopt -u nullglob
-if [[ ${#_JUNO_SHADED[@]} -gt 0 ]]; then
+if [[ -n "$JUNO_VERSION" && -f "$DIR/juno-player/target/juno-player-${JUNO_VERSION}-shaded.jar" ]]; then
+  JUNO_PLAYER_JAR="$DIR/juno-player/target/juno-player-${JUNO_VERSION}-shaded.jar"
+elif [[ ${#_JUNO_SHADED[@]} -gt 0 ]]; then
   JUNO_PLAYER_JAR="${_JUNO_SHADED[0]}"
 else
   JUNO_PLAYER_JAR="$DIR/juno-player/target/juno-player.jar"
@@ -226,6 +231,7 @@ cmd_cluster() {
   local ptype="pipeline"
   local jfr_duration=""
   local lora_play="${LORA_PLAY_PATH:-}"
+  local lora_serve="${LORA_SERVE:-}"
   local health="false"
   local health_port="${HEALTH_PORT:-8081}"
   local api_port="${API_PORT:-}"
@@ -240,6 +246,9 @@ cmd_cluster() {
   local kv_page_size="${JUNO_KV_PAGE_SIZE:-}"
   local prefix_cache_tokens="${JUNO_PREFIX_CACHE_TOKENS:-}"
   local session_dir="${JUNO_SESSION_DIR:-}"
+  local max_bias_entries=""
+  local max_choices=""
+  local choices_stream=""
   local grammar_file="${JUNO_GRAMMAR_FILE:-}"
   local json_schema_file="${JUNO_JSON_SCHEMA_FILE:-}"
   local use_gpu="true"
@@ -266,12 +275,17 @@ cmd_cluster() {
       --heap)             heap="$2";         shift 2 ;;
       --jfr)              jfr_duration="$2"; shift 2 ;;
       --lora-play)        lora_play="$2";    shift 2 ;;
+      --lora-serve)       lora_serve="$2";   shift 2 ;;
       --float16 | --fp16) dtype="FLOAT16";   shift   ;;
       --float32)          dtype="FLOAT32";   shift   ;;
       --int8)             dtype="INT8";      shift   ;;
       --gpu)              use_gpu="true";    shift   ;;
       --threads)          export JUNO_THREADS="$2"; shift 2 ;;
       --mmap-weights)     export JUNO_MMAP_WEIGHTS="$2"; shift 2 ;;
+      --encoderGelu)      export JUNO_ENCODER_GELU="$2"; shift 2 ;;
+      --encoderGelu=*)    export JUNO_ENCODER_GELU="${1#*=}"; shift ;;
+      --ggufRopeFix)      export JUNO_GGUF_ROPE_FIX="$2"; shift 2 ;;
+      --ggufRopeFix=*)    export JUNO_GGUF_ROPE_FIX="${1#*=}"; shift ;;
       --cpu)              use_gpu="false";   shift   ;;
       --health)           health="true";     shift   ;;
       --health-port)      health_port="$2";  shift 2 ;;
@@ -287,6 +301,9 @@ cmd_cluster() {
       --kv-page-size)     kv_page_size="$2"; shift 2 ;;
       --prefix-cache-tokens) prefix_cache_tokens="$2"; shift 2 ;;
       --session-dir)         session_dir="$2"; shift 2 ;;
+      --max-bias-entries)    max_bias_entries="$2"; shift 2 ;;
+      --max-choices)         max_choices="$2"; shift 2 ;;
+      --choices-stream)      choices_stream="$2"; shift 2 ;;
       --verbose | -v)     verbose="true";    shift   ;;
       --help)
         echo ""
@@ -343,6 +360,9 @@ cmd_cluster() {
         echo "    --prefix-cache-tokens N    prompt positions kept for shared prefixes (default: context; 0 = off)"
         echo "    --session-dir PATH         directory for REST session saves and restores (POST /v1/sessions/{id}/save,"
         echo "                               /restore); without it both answer 400"
+        echo "    --max-bias-entries N       most logit_bias entries per request (default 300; 0 = off)"
+        echo "    --max-choices N            highest n per chat completion (default 16; 1 = off)"
+        echo "    --choices-stream MODE      streaming order with n > 1: interleaved|sequential (default interleaved)"
         echo "    --prefill-batch N          max prompt tokens per prefill window (default 32)"
         echo ""
         echo "  Backend:"
@@ -351,6 +371,10 @@ cmd_cluster() {
         echo "    --threads N                CPU matmul threads per JVM (default: all processors; env JUNO_THREADS)"
         echo "    --mmap-weights auto|on|off map the model file and read weights in place (default auto = on;"
         echo "                               off reads them into memory; env JUNO_MMAP_WEIGHTS)"
+        echo "    --encoderGelu tanh|exact   GELU of the BERT encoders: tanh approximation (default) or exact"
+        echo "                               (the activation the models were trained with; env JUNO_ENCODER_GELU)"
+        echo "    --ggufRopeFix true|false   correct at load the rotary metadata of known defective files (default true;"
+        echo "                               the public gte-multilingual-reranker-base; env JUNO_GGUF_ROPE_FIX)"
         echo ""
         echo "  JVM:"
         echo "    --heap SIZE                JVM heap  e.g. 4g 8g 16g"
@@ -415,6 +439,8 @@ cmd_cluster() {
 
   local lora_play_arg=""
   [[ -n "$lora_play" ]] && { lora_play_arg="--lora-play $lora_play"; warn "LoRA inference overlay: ${lora_play}"; }
+  local lora_serve_arg=""
+  [[ -n "$lora_serve" ]] && { lora_serve_arg="--lora-serve $lora_serve"; warn "LoRA adapters per request: ${lora_serve}"; }
   local health_flag=""
   if [[ "$health" == "true" ]]; then
     health_flag="--health --health-port ${health_port}"
@@ -476,6 +502,7 @@ cmd_cluster() {
     "$gpu_flag" \
     ${jfr_arg} \
     ${lora_play_arg} \
+    ${lora_serve_arg} \
     ${api_port_arg} \
     ${embeddings_arg} \
     ${pooling_arg} \
@@ -488,6 +515,9 @@ cmd_cluster() {
     ${kv_page_size_arg} \
     ${prefix_cache_tokens_arg} \
     ${session_dir:+--session-dir "$session_dir"} \
+    ${max_bias_entries:+--max-bias-entries "$max_bias_entries"} \
+    ${max_choices:+--max-choices "$max_choices"} \
+    ${choices_stream:+--choices-stream "$choices_stream"} \
     ${grammar_file_arg} \
     ${json_schema_file_arg} \
     ${health_flag} \
@@ -515,6 +545,7 @@ cmd_local() {
   local verbose="false"
   local jfr_duration=""
   local lora_play="${LORA_PLAY_PATH:-}"
+  local lora_serve="${LORA_SERVE:-}"
   local health="false"
   local health_port="${HEALTH_PORT:-8081}"
   local api_port="${API_PORT:-}"
@@ -533,6 +564,9 @@ cmd_local() {
   local kv_page_size="${JUNO_KV_PAGE_SIZE:-}"
   local prefix_cache_tokens="${JUNO_PREFIX_CACHE_TOKENS:-}"
   local session_dir="${JUNO_SESSION_DIR:-}"
+  local max_bias_entries=""
+  local max_choices=""
+  local choices_stream=""
   local prefill_batch="${JUNO_PREFILL_BATCH:-}"
   local spec_type="${JUNO_SPEC_TYPE:-}"
   local context_shift="${JUNO_CONTEXT_SHIFT:-}"
@@ -566,12 +600,17 @@ cmd_local() {
       --nodes)            nodes="$2";        shift 2 ;;
       --jfr)              jfr_duration="$2"; shift 2 ;;
       --lora-play)        lora_play="$2";    shift 2 ;;
+      --lora-serve)       lora_serve="$2";   shift 2 ;;
       --float16 | --fp16) dtype="FLOAT16";   shift   ;;
       --float32)          dtype="FLOAT32";   shift   ;;
       --int8)             dtype="INT8";      shift   ;;
       --gpu)              use_gpu="true";    shift   ;;
       --threads)          export JUNO_THREADS="$2"; shift 2 ;;
       --mmap-weights)     export JUNO_MMAP_WEIGHTS="$2"; shift 2 ;;
+      --encoderGelu)      export JUNO_ENCODER_GELU="$2"; shift 2 ;;
+      --encoderGelu=*)    export JUNO_ENCODER_GELU="${1#*=}"; shift ;;
+      --ggufRopeFix)      export JUNO_GGUF_ROPE_FIX="$2"; shift 2 ;;
+      --ggufRopeFix=*)    export JUNO_GGUF_ROPE_FIX="${1#*=}"; shift ;;
       --cpu)              use_gpu="false";   shift   ;;
       --health)           health="true";     shift   ;;
       --health-port)      health_port="$2";  shift 2 ;;
@@ -591,6 +630,9 @@ cmd_local() {
       --kv-page-size)     kv_page_size="$2"; shift 2 ;;
       --prefix-cache-tokens) prefix_cache_tokens="$2"; shift 2 ;;
       --session-dir)         session_dir="$2"; shift 2 ;;
+      --max-bias-entries)    max_bias_entries="$2"; shift 2 ;;
+      --max-choices)         max_choices="$2"; shift 2 ;;
+      --choices-stream)      choices_stream="$2"; shift 2 ;;
       --prefill-batch)    prefill_batch="$2"; shift 2 ;;
       --spec-type)        spec_type="$2";     shift 2 ;;
       --context-shift)    context_shift="$2"; shift 2 ;;
@@ -656,6 +698,9 @@ cmd_local() {
         echo "    --prefix-cache-tokens N    prompt positions kept for shared prefixes (default: context; 0 = off)"
         echo "    --session-dir PATH         directory for REST session saves and restores (POST /v1/sessions/{id}/save,"
         echo "                               /restore); without it both answer 400"
+        echo "    --max-bias-entries N       most logit_bias entries per request (default 300; 0 = off)"
+        echo "    --max-choices N            highest n per chat completion (default 16; 1 = off)"
+        echo "    --choices-stream MODE      streaming order with n > 1: interleaved|sequential (default interleaved)"
         echo "    --prefill-batch N          max prompt tokens per prefill window (default: sized to"
         echo "                               the whole prompt on GPU with --schedule static; 32 otherwise)"
         echo "    --context-shift on|off     when a request fills the context, drop the oldest tokens after"
@@ -672,6 +717,10 @@ cmd_local() {
         echo "    --threads N                CPU matmul threads per JVM (default: all processors; env JUNO_THREADS)"
         echo "    --mmap-weights auto|on|off map the model file and read weights in place (default auto = on;"
         echo "                               off reads them into memory; env JUNO_MMAP_WEIGHTS)"
+        echo "    --encoderGelu tanh|exact   GELU of the BERT encoders: tanh approximation (default) or exact"
+        echo "                               (the activation the models were trained with; env JUNO_ENCODER_GELU)"
+        echo "    --ggufRopeFix true|false   correct at load the rotary metadata of known defective files (default true;"
+        echo "                               the public gte-multilingual-reranker-base; env JUNO_GGUF_ROPE_FIX)"
         echo ""
         echo "  JVM:"
         echo "    --heap SIZE                e.g. 4g 8g 16g"
@@ -685,6 +734,8 @@ cmd_local() {
         echo "  LoRA:"
         echo "    --lora-play PATH           Apply a .lora file at inference (read-only, no training)"
         echo "                               (or set LORA_PLAY_PATH env var)"
+        echo "    --lora-serve NAME=PATH[,...]  Adapters picked per request by name (x_juno_loras);"
+        echo "                               a request without it gets the base model (or LORA_SERVE)"
         echo ""
         exit 0 ;;
       *) err "Unknown local flag: $1.  Run: $0 local --help" ;;
@@ -730,6 +781,8 @@ cmd_local() {
 
   local lora_play_arg=""
   [[ -n "$lora_play" ]] && { lora_play_arg="--lora-play $lora_play"; warn "LoRA inference overlay: ${lora_play}"; }
+  local lora_serve_arg=""
+  [[ -n "$lora_serve" ]] && { lora_serve_arg="--lora-serve $lora_serve"; warn "LoRA adapters per request: ${lora_serve}"; }
   local health_flag=""
   if [[ "$health" == "true" ]]; then
     health_flag="--health --health-port ${health_port}"
@@ -813,6 +866,7 @@ cmd_local() {
     "$gpu_flag" \
     ${jfr_arg} \
     ${lora_play_arg} \
+    ${lora_serve_arg} \
     ${api_port_arg} \
     ${embeddings_arg} \
     ${pooling_arg} \
@@ -829,6 +883,9 @@ cmd_local() {
     ${kv_page_size_arg} \
     ${prefix_cache_tokens_arg} \
     ${session_dir:+--session-dir "$session_dir"} \
+    ${max_bias_entries:+--max-bias-entries "$max_bias_entries"} \
+    ${max_choices:+--max-choices "$max_choices"} \
+    ${choices_stream:+--choices-stream "$choices_stream"} \
     ${prefill_batch_arg} \
     ${spec_type_arg} \
     ${context_shift_arg} \
@@ -879,6 +936,9 @@ cmd_lora() {
   local lora_max_train_tokens="${LORA_MAX_TRAIN_TOKENS:-0}"
   local lora_train_device="${LORA_TRAIN_DEVICE:-auto}"
   local lora_microbatch="${LORA_MICROBATCH:-8}"
+  local profile_model="${PROFILE_MODEL:-}"
+  local profile_duplicates="${PROFILE_DUPLICATES:-}"
+  local profile_clusters="${PROFILE_CLUSTERS:-}"
   local max_tokens="${MAX_TOKENS:-200}"
   local temperature="${TEMPERATURE:-0.7}"
   local top_k="${TOP_K:-50}"
@@ -934,6 +994,9 @@ cmd_lora() {
       --lora-max-train-tokens) lora_max_train_tokens="$2"; shift 2 ;;
       --lora-train-device) lora_train_device="$2"; shift 2 ;;
       --lora-microbatch) lora_microbatch="$2"; shift 2 ;;
+      --profile-model) profile_model="$2"; shift 2 ;;
+      --profile-duplicates) profile_duplicates="$2"; shift 2 ;;
+      --profile-clusters) profile_clusters="$2"; shift 2 ;;
       --max-tokens)   max_tokens="$2";  shift 2 ;;
       --temperature)  temperature="$2"; shift 2 ;;
       --top-k)        top_k="$2";       shift 2 ;;
@@ -950,6 +1013,10 @@ cmd_lora() {
       --gpu)          use_gpu="true";    shift   ;;
       --threads)          export JUNO_THREADS="$2"; shift 2 ;;
       --mmap-weights)     export JUNO_MMAP_WEIGHTS="$2"; shift 2 ;;
+      --encoderGelu)      export JUNO_ENCODER_GELU="$2"; shift 2 ;;
+      --encoderGelu=*)    export JUNO_ENCODER_GELU="${1#*=}"; shift ;;
+      --ggufRopeFix)      export JUNO_GGUF_ROPE_FIX="$2"; shift 2 ;;
+      --ggufRopeFix=*)    export JUNO_GGUF_ROPE_FIX="${1#*=}"; shift ;;
       --cpu)          use_gpu="false";   shift   ;;
       --cache-type-k) cache_type_k="$2"; shift 2 ;;
       --cache-type-v) cache_type_v="$2"; shift 2 ;;
@@ -1005,6 +1072,11 @@ cmd_lora() {
         echo "    --lora-train-device M   auto|gpu|cpu (default: auto; gpu fails closed)"
         echo "    --lora-microbatch N    Frozen GEMM width 1..128 (default: 8; 1=FP16 sequential)"
         echo ""
+        echo "  Adapter profile (an embedding model reports on each training set):"
+        echo "    --profile-model ID|PATH Embedding model, store id or GGUF (default: off)"
+        echo "    --profile-duplicates M  cosine:F or top:K (default: cosine:0.95)"
+        echo "    --profile-clusters M    groups:auto, groups:F or kmeans:K (default: groups:auto)"
+        echo ""
         echo "  Generation (used for chat inference):"
         echo "    --max-tokens N          (default 200)"
         echo "    --temperature F         (default 0.7)"
@@ -1022,6 +1094,10 @@ cmd_lora() {
         echo "    --threads N                CPU matmul threads per JVM (default: all processors; env JUNO_THREADS)"
         echo "    --mmap-weights auto|on|off map the model file and read weights in place (default auto = on;"
         echo "                               off reads them into memory; env JUNO_MMAP_WEIGHTS)"
+        echo "    --encoderGelu tanh|exact   GELU of the BERT encoders: tanh approximation (default) or exact"
+        echo "                               (the activation the models were trained with; env JUNO_ENCODER_GELU)"
+        echo "    --ggufRopeFix true|false   correct at load the rotary metadata of known defective files (default true;"
+        echo "                               the public gte-multilingual-reranker-base; env JUNO_GGUF_ROPE_FIX)"
         echo ""
         echo "  JVM:"
         echo "    --heap SIZE             e.g. 4g 8g 16g  (default: derived from model size)"
@@ -1092,6 +1168,10 @@ cmd_lora() {
 
   local lora_path_flag=""
   [[ -n "$lora_path" ]] && lora_path_flag="--lora-path $lora_path"
+  local profile_model_flag="" profile_duplicates_flag="" profile_clusters_flag=""
+  [[ -n "$profile_model" ]] && profile_model_flag="--profile-model $profile_model"
+  [[ -n "$profile_duplicates" ]] && profile_duplicates_flag="--profile-duplicates $profile_duplicates"
+  [[ -n "$profile_clusters" ]] && profile_clusters_flag="--profile-clusters $profile_clusters"
 
   local health_flag=""
   if [[ "$health" == "true" ]]; then
@@ -1164,6 +1244,9 @@ cmd_lora() {
     ${schedule_arg} \
     ${kv_page_size_arg} \
     ${lora_path_flag} \
+    ${profile_model_flag} \
+    ${profile_duplicates_flag} \
+    ${profile_clusters_flag} \
     ${health_flag} \
     ${verbose_flag}
 }
@@ -1310,7 +1393,7 @@ cmd_gguf_info() {
   [[ -z "$mmproj" || -f "$mmproj" ]] || err "mmproj file not found: $mmproj"
 
   shopt -s nullglob
-  local candidates=( "$DIR/juno-player/target/"juno-player-*-shaded.jar "$DIR/juno-player/target/juno-player.jar" )
+  local candidates=( "$JUNO_PLAYER_JAR" "$DIR/juno-player/target/"juno-player-*-shaded.jar "$DIR/juno-player/target/juno-player.jar" )
   shopt -u nullglob
   local juno_player_jar=""
   for f in "${candidates[@]}"; do
@@ -1479,6 +1562,9 @@ usage() {
   echo "    --lora-max-train-tokens N      supervised token cap     (default 0=unlimited)"
   echo "    --lora-train-device auto|gpu|cpu  LoRA MatVec            (default auto; gpu fails closed)"
   echo "    --lora-microbatch N            frozen GEMM width 1..128 (default 8; 1=FP16 sequential)"
+  echo "    --profile-model ID|PATH        embedding model: dataset report, adapter profile (default off)"
+  echo "    --profile-duplicates M         cosine:F | top:K         (default cosine:0.95)"
+  echo "    --profile-clusters M           groups:auto | groups:F | kmeans:K (default groups:auto)"
   echo ""
   echo "  Environment overrides (equivalent to their flag counterparts):"
   echo "    MODEL_PATH  DTYPE  PTYPE  MAX_TOKENS  TEMPERATURE  TOP_K  TOP_P  HEAP  NODES  USE_GPU"
@@ -1545,7 +1631,7 @@ cmd_merge() {
   [[ -n "$model" ]] || err "Model path is required.\n  Usage: $0 merge --model-path /path/to/model.gguf\n     or: MODEL_PATH=/path/to/model.gguf $0 merge"
 
   shopt -s nullglob
-  local candidates=( "$DIR/juno-player/target/"juno-player-*-shaded.jar "$DIR/juno-player/target/juno-player.jar" )
+  local candidates=( "$JUNO_PLAYER_JAR" "$DIR/juno-player/target/"juno-player-*-shaded.jar "$DIR/juno-player/target/juno-player.jar" )
   shopt -u nullglob
   local juno_player_jar=""
   for f in "${candidates[@]}"; do
@@ -1676,7 +1762,7 @@ cmd_lora_import() {
   [[ -n "$out" ]] || err "Output .lora path is required.\n  Usage: $0 lora-import --gguf adapter.gguf --out x.lora"
 
   shopt -s nullglob
-  local candidates=( "$DIR/juno-player/target/"juno-player-*-shaded.jar "$DIR/juno-player/target/juno-player.jar" )
+  local candidates=( "$JUNO_PLAYER_JAR" "$DIR/juno-player/target/"juno-player-*-shaded.jar "$DIR/juno-player/target/juno-player.jar" )
   shopt -u nullglob
   local juno_player_jar=""
   for f in "${candidates[@]}"; do

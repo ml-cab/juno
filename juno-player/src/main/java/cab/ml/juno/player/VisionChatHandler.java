@@ -25,12 +25,15 @@ import java.util.logging.Logger;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import cab.ml.juno.coordinator.GenerationResult;
 import cab.ml.juno.coordinator.InferenceRequest;
+import cab.ml.juno.coordinator.LogitBiasField;
 import cab.ml.juno.coordinator.RequestPriority;
 import cab.ml.juno.coordinator.RequestScheduler;
+import cab.ml.juno.coordinator.SamplingFieldOptions;
 import cab.ml.juno.coordinator.TokenConsumer;
 import cab.ml.juno.registry.ModelIdResolver;
 import cab.ml.juno.registry.ModelRegistry;
@@ -89,6 +92,7 @@ public final class VisionChatHandler {
     private final ModelRegistry registry;
     private final VisionEncoder encoder;
     private final VisionAwareForwardPassHandler visionHandler;
+    private final SamplingFieldOptions fieldOptions;
 
     /**
      * @param scheduler    shared request scheduler
@@ -100,6 +104,18 @@ public final class VisionChatHandler {
                               ModelRegistry registry,
                               VisionEncoder encoder,
                               VisionAwareForwardPassHandler visionHandler) {
+        this(scheduler, registry, encoder, visionHandler, SamplingFieldOptions.resolve(null, null, null));
+    }
+
+    /**
+     * @param fieldOptions limits for {@code logit_bias} ({@code --max-bias-entries})
+     */
+    public VisionChatHandler(RequestScheduler scheduler,
+                              ModelRegistry registry,
+                              VisionEncoder encoder,
+                              VisionAwareForwardPassHandler visionHandler,
+                              SamplingFieldOptions fieldOptions) {
+        this.fieldOptions   = fieldOptions;
         this.scheduler      = scheduler;
         this.registry       = registry;
         this.encoder        = encoder;
@@ -118,8 +134,10 @@ public final class VisionChatHandler {
 
         String modelId = resolveModel(ctx, req.model());
         if (modelId == null) return;
+        SamplingParams sampling = buildSamplingOrError(ctx, req, modelId);
+        if (sampling == null) return;
 
-        GenerationResult result = runInference(ctx, req, imageBytes, modelId, null);
+        GenerationResult result = runInference(ctx, req, sampling, imageBytes, modelId, null);
         if (result == null) return;
 
         ctx.status(200).json(buildResponse(result, modelId));
@@ -135,6 +153,8 @@ public final class VisionChatHandler {
 
         String modelId = resolveModel(ctx, req.model());
         if (modelId == null) return;
+        SamplingParams sampling = buildSamplingOrError(ctx, req, modelId);
+        if (sampling == null) return;
 
         ctx.res().setContentType("text/event-stream");
         ctx.res().setCharacterEncoding("UTF-8");
@@ -147,7 +167,7 @@ public final class VisionChatHandler {
             writeChunk(ctx, piece != null ? piece : "");
         };
 
-        runInference(ctx, req, imageBytes, modelId, consumer);
+        runInference(ctx, req, sampling, imageBytes, modelId, consumer);
         writeChunk(ctx, "[DONE]");
     }
 
@@ -159,7 +179,7 @@ public final class VisionChatHandler {
      * @param consumer null for blocking mode
      * @return GenerationResult, or null if an error was already written to ctx
      */
-    private GenerationResult runInference(Context ctx, VisionChatRequest req,
+    private GenerationResult runInference(Context ctx, VisionChatRequest req, SamplingParams sampling,
                                            byte[] imageBytes, String modelId,
                                            TokenConsumer consumer) {
         // Encode the image into patch embeddings
@@ -178,7 +198,6 @@ public final class VisionChatHandler {
         List<ChatMessage> messages = buildMessagesWithImageTokens(req, patches.length);
 
         // Build InferenceRequest
-        SamplingParams sampling = buildSampling(req);
         RequestPriority priority = RequestPriority.NORMAL;
         InferenceRequest inferenceReq = InferenceRequest.of(modelId, messages, sampling, priority);
 
@@ -296,12 +315,40 @@ public final class VisionChatHandler {
         return res.modelId();
     }
 
-    private SamplingParams buildSampling(VisionChatRequest req) {
+    /**
+     * The request's sampling parameters, or null after writing a 400: this
+     * endpoint returns one answer, so {@code n} above 1 is refused rather than
+     * ignored, and a {@code logit_bias} the sampler could not honour is refused
+     * before the image is encoded.
+     */
+    private SamplingParams buildSamplingOrError(Context ctx, VisionChatRequest req, String modelId) {
+        String nError = choicesError(req);
+        if (nError != null) {
+            error(ctx, 400, "invalid_request", nError);
+            return null;
+        }
+        int vocabSize = registry.getModel(modelId).map(m -> m.vocabSize()).orElse(Integer.MAX_VALUE);
+        try {
+            return buildSampling(req, fieldOptions.maxBiasEntries(), vocabSize);
+        } catch (IllegalArgumentException e) {
+            error(ctx, 400, "invalid_request", e.getMessage());
+            return null;
+        }
+    }
+
+    /** This endpoint returns one answer: {@code n} other than 1 is refused, never ignored. */
+    static String choicesError(VisionChatRequest req) {
+        if (req.n() == null || req.n() == 1)
+            return null;
+        return "n must be 1 on /v1/vision/chat (got " + req.n() + "); use /v1/chat/completions for several choices";
+    }
+
+    static SamplingParams buildSampling(VisionChatRequest req, int maxBiasEntries, int vocabSize) {
         SamplingParams p = SamplingParams.defaults();
         if (req.maxTokens() != null)    p = p.withMaxTokens(req.maxTokens());
         if (req.temperature() != null)  p = p.withTemperature(req.temperature().floatValue());
         if (req.topP() != null)         p = p.withTopP(req.topP().floatValue());
-        return p;
+        return p.withLogitBias(LogitBiasField.parse(req.logitBias(), maxBiasEntries, vocabSize));
     }
 
     // ── Response building ─────────────────────────────────────────────────
@@ -354,7 +401,9 @@ public final class VisionChatHandler {
             @JsonProperty("messages")    List<VisionMessage> messages,
             @JsonProperty("max_tokens")  Integer maxTokens,
             @JsonProperty("temperature") Double temperature,
-            @JsonProperty("top_p")       Double topP
+            @JsonProperty("top_p")       Double topP,
+            @JsonProperty("n")           Integer n,
+            @JsonProperty("logit_bias")  JsonNode logitBias
     ) {
         @JsonIgnoreProperties(ignoreUnknown = true)
         public record VisionMessage(

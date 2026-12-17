@@ -52,6 +52,7 @@ project:
         - file: part5/03-error-handling.md
         - file: part5/04-openapi-spec.md
         - file: part5/05-embeddings-api.md
+        - file: part5/06-rerank-api.md
     - title: "6. Deployment"
       children:
         - file: part6/01-on-prem-cluster.md
@@ -115,6 +116,9 @@ project:
         - file: part14/02-local-chat.md
         - file: part14/03-lora-tuner.md
         - file: part14/04-spring-proxy.md
+        - file: part14/05-adapter-router.md
+        - file: part14/06-private-rag.md
+        - file: part14/07-ticket-triage.md
 site:
   template: book-theme
   nav:

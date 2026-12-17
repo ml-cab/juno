@@ -90,7 +90,8 @@ public final class ProcessPipelineClient implements InferencePipeline {
 
 			ForwardRequest req = ForwardRequest.newBuilder().setRequestId(requestId).setModelId("stub-model")
 					.setSequencePos(startPos).setActivation(ByteString.copyFrom(activation))
-					.setDtype(toProto(activationDtype)).setKvReservePositions(reserve == null ? 0 : reserve).build();
+					.setDtype(toProto(activationDtype)).setKvReservePositions(reserve == null ? 0 : reserve)
+					.addAllLoras(LoraWire.forKey(requestId)).build();
 
 			ForwardResponse response = stub.blockingStub.forwardPass(req);
 

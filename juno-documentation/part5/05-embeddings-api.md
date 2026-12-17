@@ -51,9 +51,9 @@ How an embedding model is served:
   naming the model. `./juno cluster`, `./juno lora`, `--lora-play`, `--mmproj-path`, `--schedule continuous`,
   `--prefill-batch` and `./juno merge` refuse the file at startup in one `ERROR:` line with exit status 1.
   `--gpu-layers` and `--parallel` print a notice and do not apply.
-- **CPU only** in this release, on the CPU integer kernels by default. Those kernels round activations to
-  8 bits, so a vector differs slightly from an exact float computation (cosine above 0.998 on the store's
-  models); `-Djuno.cpu.integerKernels=false` computes the same vectors in float, more slowly.
+- **CPU only** in this release. Encoders hold their weights in float (four bytes each) and multiply in float,
+  so a vector matches an exact float64 computation of the same file (cosine 1.000000 on the store's models)
+  whatever `-Djuno.cpu.integerKernels` says; each store entry's `heap` serves the model.
 
 ### `dimensions`
 
@@ -120,6 +120,13 @@ From Java, `JunoPlayer.embed(String)` returns the unit-length vector of a text, 
 chat model alike; on an embedding model `chat()` and the other generation methods throw, naming the model
 ([Chapter 1.3](#ch-1-3)). `JunoPlayer.embed(messages)` (a chat prompt's last-token state) is unchanged.
 
+## GELU form (`--encoderGelu`)
+
+The BERT encoders (the `bert` embedding models and rerankers) compute their feed-forward activation with the tanh
+approximation of GELU by default. `--encoderGelu exact` computes the exact GELU, the activation the models were
+trained with; the startup line then says so. Vectors and scores move slightly between the two (on bge-reranker-base
+up to 0.4% of the score range); other encoders and every chat model are unaffected ([Chapter 3.2](#ch-3-2)).
+
 ## Scope and concurrency
 
 - **Local mode only.** A cluster accepts `--embeddings` for a chat model, so scripted launches need no
@@ -139,7 +146,8 @@ chat model alike; on an embedding model `chat()` and the other generation method
 - [Chapter 5.3 -- Error Handling](#ch-5-3)
 - [Chapter 3.11 -- Model Store](#ch-3-11)
 - [Chapter 1.3 -- Quickstart: JVM Embedding](#ch-1-3)
+- [Chapter 5.6 -- Rerank API](#ch-5-6)
 
 ---
 
-[<- 5.4 OpenAPI Spec](#ch-5-4) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [6.1 On-Prem Cluster ->](#ch-6-1)
+[<- 5.4 OpenAPI Spec](#ch-5-4) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [5.6 Rerank API ->](#ch-5-6)

@@ -1,17 +1,23 @@
 (ch-1-4)=
 # 1.4. Supported Models
 
-Juno loads GGUF files (and llamafiles, which wrap a GGUF). Supported weight quantizations: F32,
-F16, BF16, Q8_0, Q4_0, Q4_1, Q5_0, Q5_1, Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, and the importance-quantized
-grid and non-linear formats IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_NL and IQ4_XS. Each
-runs on the CPU and on the GPU; on CUDA, Q2_K to Q6_K, Q8_0, Q4_0 and IQ4_NL weights stay packed on
-the device (`--mmq`, [Chapter 2.4](#ch-2-4)) and the others are expanded to FP16 when they are uploaded.
-On the CPU the IQ formats run the float-activation kernels: each weight row is decoded to floats,
-then multiplied ([Chapter 13.7](#ch-13-7)). A tensor of any other type stops the load with an error
+Juno loads GGUF files (and llamafiles, which wrap a GGUF). Every weight format below runs on the CPU and on
+the GPU:
+
+| Format | CPU kernels ([Chapter 13.7](#ch-13-7)) | CUDA ([Chapter 2.4](#ch-2-4)) | Written by `./juno quantize` |
+|---|---|---|---|
+| F32, F16, BF16 | float | FP16 on the device | (the formats it reads) |
+| Q8_0, Q4_K, Q5_K, Q6_K | integer (8-bit activations) | packed (`--mmq`) | yes |
+| Q2_K, Q3_K, Q4_0 | float-activation | packed (`--mmq`) | yes |
+| Q4_1, Q5_0, Q5_1 | float-activation | expanded to FP16 at upload | yes |
+| IQ4_NL | float-activation | packed (`--mmq`) | no |
+| IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS | float-activation | expanded to FP16 at upload | no |
+
+The integer kernels quantize the activation row to 8 bits once and multiply in integers; the float-activation
+kernels decode each weight row to floats, then multiply. A tensor of any other type stops the load with an error
 naming its GGUF tensor type number; `./juno gguf-info` lists such tensors as
-`UNKNOWN (unsupported by this reader)` ([Chapter 3.9](#ch-3-9)). To quantize an F32, F16 or BF16 file
-yourself, use [`./juno quantize`](#quantize-command): it writes Q8_0, Q6_K, Q5_1, Q5_K, Q5_0, Q4_1, Q4_K,
-Q4_0, Q3_K and Q2_K.
+`UNKNOWN (unsupported by this reader)` ([Chapter 3.9](#ch-3-9)). [`./juno quantize`](#quantize-command) writes a
+quantized copy of an F32, F16 or BF16 file in any format marked yes.
 
 ## Architecture support matrix
 
@@ -30,8 +36,13 @@ Juno does not load a file whose layers it would compute wrongly.
 | Qwen3-MoE | `qwen3moe` | `Qwen3MoeTransformerHandler` | Yes | No: every matmul and attention run on the CPU on any backend | No |
 | Phi-2 | `phi2` | `Phi2TransformerHandler` | Yes | No: CPU on any backend (moondream2's text backbone) | No |
 | BERT embedding models (bge-small, all-MiniLM) | `bert` | `BertEncoderHandler` (text encoder) | Yes | No: CPU only; `--gpu-layers` prints a notice | No |
+| Rerankers (bge-reranker-base, bge-reranker-v2-m3, jina-reranker-v2-base-multilingual; ms-marco-MiniLM-L6/L12-v2 with their published `model.safetensors` beside the file) | `bert` with a classification head | `BertEncoderHandler` + `RerankHead`, or + `PooledRerankHead` (cross-encoder) | Yes | No: CPU only; `--gpu-layers` prints a notice | No |
+| Qwen3-Reranker (decoder reranker) | `qwen3` with rank pooling and a yes/no head | `Qwen3TransformerHandler` + `DecoderRerankScorer` | Yes | No: CPU only; `--gpu-layers` prints a notice | No |
+| gte-multilingual-reranker-base | `new` (GTE, rotary positions) with a classification head | `GteEncoderHandler` + `RerankHead` (cross-encoder) | Yes; the public file's rotary metadata is corrected at load (`--ggufRopeFix`) | No: CPU only; `--gpu-layers` prints a notice | No |
+| gte-reranker-modernbert-base | `modern-bert` (local and global attention) with a classification head | `ModernBertEncoderHandler` + `ModernBertRerankHead` (cross-encoder) | Yes | No: CPU only; `--gpu-layers` prints a notice | No |
+| jina-reranker-v1 (tiny, turbo) | `jina-bert-v2` (ALiBi) with a one-output classifier | `JinaBertEncoderHandler` + `PooledRerankHead` (cross-encoder; the pooler from the published `model.safetensors` beside the file) | Yes, with that file | No: CPU only; `--gpu-layers` prints a notice | No |
 | nomic-embed-text | `nomic-bert` | `NomicBertEncoderHandler` (text encoder) | Yes | No: CPU only | No |
-| Gemma, Qwen3.5, `jina-bert-v2`, anything else | | | **Refused at load** | | |
+| Gemma, Qwen3.5, anything else | | | **Refused at load** | | |
 
 A GPU launch of a model whose handler stays on the CPU prints a startup warning saying so.
 "Full" CUDA support is what [GPU acceleration](#ch-2-4) describes; the AMD (ROCm) backend runs the
@@ -45,6 +56,7 @@ attention is applied exactly where the file declares it. See [Context length](#c
 
 **Embedding models** (`bert`, `nomic-bert`) generate no text: `./juno local` serves them on
 `POST /v1/embeddings` and an embed console, and every surface that generates text refuses them at startup.
+**Rerankers** are served the same way on `POST /v1/rerank` and a rerank console ([Chapter 5.6](#ch-5-6)).
 See [Chapter 5.5](#ch-5-5).
 
 **Vision models** are covered in [Part 12](#ch-12-1): LLaVA-1.5/1.6 and llava-phi-3-mini run on

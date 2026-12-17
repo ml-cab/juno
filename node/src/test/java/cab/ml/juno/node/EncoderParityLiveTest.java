@@ -37,9 +37,8 @@ import org.junit.jupiter.params.provider.CsvSource;
  * compared per text with two vectors computed on the same file:
  * <ul>
  * <li>{@code <model-id>.oracle.tsv}, an independent float64 implementation (weights dequantized exactly,
- * activations never rounded): cosine at least 0.9999 on the float-activation kernels
- * ({@code -Djuno.cpu.integerKernels=false}), which compute the same math, and at least 0.998 on the default
- * integer kernels, which round activations to 8 bits;</li>
+ * activations never rounded): cosine at least 0.9999; encoders multiply in float ({@link EncoderGemm}) whatever
+ * the decoder kernel choice, so they compute the same math;</li>
  * <li>{@code <model-id>.vectors.tsv}, a second engine that also rounds activations for Q8_0 weights and sits
  * up to about 1e-3 from exact math: cosine at least 0.999 on either path.</li>
  * </ul>
@@ -51,8 +50,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 @DisplayName("Encoder parity on real embedding models")
 class EncoderParityLiveTest {
 
-	static final double MIN_COSINE_ORACLE_FLOAT_KERNELS = 0.9999;
-	static final double MIN_COSINE_ORACLE_INTEGER_KERNELS = 0.998;
+	static final double MIN_COSINE_ORACLE = 0.9999;
 	static final double MIN_COSINE_SECOND_ENGINE = 0.999;
 
 	static Path modelsDir() {
@@ -134,12 +132,9 @@ class EncoderParityLiveTest {
 			for (int i = 0; i < alone.length; i++)
 				assertThat(batch.get(b)[i]).as(modelId + " batch input " + b + " row " + i).containsExactly(alone[i]);
 		}
-		System.out.printf("%s over %d texts (%s kernels): min cosine %.6f vs float64 oracle (%s), %.6f vs second engine (%s)%n",
-				modelId, ids.size(), CpuKernelSelection.integerMatVec(8) ? "integer" : "float", minOracle, worstOracle,
-				minSecond, worstSecond);
-		boolean integer = CpuKernelSelection.integerMatVec(8);
-		assertThat(minOracle).as(modelId + " vs oracle (" + (integer ? "integer" : "float") + " kernels), worst " + worstOracle)
-				.isGreaterThanOrEqualTo(integer ? MIN_COSINE_ORACLE_INTEGER_KERNELS : MIN_COSINE_ORACLE_FLOAT_KERNELS);
+		System.out.printf("%s over %d texts: min cosine %.6f vs float64 oracle (%s), %.6f vs second engine (%s)%n",
+				modelId, ids.size(), minOracle, worstOracle, minSecond, worstSecond);
+		assertThat(minOracle).as(modelId + " vs oracle, worst " + worstOracle).isGreaterThanOrEqualTo(MIN_COSINE_ORACLE);
 		assertThat(minSecond).as(modelId + " vs second engine, worst " + worstSecond)
 				.isGreaterThanOrEqualTo(MIN_COSINE_SECOND_ENGINE);
 	}

@@ -18,7 +18,9 @@ performance are identical regardless of which surface a client uses.
 | `GET` | `/v1/cluster/health` | `handleClusterHealth`: per-node health rollup, plus the KV counters below |
 
 `POST /v1/inference` and `/v1/inference/stream` take `contextShift: true|false` to override
-`--context-shift` for one request ([Chapter 13.3](#ch-13-3)). Each SSE event of
+`--context-shift` for one request ([Chapter 13.3](#ch-13-3)). They take `loras: [{"name", "scale"}]` to run with
+adapters the server loads with `--lora-serve` ([Chapter 4.4](#ch-4-4)); an unknown name answers
+400 `BAD_REQUEST`. Each SSE event of
 `/v1/inference/stream` is a JSON object `{"token":"...","isComplete":false}` until the terminal
 event; control characters in a token are escaped, so every event is one valid `data:` line.
 
@@ -43,6 +45,20 @@ rules and status codes.
 | `DELETE` | `/v1/store/models/{id}` | Delete its file (409 while it downloads) |
 
 See [Model Store](#ch-3-11) for the states and the directory.
+
+## LoRA training
+
+Served by `./juno lora --api-port N` only, on the training REPL's own server (the local and
+cluster inference servers do not have these paths):
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `POST` | `/v1/lora/train-file-qa` | Train the adapter on a JSON array of `{"Q","A"}` pairs; answers `pairCount`, `unitCount`, `finalTrainLoss`, `passCount`, `optimizerUpdateCount`, `stopReason`, `targetReached`, and with `--profile-model` the dataset report's counts in `datasetReport` |
+| `POST` | `/v1/lora/save` | Write the adapter checkpoint; answers `saved`, `path`, and with `--profile-model` the adapter profile's `profile` path |
+
+Errors answer `{"code", "error", "message"}`: 400 `BAD_REQUEST` for a body that is not a
+non-empty array of pairs with non-blank string `Q` and `A` (the message names the index and the
+field), 500 `INTERNAL` when training or the write fails. See [Chapter 4.3](#ch-4-3).
 
 ## Embeddings
 

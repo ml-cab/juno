@@ -36,6 +36,9 @@ public final class TextEncoders {
 	public static TextEncoder load(Path modelPath) throws IOException {
 		try (GgufReader r = GgufReader.open(modelPath)) {
 			EncoderConfig cfg = EncoderConfig.from(r);
+			if (RerankEncoder.isReranker(r))
+				throw new UnsupportedModelException("This file is a reranker (it has " + RerankHead.OUTPUT
+						+ "): it scores query/document pairs and does not produce embeddings");
 			return switch (cfg.architecture()) {
 			case "bert" -> new BertEncoderHandler(r, cfg);
 			case "nomic-bert" -> new NomicBertEncoderHandler(r, cfg);

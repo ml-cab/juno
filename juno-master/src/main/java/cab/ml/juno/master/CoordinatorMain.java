@@ -81,6 +81,9 @@ import cab.ml.juno.tokenizer.Tokenizer;
  *   JUNO_USE_GPU          "true" / "false" propagated to nodes via LoadShard
  *   JUNO_PARALLEL         static micro-batch size (default: 1)
  *   JUNO_BATCH_WINDOW_MS  batch collect window ms when parallel>1 (default: 50)
+ *   JUNO_MAX_BIAS_ENTRIES most logit_bias entries per request (default: 300; 0 = off)
+ *   JUNO_MAX_CHOICES      highest n per chat completion (default: 16; 1 = off)
+ *   JUNO_CHOICES_STREAM   streaming order with n > 1: interleaved (default) | sequential
  *
  *   Health sidecar (optional — starts alongside the coordinator, not instead of it):
  *   JUNO_HEALTH           "true" to enable the health HTTP sidecar (default: false)
@@ -158,10 +161,11 @@ public final class CoordinatorMain {
 		Tokenizer tokenizer;
 		// The architecture first, so it is the reason given when a file fails more than one check.
 		cab.ml.juno.node.ModelFileGate.requireLoadable(Path.of(modelPath));
-		if (cab.ml.juno.node.ModelFileGate.isEncoder(Path.of(modelPath))) {
+		if (cab.ml.juno.node.ModelFileGate.isEncoder(Path.of(modelPath)) || cab.ml.juno.node.Rerankers.isReranker(Path.of(modelPath))) {
 			System.err.println("ERROR: " + cab.ml.juno.player.EncoderSurfaces.decide(
 					cab.ml.juno.player.EncoderSurfaces.Mode.COORDINATOR, new cab.ml.juno.player.EncoderSurfaces.Flags(false, false, null, null, false, null, null, null),
-					Path.of(modelPath).getFileName().toString()).refusal());
+					Path.of(modelPath).getFileName().toString(),
+					cab.ml.juno.node.Rerankers.isReranker(Path.of(modelPath))).refusal());
 			System.exit(1);
 		}
 		try (GgufReader reader = GgufReader.open(Path.of(modelPath))) {
@@ -182,6 +186,17 @@ public final class CoordinatorMain {
 
 		// ── Wire coordinator stack ────────────────────────────────────────
 		var kvCache = new KVCacheManager(new GpuKVCache(GPU_KV_BYTES), new CpuKVCache(CPU_KV_BLOCKS));
+		// Adapters per request, before the loop (it reads the playback setting when built): the nodes load
+		// JUNO_LORA_SERVE; the coordinator checks x_juno_loras names.
+		String loraServe = System.getenv("JUNO_LORA_SERVE");
+		if (loraServe != null && !loraServe.isBlank()) {
+			if (System.getenv("JUNO_SESSION_DIR") != null && !System.getenv("JUNO_SESSION_DIR").isBlank())
+				throw new IllegalArgumentException("JUNO_LORA_SERVE cannot be combined with JUNO_SESSION_DIR: a saved "
+						+ "session's KV does not record which adapters (x_juno_loras) wrote it");
+			System.setProperty(cab.ml.juno.node.LoraMmqPolicy.SERVE_PROPERTY, loraServe);
+			cab.ml.juno.node.LoraRequestSelections.shared().serve(cab.ml.juno.lora.LoraServeSpec.parse(loraServe)
+					.stream().map(cab.ml.juno.lora.LoraServeSpec.Entry::name).toList());
+		}
 		var loop = new GenerationLoop(tokenizer, Sampler.create(), pipeline, kvCache,
 				cab.ml.juno.coordinator.PrefillMode.BATCHED,
 				PrefillChunkDefaults.resolve(PrefillChunkDefaults.Surface.COORDINATOR,

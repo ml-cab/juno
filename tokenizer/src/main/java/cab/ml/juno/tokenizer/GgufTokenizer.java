@@ -121,6 +121,9 @@ public final class GgufTokenizer implements Tokenizer {
 		if ("bert".equals(r.metaString("tokenizer.ggml.model")))
 			throw new IllegalArgumentException("This file declares a WordPiece vocabulary (tokenizer.ggml.model = bert); "
 					+ "it is read by WordPieceTokenizer, never as SentencePiece, which would load and produce wrong ids");
+		if ("t5".equals(r.metaString("tokenizer.ggml.model")))
+			throw new IllegalArgumentException("This file declares a SentencePiece-Unigram vocabulary (tokenizer.ggml.model = t5); "
+					+ "it is read by UnigramTokenizer, never as SentencePiece BPE, which would load and produce wrong ids");
 
 		Object[] tokensRaw = (Object[]) r.meta("tokenizer.ggml.tokens");
 		Object[] scoresRaw = (Object[]) r.meta("tokenizer.ggml.scores");

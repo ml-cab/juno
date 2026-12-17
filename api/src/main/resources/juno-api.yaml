@@ -30,6 +30,7 @@ info:
     |---------------------------------|----------------------|
     | POST /v1/chat/completions       | Full (blocking + SSE)|
     | POST /v1/embeddings             | Local mode: on for embedding models, opt-in (`--embeddings`) for chat models |
+    | POST /v1/rerank                 | Local mode, reranker (cross-encoder) models; Juno extension with no OpenAI equivalent |
     | GET  /v1/models                 | Full                 |
     | GET  /v1/models/{model}         | Full                 |
 
@@ -66,12 +67,12 @@ info:
     | min_tokens              | sampling.minTokens                | 0–maxTokens; default 0 (model may stop) |
     | frequency_penalty       | sampling.repetitionPenalty        | OpenAI range −2..2; mapped: 1 + penalty/2 (0→1.0, 2→2.0) |
     | stream                  | (route selection)                 | false → blocking JSON; true → SSE chunks|
-    | n                       | —                                 | Only n=1 is supported; other values are rejected with 400 |
+    | n                       | ChoiceFanOut (choices[i])         | 1..--max-choices (default 16); choice i uses seed+i; with x_juno_session_id -> 400 |
     | stop                    | sampling.stopStrings / stopTokenIds | Honored (string or ≤4 strings); finish_reason=stop |
     | presence_penalty        | sampling.presencePenalty          | Honored (−2..2); OpenAI-style presence penalty |
     | seed                    | sampling.seed                     | Honored; seeds stochastic sampling RNG |
     | response_format         | sampling.grammar                  | text/absent unconstrained; json_object and json_schema constrain decode; unsupported schema → 400 |
-    | logit_bias              | —                                 | Not implemented; silently ignored |
+    | logit_bias              | sampling.logitBias                | Honored; token id -> bias in -100..100 (-100 bans the token); ids below the vocabulary size; at most --max-bias-entries entries (default 300; 0 = off); invalid -> 400 |
     | user                    | —                                 | Not implemented; silently ignored |
 
     ## Field mapping — response
@@ -131,6 +132,15 @@ info:
     data: [DONE]
     ```
 
+    ## Reranking
+
+    `POST /v1/rerank` scores documents against a query with a reranker
+    (cross-encoder: bge-reranker-base, bge-reranker-v2-m3,
+    jina-reranker-v2-base-multilingual), served by `./juno local` on such a
+    model; on that server the routes that generate text or embeddings answer
+    `400 model_is_rerank_only`, and every other server answers
+    `POST /v1/rerank` with `400 model_is_not_reranker`. CPU, local mode only.
+
     ## Embeddings
 
     `POST /v1/embeddings` — see the path definition below for the full
@@ -173,12 +183,16 @@ tags:
     description: OpenAI-compatible chat completions
   - name: embeddings
     description: OpenAI-compatible embeddings extraction
+  - name: rerank
+    description: Juno-specific reranking with a cross-encoder (query/document relevance scores)
   - name: models
     description: Model discovery
   - name: store
     description: Juno-specific model store (Juno's supported models, fetched and verified)
   - name: sessions
     description: Juno-specific explicit session save, restore and delete (KV cache to disk and back)
+  - name: lora
+    description: Juno-specific LoRA training, served by `./juno lora --api-port N` only
 
 # ─────────────────────────────────────────────────────────────────────────────
 # PATHS
@@ -298,7 +312,8 @@ paths:
           description: |
             Invalid request (missing messages, n > 1, etc.), or the server
             serves a dedicated embedding model (`model_is_embedding_only`,
-            naming the model; it answers `POST /v1/embeddings` only)
+            naming the model; it answers `POST /v1/embeddings` only) or a
+            reranker (`model_is_rerank_only`; it answers `POST /v1/rerank` only)
           content:
             application/json:
               schema:
@@ -540,6 +555,64 @@ paths:
 
   # ── Embeddings ────────────────────────────────────────────────────────────
 
+  /rerank:
+    post:
+      tags: [rerank]
+      operationId: createRerank
+      summary: Score documents against a query with a reranker
+      description: |
+        Juno extension (no OpenAI equivalent; the request and response follow
+        the common rerank shape). Every document is read together with the
+        query by a cross-encoder, which returns one relevance score per
+        document; results come back highest score first, equal scores in
+        request order, cut to `top_n`. `relevance_score` is the model's raw
+        logit: higher is more relevant, it is not a probability and its range
+        depends on the model.
+
+        A query/document pair longer than the model's context (special tokens
+        included) answers `400 context_length_exceeded` naming the document
+        and the limit; nothing is truncated. The embedding fields
+        (`dimensions`, `x_juno_pooling`, `x_juno_normalize`,
+        `encoding_format`) answer 400 naming the field. Runs on the request's
+        own thread, outside the generation scheduler; CPU, local mode only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RerankRequest'
+            example:
+              query: "What is a panda?"
+              documents: ["hi", "The giant panda is a bear species endemic to China."]
+              top_n: 1
+      responses:
+        '200':
+          description: The documents by score, highest first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RerankResponse'
+              example:
+                object: list
+                model: bge-reranker-base
+                results:
+                  - index: 1
+                    relevance_score: 2.48
+                usage:
+                  prompt_tokens: 31
+                  total_tokens: 31
+        '400':
+          description: |
+            A missing or blank `query`, no `documents`, a blank document or one
+            that is neither a string nor `{"text": string}`, `top_n` below 1, an
+            embedding field, a pair over the model's context
+            (`context_length_exceeded`), or a server whose model is not a
+            reranker (`model_is_not_reranker`); `param` names the field
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /embeddings:
     post:
       tags: [embeddings]
@@ -622,8 +695,9 @@ paths:
             Invalid request body, empty/blank input, invalid `x_juno_pooling`,
             embeddings disabled (`embeddings_disabled`), an unsupported
             pipeline (`embeddings_unsupported`, e.g. `cluster` mode), an input
-            over the model's context (`context_length_exceeded`), or a
-            `dimensions` the model does not publish (`param: dimensions`)
+            over the model's context (`context_length_exceeded`), a
+            `dimensions` the model does not publish (`param: dimensions`), or a
+            server that serves a reranker (`model_is_rerank_only`)
           content:
             application/json:
               schema:
@@ -640,6 +714,98 @@ paths:
 # ─────────────────────────────────────────────────────────────────────────────
 
   # ── Model store ───────────────────────────────────────────────────────────
+
+  /lora/train-file-qa:
+    post:
+      tags: [lora]
+      operationId: loraTrainFileQa
+      summary: Train the LoRA adapter on Q&A pairs
+      description: |
+        Served by `./juno lora --api-port N` only (the training REPL's own
+        server; the local and cluster inference servers do not have it).
+        Trains the adapter the REPL holds on the posted pairs, in one loop,
+        with the REPL's loss target and pass cap (`--lora-loss-target-qa`,
+        `--lora-steps-qa`); each pair becomes four chat-templated variants
+        with completion-only loss. Requests are served one at a time with the
+        REPL's own commands. Nothing is written to disk: call `/lora/save`.
+
+        With `--profile-model`, the questions are first embedded and the
+        dataset report is written beside the adapter
+        (`<adapter>.dataset-report.json`); the answer carries its counts in
+        `datasetReport`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              items:
+                $ref: '#/components/schemas/LoraQaPair'
+            example:
+              - Q: "What is my name?"
+                A: "Dima"
+              - Q: "Where do I live?"
+                A: "Kyiv"
+      responses:
+        '200':
+          description: Training ran; how it ended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoraTrainResponse'
+              example:
+                pairCount: 2
+                unitCount: 8
+                finalTrainLoss: 1.12
+                passCount: 7
+                optimizerUpdateCount: 7
+                stopReason: TARGET_REACHED
+                targetReached: true
+        '400':
+          description: |
+            An empty body, invalid JSON, a root that is not a non-empty array,
+            or a pair without a non-blank string `Q` and `A` (the message names
+            the index and the field)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoraError'
+        '500':
+          description: Training failed (the message says why)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoraError'
+
+  /lora/save:
+    post:
+      tags: [lora]
+      operationId: loraSave
+      summary: Write the LoRA adapter checkpoint
+      description: |
+        Served by `./juno lora --api-port N` only. Writes the adapter to the
+        REPL's `--lora-path` (default `<model>.lora`), as `/save` does. With
+        `--profile-model` and at least one trained example, also writes the
+        adapter profile `<adapter>.profile.json` and returns its path in
+        `profile`. Takes no body.
+      responses:
+        '200':
+          description: The checkpoint was written
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoraSaveResponse'
+              example:
+                saved: true
+                path: /models/tinyllama-1.1b-chat-v1.0.Q4_K_M.lora
+                profile: /models/tinyllama-1.1b-chat-v1.0.Q4_K_M.profile.json
+        '500':
+          description: The checkpoint could not be written
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoraError'
 
   /store/models:
     get:
@@ -884,11 +1050,20 @@ components:
         n:
           type: integer
           minimum: 1
-          maximum: 1
+          maximum: 16
           default: 1
           description: |
-            Number of completions to generate. Juno only supports n=1. Any
-            value other than 1 results in a 400 error.
+            Number of independent choices to generate for the prompt, returned
+            as `choices[i]` with `index` i. The maximum is the server's
+            `--max-choices` (default 16; `1` turns n above 1 off); above it, or
+            n above 1 together with `x_juno_session_id`, is a 400 with
+            `param: n`. With `seed` s, choice i is sampled with seed s + i, so
+            it equals a single request with that seed. `usage.prompt_tokens`
+            counts the prompt once; `completion_tokens` is the sum over the
+            choices. `response_format`, tools and `logit_bias` apply to each
+            choice. Streaming chunks carry `choices[0].index` = i, in the
+            server's `--choices-stream` order (`interleaved` as produced, or
+            `sequential` choice by choice); one `data: [DONE]` ends the stream.
 
         frequency_penalty:
           type: number
@@ -938,8 +1113,24 @@ components:
           type: object
           additionalProperties:
             type: number
+            minimum: -100
+            maximum: 100
           description: |
-            Not implemented. Accepted and silently ignored for compatibility.
+            Per-token bias, keyed by token id (as a string). Each value in
+            -100..100 is added to that token's logit after any grammar mask and
+            before the penalties; -100 bans the token. A positive bias never
+            lifts a token a grammar, `response_format` or tool call has masked.
+
+            Fails closed with 400 (`param: logit_bias`): a key that is not a
+            non-negative integer, an id at or above the model's vocabulary size,
+            a value outside -100..100, more entries than the server's
+            `--max-bias-entries` (default 300), or any entry when that limit is
+            0. Works in local and cluster mode and on both schedules: sampling
+            runs where the generation loop runs.
+
+            Maps to: `SamplingParams.logitBias`
+          example:
+            "50256": -100
 
         user:
           type: string
@@ -1057,6 +1248,23 @@ components:
             400 where shifting cannot work: cluster deployments,
             `--spec-type draft-simple`, or a system prompt filling half the
             context or more.
+
+        x_juno_loras:
+          type: array
+          items:
+            $ref: '#/components/schemas/LoraChoice'
+          description: |
+            Juno-specific. The LoRA adapters this request runs with; omitted,
+            null or [] means none:
+            the base model (plus any `--lora-play` adapters, which apply to every
+            request). Each entry names an adapter the server was started with
+            (`--lora-serve name=path[:scale],...`) and a scale (default 1.0, multiplied
+            with the scale it is served at). The adapters stay unmerged: one server
+            plays any of them per request. A session that changes its adapters
+            between turns starts from an empty KV cache. Answers 400 naming
+            `x_juno_loras` for another shape, an adapter the server does not
+            serve, or any entry on a server started without `--lora-serve`.
+          example: [{"name": "billing", "scale": 1.0}]
 
         x_juno_disclosure:
           type: boolean
@@ -1435,6 +1643,70 @@ components:
             `false`: the raw pooled vector. Cannot be combined with
             `dimensions`.
 
+    RerankRequest:
+      type: object
+      required: [query, documents]
+      properties:
+        model:
+          type: string
+          description: Optional; the server answers with the model it serves (a different name is logged once)
+        query:
+          type: string
+          description: Non-blank query text
+        documents:
+          type: array
+          minItems: 1
+          description: The documents to score, each a non-blank string or an object with a `text` string
+          items:
+            oneOf:
+              - type: string
+              - type: object
+                required: [text]
+                properties:
+                  text:
+                    type: string
+        top_n:
+          type: integer
+          minimum: 1
+          description: How many results to return (default all; larger than the document count returns all)
+        return_documents:
+          type: boolean
+          default: false
+          description: Include each result's document text
+    RerankResponse:
+      type: object
+      required: [object, model, results, usage]
+      properties:
+        object:
+          type: string
+          enum: [list]
+        model:
+          type: string
+        results:
+          type: array
+          items:
+            type: object
+            required: [index, relevance_score]
+            properties:
+              index:
+                type: integer
+                description: The document's position in the request
+              relevance_score:
+                type: number
+                description: The model's raw relevance logit; higher is more relevant
+              document:
+                type: object
+                properties:
+                  text:
+                    type: string
+        usage:
+          type: object
+          properties:
+            prompt_tokens:
+              type: integer
+              description: Tokens of every query/document pair, special tokens included
+            total_tokens:
+              type: integer
     EmbeddingsResponse:
       type: object
       required: [object, data, model, usage]
@@ -1667,8 +1939,23 @@ components:
           description: Why the last download failed, when `failed`
         capability:
           type: string
-          enum: [chat, vision, embedding]
-          description: What the model does; an entry that names none is a chat model.
+          enum: [chat, vision, embedding, rerank]
+          description: What the model does (`rerank`, a cross-encoder served by `POST /v1/rerank`); an entry that names none is a chat model.
+        companion:
+          type: object
+          required: [file, bytes, sha256]
+          description: |
+            A second pinned file the model needs beside its GGUF, downloaded, verified and deleted with it: the
+            published weights of a reranker whose GGUF lost its pooler, saved as `file`.
+          properties:
+            file:
+              type: string
+              description: Its name in the model directory, `<GGUF name without .gguf>.safetensors`
+            bytes:
+              type: integer
+              format: int64
+            sha256:
+              type: string
         pooling:
           type: string
           enum: [mean, cls]
@@ -1778,3 +2065,108 @@ components:
             Juno-specific. Only present on 429 responses. Current number of
             requests waiting in the scheduler queue.
           example: 47
+
+    LoraQaPair:
+      type: object
+      required: [Q, A]
+      description: One fact to train; both fields non-blank strings (trimmed)
+      properties:
+        Q:
+          type: string
+          example: "What is my name?"
+        A:
+          type: string
+          example: "Dima"
+
+    LoraTrainResponse:
+      type: object
+      required: [pairCount, unitCount, finalTrainLoss, passCount, optimizerUpdateCount, stopReason, targetReached]
+      properties:
+        pairCount:
+          type: integer
+          description: Pairs in the request
+        unitCount:
+          type: integer
+          description: Training sequences (four chat-templated variants per pair)
+        finalTrainLoss:
+          type: number
+          format: float
+          description: Token-weighted mean loss of the last completed update
+        passCount:
+          type: integer
+          description: Passes over the units
+        optimizerUpdateCount:
+          type: integer
+          description: Optimizer updates applied
+        stopReason:
+          type: string
+          enum: [TARGET_REACHED, PATIENCE_EXHAUSTED, LOW_LOSS_GUARD, MAX_ITERATIONS, NO_DATA]
+        targetReached:
+          type: boolean
+          description: Whether the loss reached the REPL's Q&A loss target
+        datasetReport:
+          $ref: '#/components/schemas/LoraDatasetReportSummary'
+
+    LoraDatasetReportSummary:
+      type: object
+      description: |
+        Present only with `--profile-model` and two or more pairs. Counts of
+        the dataset report; the report file beside the adapter holds the
+        pairs, outliers and clusters with their texts.
+      required: [encoder, nearDuplicates, outliers, clusterSizes]
+      properties:
+        encoder:
+          type: string
+          description: The embedding model's id
+          example: all-minilm-l6-v2
+        nearDuplicates:
+          type: integer
+          description: Near-duplicate pairs (`--profile-duplicates`)
+        outliers:
+          type: integer
+          description: Questions whose cosine to the set's centroid is below the set's 10th percentile
+        clusterSizes:
+          type: array
+          items:
+            type: integer
+          description: Cluster sizes, largest first (`--profile-clusters`)
+
+    LoraSaveResponse:
+      type: object
+      required: [saved, path]
+      properties:
+        saved:
+          type: boolean
+        path:
+          type: string
+          description: Absolute path of the adapter checkpoint
+        profile:
+          type: string
+          description: Absolute path of the adapter profile (with `--profile-model`, once an example was trained)
+
+    LoraError:
+      type: object
+      required: [code, error, message]
+      properties:
+        code:
+          type: integer
+          example: 400
+        error:
+          type: string
+          enum: [BAD_REQUEST, INTERNAL]
+        message:
+          type: string
+          example: "QA pair at index 0 missing \"A\""
+
+    LoraChoice:
+      type: object
+      required: [name]
+      description: One per-request LoRA adapter, by the name it is served under (`--lora-serve`)
+      properties:
+        name:
+          type: string
+          example: billing
+        scale:
+          type: number
+          format: float
+          default: 1.0

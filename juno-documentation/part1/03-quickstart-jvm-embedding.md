@@ -105,6 +105,17 @@ try (JunoPlayer player = JunoPlayer.builder(Path.of("/path/to/model.gguf"))
 | `speculativeDecode(opts)` | `--spec-type` and its flags | See [Chapter 13.8](#ch-13-8) |
 | `contextShift(bool)` | `--context-shift` | See [Chapter 13.3](#ch-13-3) |
 | `sessionDir(path)` | `--session-dir` | Enables `player.sessions().save(id)`, `.restore(id)`, `.delete(id)`; see [Chapter 13.4](#ch-13-4) |
+| `maxBiasEntries(N)`, `maxChoices(N)`, `choicesStream(s)` | `--max-bias-entries`, `--max-choices`, `--choices-stream` | Limits for token bias and several choices, on the player's calls and on `startApiServer()` |
+
+`player.chat(messages, params)` sends one request with its own `SamplingParams` (the builder's stay the
+default for every other call), for example a token bias:
+`SamplingParams.defaults().withLogitBias(Map.of(tokenId, -100f))` bans `tokenId` from the reply. A bias
+naming a token outside the model's vocabulary, or more entries than `maxBiasEntries`, throws
+`IllegalArgumentException`.
+
+`player.choices(messages, n, params)` returns `n` independent answers to the same prompt, in order;
+with a seed `s` in `params`, answer `i` equals `chat(messages, params.withSeed(s + i))`. The answers run
+concurrently, batched up to `parallel(N)`; `n` above `maxChoices` throws `IllegalArgumentException`.
 
 The CPU integer kernels need `--add-modules jdk.incubator.vector` on the embedding JVM's command
 line; without it the float kernels run, with the same results and lower throughput.

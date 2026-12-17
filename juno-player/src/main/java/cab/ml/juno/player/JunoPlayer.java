@@ -33,6 +33,7 @@ import cab.ml.juno.coordinator.RequestPriority;
 import cab.ml.juno.coordinator.BatchConfig;
 import cab.ml.juno.coordinator.InferenceApiServer;
 import cab.ml.juno.coordinator.RequestScheduler;
+import cab.ml.juno.coordinator.SamplingFieldOptions;
 import cab.ml.juno.coordinator.ServeBatchOptions;
 import cab.ml.juno.kvcache.CpuKVCache;
 import cab.ml.juno.kvcache.GpuKVCache;
@@ -85,6 +86,12 @@ public final class JunoPlayer implements AutoCloseable {
 	private final cab.ml.juno.coordinator.SessionStore sessions;
 	/** Set when the file is a dedicated embedding model; then every generation field is null. */
 	private final EncoderModel encoderModel;
+	/** Set when the file is a reranker (encoder or decoder); then every generation field is null. */
+	private final RerankModel rerankModel;
+	/** Limits for logit bias and choices, on this player's calls and on its API server. */
+	private final SamplingFieldOptions fieldOptions;
+	/** The model's vocabulary size: a biased token id must be below it. */
+	private final int vocabSize;
 
 	private JunoPlayer(EncoderModel encoderModel, SamplingParams samplingParams, String byteOrder) {
 		this.modelId = encoderModel.modelId();
@@ -100,12 +107,34 @@ public final class JunoPlayer implements AutoCloseable {
 		this.contextShift = null;
 		this.sessions = null;
 		this.encoderModel = encoderModel;
+		this.rerankModel = null;
+		this.fieldOptions = SamplingFieldOptions.defaults();
+		this.vocabSize = Integer.MAX_VALUE;
+	}
+
+	private JunoPlayer(RerankModel rerankModel, SamplingParams samplingParams, String byteOrder) {
+		this.modelId = rerankModel.modelId();
+		this.samplingParams = samplingParams;
+		this.byteOrder = byteOrder;
+		this.tokenizer = rerankModel.tokenizer();
+		this.pipeline = null;
+		this.loop = null;
+		this.scheduler = null;
+		this.modelRegistry = null;
+		this.handlers = List.of();
+		this.gpuContext = null;
+		this.contextShift = null;
+		this.sessions = null;
+		this.encoderModel = null;
+		this.rerankModel = rerankModel;
+		this.fieldOptions = SamplingFieldOptions.defaults();
+		this.vocabSize = Integer.MAX_VALUE;
 	}
 
 	private JunoPlayer(String modelId, SamplingParams samplingParams, String byteOrder, Tokenizer tokenizer,
 			LocalInferencePipeline pipeline, GenerationLoop loop, RequestScheduler scheduler, ModelRegistry registry,
 			List<ForwardPassHandler> handlers, GpuContext gpuContext, Boolean contextShift,
-			cab.ml.juno.coordinator.SessionStore sessions) {
+			cab.ml.juno.coordinator.SessionStore sessions, SamplingFieldOptions fieldOptions, int vocabSize) {
 		this.modelId = modelId;
 		this.samplingParams = samplingParams;
 		this.byteOrder = byteOrder;
@@ -119,6 +148,9 @@ public final class JunoPlayer implements AutoCloseable {
 		this.contextShift = contextShift;
 		this.sessions = sessions;
 		this.encoderModel = null;
+		this.rerankModel = null;
+		this.fieldOptions = fieldOptions;
+		this.vocabSize = vocabSize;
 	}
 
 	/** Whether this player holds a dedicated embedding model (generation methods then throw). */
@@ -130,6 +162,10 @@ public final class JunoPlayer implements AutoCloseable {
 	 * @throws UnsupportedOperationException naming the model when it is a dedicated embedding model
 	 */
 	private void requireGenerative(String what) {
+		if (rerankModel != null)
+			throw new UnsupportedOperationException(modelId + " is a reranker: it scores query/document pairs and "
+					+ "generates no text, so " + what + " is not available. Use rerank(query, documents) or "
+					+ "startRerankApiServer(int).");
 		if (encoderModel != null)
 			throw new UnsupportedOperationException(modelId + " is an embedding model: it generates no text, so "
 					+ what + " is not available. Use embed(String) or startEmbeddingApiServer(int).");
@@ -147,9 +183,82 @@ public final class JunoPlayer implements AutoCloseable {
 	}
 
 	public GenerationResult chat(List<ChatMessage> messages) {
+		return chat(messages, samplingParams);
+	}
+
+	/**
+	 * One answer with this call's own sampling parameters instead of the
+	 * builder's; the builder's stay in force for every other call.
+	 *
+	 * @throws IllegalArgumentException when the parameters' logit bias names a
+	 *                                  token outside the model's vocabulary or
+	 *                                  has more entries than
+	 *                                  {@link Builder#maxBiasEntries(int)}
+	 */
+	public GenerationResult chat(List<ChatMessage> messages, SamplingParams params) {
+		return chat(messages, params, cab.ml.juno.lora.LoraSelection.NONE);
+	}
+
+	/**
+	 * One answer with these LoRA adapters, picked by the names given to {@link Builder#loraServe}.
+	 *
+	 * @throws IllegalArgumentException for a name the player does not serve, or any selection on a player built
+	 *                                  without {@code loraServe}
+	 */
+	public GenerationResult chat(List<ChatMessage> messages, SamplingParams params,
+			cab.ml.juno.lora.LoraSelection loras) {
 		requireGenerative("chat()");
-		InferenceRequest req = request(modelId, messages, samplingParams, contextShift);
+		requireSamplingFields(params, fieldOptions, vocabSize);
+		cab.ml.juno.coordinator.LoraRequestPolicy.check(loras,
+				cab.ml.juno.node.LoraRequestSelections.shared().served());
+		InferenceRequest req = request(modelId, messages, params, contextShift).withLoras(loras);
 		return scheduler.submitAndWait(req);
+	}
+
+	/**
+	 * Several independent answers to one prompt, in index order. With a seed
+	 * {@code s} in {@code params}, answer {@code i} equals
+	 * {@code chat(messages, params.withSeed(s + i))}; without one each answer
+	 * draws its own randomness. The answers run concurrently (batched up to
+	 * {@link Builder#parallel(int)}).
+	 *
+	 * @throws IllegalArgumentException when {@code n} is below 1 or above
+	 *                                  {@link Builder#maxChoices(int)}, or the
+	 *                                  logit bias cannot be honoured
+	 */
+	public List<GenerationResult> choices(List<ChatMessage> messages, int n, SamplingParams params) {
+		requireGenerative("choices()");
+		requireChoices(n, fieldOptions);
+		requireSamplingFields(params, fieldOptions, vocabSize);
+		InferenceRequest req = request(modelId, messages, params, contextShift);
+		return cab.ml.juno.coordinator.ChoiceFanOut.run(scheduler, cab.ml.juno.coordinator.ChoiceFanOut.requests(req, n));
+	}
+
+	static void requireChoices(int n, SamplingFieldOptions options) {
+		if (n < 1)
+			throw new IllegalArgumentException("n must be >= 1, got " + n);
+		if (n > options.maxChoices())
+			throw new IllegalArgumentException("n must be at most " + options.maxChoices() + " (maxChoices), got " + n);
+	}
+
+	/**
+	 * Refuses a logit bias the sampler could not honour, as the REST surfaces do,
+	 * rather than skip the ids it cannot apply.
+	 */
+	static void requireSamplingFields(SamplingParams params, SamplingFieldOptions options, int vocabSize) {
+		if (params == null)
+			throw new IllegalArgumentException("params must not be null");
+		var bias = params.logitBias();
+		if (bias.isEmpty())
+			return;
+		if (!options.logitBiasEnabled())
+			throw new IllegalArgumentException("logit bias is turned off for this player (maxBiasEntries 0)");
+		if (bias.size() > options.maxBiasEntries())
+			throw new IllegalArgumentException("logit bias has " + bias.size() + " entries; this player accepts at most "
+					+ options.maxBiasEntries() + " (maxBiasEntries)");
+		if (bias.maxTokenId() >= vocabSize)
+			throw new IllegalArgumentException("logit bias token id " + bias.maxTokenId()
+					+ " is outside the model's vocabulary (size " + vocabSize + ")");
 	}
 
 	/**
@@ -158,6 +267,7 @@ public final class JunoPlayer implements AutoCloseable {
 	 */
 	public Flow.Publisher<String> streamPublisher(List<ChatMessage> messages) {
 		requireGenerative("streamPublisher()");
+		requireSamplingFields(samplingParams, fieldOptions, vocabSize);
 		InferenceRequest req = request(modelId, messages, samplingParams, contextShift);
 		PublisherTokenConsumer bridge = new PublisherTokenConsumer();
 		scheduler.submit(req, bridge).whenComplete((res, err) -> bridge.finish());
@@ -184,6 +294,9 @@ public final class JunoPlayer implements AutoCloseable {
 	 * @throws IllegalArgumentException when the text is blank, or longer than an embedding model's context
 	 */
 	public float[] embed(String text) {
+		if (rerankModel != null)
+			throw new UnsupportedOperationException(modelId + " is a reranker: it produces no embeddings. Use "
+					+ "rerank(query, documents).");
 		if (text == null || text.isBlank())
 			throw new IllegalArgumentException("text must not be blank");
 		if (encoderModel != null)
@@ -200,9 +313,51 @@ public final class JunoPlayer implements AutoCloseable {
 	 * @throws UnsupportedOperationException for a chat model: use {@link #startApiServer(int)}
 	 */
 	public cab.ml.juno.coordinator.EncoderApiServer startEmbeddingApiServer(int port) {
+		if (rerankModel != null)
+			throw new UnsupportedOperationException(modelId + " is a reranker: use startRerankApiServer(int)");
 		if (encoderModel == null)
 			throw new UnsupportedOperationException(modelId + " is a text-generation model: use startApiServer(int)");
 		cab.ml.juno.coordinator.EncoderApiServer server = encoderModel.apiServer();
+		cab.ml.juno.player.models.ModelStoreRoutes.attach(server);
+		server.start(port);
+		return server;
+	}
+
+	/** The loaded reranker, or null (package-visible for the console's tests). */
+	RerankModel rerankModel() {
+		return rerankModel;
+	}
+
+	/** Whether this player holds a reranker (generation and embedding methods then throw). */
+	public boolean isReranker() {
+		return rerankModel != null;
+	}
+
+	/**
+	 * Every document scored against the query by a reranker, highest first (equal scores in input order); each
+	 * score is the model's raw relevance logit.
+	 *
+	 * @throws UnsupportedOperationException when this player does not hold a reranker
+	 * @throws IllegalArgumentException      when the query or a document is blank, there are no documents, or a
+	 *                                       query/document pair is longer than the model's context
+	 */
+	public List<RerankModel.Ranked> rerank(String query, List<String> documents) {
+		if (rerankModel == null)
+			throw new UnsupportedOperationException(modelId + " is not a reranker: rerank(query, documents) needs a "
+					+ "cross-encoder model file");
+		return rerankModel.rerank(query, documents);
+	}
+
+	/**
+	 * Starts the REST server of a reranker ({@code POST /v1/rerank}, the model list, the model store).
+	 *
+	 * @throws UnsupportedOperationException when this player does not hold a reranker
+	 */
+	public cab.ml.juno.coordinator.RerankApiServer startRerankApiServer(int port) {
+		if (rerankModel == null)
+			throw new UnsupportedOperationException(modelId + " is not a reranker: use "
+					+ (encoderModel != null ? "startEmbeddingApiServer(int)" : "startApiServer(int)"));
+		cab.ml.juno.coordinator.RerankApiServer server = rerankModel.apiServer();
 		cab.ml.juno.player.models.ModelStoreRoutes.attach(server);
 		server.start(port);
 		return server;
@@ -244,6 +399,7 @@ public final class JunoPlayer implements AutoCloseable {
 		requireGenerative("startApiServer(int) (the generation server; use startEmbeddingApiServer(int))");
 		InferenceApiServer server = new InferenceApiServer(scheduler, modelRegistry, byteOrder);
 		server.setSessionStore(sessions);
+		server.setSamplingFieldOptions(fieldOptions);
 		cab.ml.juno.player.models.ModelStoreRoutes.attach(server);
 		server.start(port);
 		return server;
@@ -271,6 +427,7 @@ public final class JunoPlayer implements AutoCloseable {
 		private final Path modelPath;
 		private int nodeCount = 3;
 		private Path loraPlayPath;
+		private String loraServe;
 		private Path sessionDir;
 		private boolean useGpu = true;
 		private SamplingParams samplingParams = SamplingParams.defaults();
@@ -280,6 +437,9 @@ public final class JunoPlayer implements AutoCloseable {
 		private Integer prefillBatch = null;
 		private Boolean contextShift = null;
 		private Integer threads = null;
+		private Integer maxBiasEntries = null;
+		private Integer maxChoices = null;
+		private String choicesStream = null;
 		private cab.ml.juno.coordinator.SpeculativeDecodeOptions specOptions =
 				cab.ml.juno.coordinator.SpeculativeDecodeOptions.disabled();
 
@@ -300,6 +460,17 @@ public final class JunoPlayer implements AutoCloseable {
 
 		public Builder loraPlayPath(Path path) {
 			this.loraPlayPath = path;
+			return this;
+		}
+
+		/**
+		 * Adapters picked per call ({@code --lora-serve} syntax: {@code name=path[:scale],...}): {@link
+		 * #chat(List, SamplingParams, cab.ml.juno.lora.LoraSelection)} names them; a call without a selection runs the
+		 * base model plus any {@link #loraPlayPath} adapters. Not with {@link #sessionDir}: a saved session's KV does
+		 * not record its adapters.
+		 */
+		public Builder loraServe(String spec) {
+			this.loraServe = spec;
 			return this;
 		}
 
@@ -365,7 +536,38 @@ public final class JunoPlayer implements AutoCloseable {
 			return this;
 		}
 
+		/**
+		 * Most logit bias entries per request ({@code --max-bias-entries}); 0
+		 * refuses any bias. Unset: {@code -DJUNO_MAX_BIAS_ENTRIES}, else the
+		 * environment variable, else 300.
+		 */
+		public Builder maxBiasEntries(int maxBiasEntries) {
+			this.maxBiasEntries = maxBiasEntries;
+			return this;
+		}
+
+		/**
+		 * Highest number of choices per request ({@code --max-choices}); 1 refuses
+		 * more than one. Unset: {@code -DJUNO_MAX_CHOICES}, else the environment
+		 * variable, else 16.
+		 */
+		public Builder maxChoices(int maxChoices) {
+			this.maxChoices = maxChoices;
+			return this;
+		}
+
+		/**
+		 * Streaming order of several choices on the API server
+		 * ({@code --choices-stream}): {@code interleaved} (default) or
+		 * {@code sequential}.
+		 */
+		public Builder choicesStream(String choicesStream) {
+			this.choicesStream = choicesStream;
+			return this;
+		}
+
 		public JunoPlayer build() throws IOException {
+			SamplingFieldOptions fieldOptions = SamplingFieldOptions.resolve(maxBiasEntries, maxChoices, choicesStream);
 			System.setProperty("juno.byteOrder", byteOrder);
 			if (threads != null)
 				cab.ml.juno.node.CpuThreads.setThreads(threads);
@@ -374,11 +576,14 @@ public final class JunoPlayer implements AutoCloseable {
 			Tokenizer tokenizer;
 			// The architecture first, so it is the reason given when a file fails more than one check.
 			cab.ml.juno.node.ModelFileGate.requireLoadable(modelPath);
-			if (cab.ml.juno.node.ModelFileGate.isEncoder(modelPath)) {
+			if (cab.ml.juno.node.ModelFileGate.isEncoder(modelPath) || cab.ml.juno.node.Rerankers.isReranker(modelPath)) {
+				boolean reranker = cab.ml.juno.node.Rerankers.isReranker(modelPath);
 				if (loraPlayPath != null)
 					throw new cab.ml.juno.node.UnsupportedModelException(modelPath.getFileName()
-							+ " is an embedding model (text encoder): loraPlay applies adapters to text generation "
-							+ "and is not supported for it.");
+							+ (reranker ? " is a reranker" : " is an embedding model (text encoder)")
+							+ ": loraPlay applies adapters to text generation and is not supported for it.");
+				if (reranker)
+					return new JunoPlayer(RerankModel.load(modelPath), samplingParams, byteOrder);
 				return new JunoPlayer(EncoderModel.load(modelPath),
 						samplingParams, byteOrder);
 			}
@@ -399,8 +604,23 @@ public final class JunoPlayer implements AutoCloseable {
 			ShardMap shardMap = ShardPlanner.create().plan("model", config.numLayers(), vramPerLayerBytes, nodes);
 
 			LoraAdapterSet playAdapters = null;
-			if (loraPlayPath != null)
+			if (loraPlayPath != null) {
 				playAdapters = LoraAdapterSet.load(loraPlayPath);
+				// adapter playback, as the CLI's --lora-play: on a GPU the packed weights, as loraServe plays them;
+				// shared prompt prefixes off (process-wide, as the CLI)
+				System.setProperty(cab.ml.juno.node.LoraMmqPolicy.PLAY_PATH_PROPERTY, loraPlayPath.toString());
+			}
+			cab.ml.juno.lora.LoraAdapterCatalog served = null;
+			if (loraServe != null) {
+				if (sessionDir != null)
+					throw new IllegalArgumentException("loraServe cannot be combined with sessionDir: a saved session's "
+							+ "KV does not record which adapters wrote it");
+				served = cab.ml.juno.lora.LoraAdapterCatalog.load(playAdapters, loraServe);
+				// shared prompt prefixes and session prefix reuse follow LoRA playback (process-wide, as the CLI)
+				System.setProperty(cab.ml.juno.node.LoraMmqPolicy.SERVE_PROPERTY, loraServe);
+				if (playAdapters == null)
+					playAdapters = LoraAdapterSet.none();
+			}
 
 			List<ForwardPassHandler> handlers = new ArrayList<>();
 			GpuContext gpuCtx = prepareGpuContext(useGpu);
@@ -408,6 +628,15 @@ public final class JunoPlayer implements AutoCloseable {
 			for (var assignment : shardMap.assignments()) {
 				var context = ShardContext.from(assignment, config.vocabSize(), config.hiddenDim(), config.numHeads());
 				handlers.add(ForwardPassHandlerLoader.load(modelPath, context, sharedBackend, playAdapters));
+			}
+			if (served != null) {
+				for (ForwardPassHandler h : handlers) {
+					if (!(h instanceof cab.ml.juno.node.LoraServingHandler s))
+						throw new IllegalStateException("loraServe: the handler for this model cannot play adapters per "
+								+ "request (" + h.getClass().getSimpleName() + ")");
+					s.serveAdapters(served);
+				}
+				cab.ml.juno.node.LoraRequestSelections.shared().serve(served.names());
 			}
 
 			var pipeline = LocalInferencePipeline.from(shardMap, new ArrayList<>(handlers), config.vocabSize(),
@@ -442,7 +671,7 @@ public final class JunoPlayer implements AutoCloseable {
 							cab.ml.juno.coordinator.SessionStore.Identity.of(modelPath,
 									loraPlayPath != null ? loraPlayPath.toString() : null));
 			return new JunoPlayer(inferenceModelId, samplingParams, byteOrder, tokenizer, pipeline, loop, scheduler,
-					registry, List.copyOf(handlers), gpuCtx, contextShift, sessions);
+					registry, List.copyOf(handlers), gpuCtx, contextShift, sessions, fieldOptions, config.vocabSize());
 		}
 
 		private static long estimateVramPerLayer(int hiddenDim) {

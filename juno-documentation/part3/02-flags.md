@@ -20,6 +20,8 @@ the chapter that explains them.
 | `--byteOrder BE\|LE` | `BE` | cluster | `BYTE_ORDER` | Activation byte order; must match across all JVMs (propagated by the launchers) |
 | `--threads N` | all processors | cluster, local, lora | `JUNO_THREADS` | CPU matmul threads per JVM; cluster nodes default to an even share of the cores. A value that is not a positive integer is refused. See [Chapter 13.7](#ch-13-7) |
 | `--mmap-weights auto\|on\|off` | `auto` | cluster, local, lora | `JUNO_MMAP_WEIGHTS` | How the packed weights are held. `on` maps the model file and the CPU reads the weights in place from the operating system's file cache: loading takes seconds, the Java heap holds no weights, and processes on one file share its memory; the first request reads the file from disk if it is not cached yet. `off` reads every tensor into memory at startup, which counts against the JVM's direct-memory limit. `auto` is `on`. A value other than these three is refused |
+| `--ggufRopeFix true\|false` | `true` | cluster, local, lora | `JUNO_GGUF_ROPE_FIX` | Correct at load, in memory, the rotary metadata of known defective model files; the file is never changed. One file is known: the public gte-multilingual-reranker-base GGUF, which declares linear RoPE scaling without its factor. `true` uses the model's published base and factor and says so on the startup line; `false` refuses the file. Also `--ggufRopeFix=true`. See [Chapter 5.6](#ch-5-6) |
+| `--encoderGelu tanh\|exact` | `tanh` | cluster, local, lora | `JUNO_ENCODER_GELU` | The GELU of the BERT encoders (the `bert` embedding models and rerankers; other encoders and every chat model keep their own activation). `tanh` is the approximation `x/2 (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3)))`; `exact` is `x/2 (1 + erf(x / sqrt 2))`, the activation those models were trained with. Scores and vectors move slightly between the two (on bge-reranker-base up to 0.4% of the score range); document order does not change on the test pairs. The startup line names `exact` when it applies. Also `--encoderGelu=exact`. See [Chapter 5.6](#ch-5-6) |
 | `--cpu` | (off) | cluster, local | `JUNO_USE_GPU=false` | Force CPU inference. Does not enable LoRA mode |
 | `--verbose` / `-v` | (off) | cluster, local, lora | | Full logging; the LoRA default is a progress bar |
 | `--jfr DURATION` | (none) | cluster, local, lora | | Java Flight Recording, for example `30s`, `5m`. See [Chapter 7.1](#ch-7-1) |
@@ -63,6 +65,9 @@ All four GPU switches are explained, with what each one does on each model famil
 | `--schedule static\|continuous` | `static` | cluster, local | `JUNO_SCHEDULE` | Serving schedule; cluster launches fall back to `static`. See [Chapter 13.1](#ch-13-1) |
 | `--parallel N` | `1` | cluster, local | `JUNO_PARALLEL` | Static micro-batch size; under `continuous`, the running-set cap (8 when N is 1) |
 | `--batch-window-ms M` | `50` when N > 1 | cluster, local | `JUNO_BATCH_WINDOW_MS` | How long a static batch waits for company after its first request |
+| `--max-bias-entries N` | `300` | cluster, local | `JUNO_MAX_BIAS_ENTRIES` | Most `logit_bias` entries per request; more is HTTP 400. `0` turns `logit_bias` off (any entry is HTTP 400). See [Chapter 5.2](#ch-5-2) |
+| `--max-choices N` | `16` | cluster, local | `JUNO_MAX_CHOICES` | Highest `n` per chat completion; above it is HTTP 400. `1` turns `n` above 1 off. Must be at least 1 |
+| `--choices-stream MODE` | `interleaved` | cluster, local | `JUNO_CHOICES_STREAM` | Streaming order when a request asks for several choices: `interleaved` (chunks as produced, each with its choice index) or `sequential` (choice 0 to its end, then choice 1, ...) |
 | `--cache-type-k f16\|f32\|q8_0\|q4_0` | `f16` | cluster, local, lora | `JUNO_CACHE_TYPE_K` | Element type of the K cache. See [Chapter 13.2](#ch-13-2) |
 | `--cache-type-v f16\|f32\|q8_0\|q4_0` | `f16` | cluster, local, lora | `JUNO_CACHE_TYPE_V` | Element type of the V cache |
 | `--kv-page-size N` | `16` | cluster, local | `JUNO_KV_PAGE_SIZE` | Tokens per KV page under `continuous`; ignored under `static` |
@@ -77,6 +82,7 @@ All four GPU switches are explained, with what each one does on each model famil
 | Flag | Default | Commands | Description |
 |------|---------|----------|-------------|
 | `--lora-play PATH[:SCALE][,PATH[:SCALE]...]` | (none) | cluster, local | Apply one or more trained `.lora` adapters at inference (read-only); a bare path has scale `1.0`. Env `LORA_PLAY_PATH`. See [Chapter 4.4](#ch-4-4) |
+| `--lora-serve NAME=PATH[:SCALE][,...]` | (none) | cluster, local | Load `.lora` adapters that each request picks by name (`x_juno_loras`; native `loras`); a request without it gets the base model plus any `--lora-play` adapters. Refused with `lora` and `--session-dir`. Env `LORA_SERVE`. See [Chapter 4.4](#ch-4-4) |
 
 `lora` command only:
 
@@ -114,6 +120,9 @@ All four GPU switches are explained, with what each one does on each model famil
 | `--lora-max-train-tokens N` | `0` | Cap on supervised prediction tokens per train (`0` is unlimited); seeded whole-chunk subsample |
 | `--lora-train-device auto\|gpu\|cpu` | `auto` | Training device; `gpu` fails closed when no GPU is available |
 | `--lora-microbatch N` | `8` | Frozen GEMM width 1..128 on the GPU; `1` = FP16 sequential |
+| `--profile-model ID\|PATH` | off | Embedding model (an `embedding` id of the model list, or a GGUF path): dataset report before each training command, adapter profile on `/save` ([Chapter 4.3](#ch-4-3)); refused outside `./juno lora` |
+| `--profile-duplicates M` | `cosine:0.95` | Near-duplicate pairs: `cosine:F` (every pair at cosine >= F) or `top:K` (the K most similar pairs) |
+| `--profile-clusters M` | `groups:auto` | Clusters: `groups:auto` (threshold = the set's 75th-percentile pairwise cosine), `groups:F`, or `kmeans:K` (seeded by `--lora-seed`) |
 
 Training ignores `--mmq` and `--gpu-attention`, and keeps float KV whatever `--cache-type-k/-v`
 say; the REPL prints a warning for each. See [Chapter 4.3](#ch-4-3).
@@ -166,6 +175,8 @@ Passed as `-Dname=value` (through `JUNO_JVM_OPTS` with the launchers):
 | `juno.gpu.device=N` | GPU device index (default `0`; the older `juno.cuda.device` is still read) |
 | `juno.threads=N` | Same as `--threads` for an embedding application |
 | `juno.mmapWeights=auto\|on\|off` | Same as `--mmap-weights` for an embedding application |
+| `juno.ggufRopeFix=true\|false` | Same as `--ggufRopeFix` for an embedding application |
+| `juno.encoderGelu=tanh\|exact` | Same as `--encoderGelu` for an embedding application |
 | `juno.encoder.batchRows=N` | Most tokens an embedding model stacks into one pass over its weights (default 512; 1 encodes each input alone). See [Chapter 5.5](#ch-5-5) |
 | `juno.cpu.integerKernels=false` | Use the float-activation CPU kernels instead of the integer kernels |
 | `juno.cpu.integerWidth=auto\|128\|256` | Lane width of the CPU integer kernels; `auto` selects 128 |

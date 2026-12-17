@@ -43,7 +43,6 @@ import cab.ml.juno.tokenizer.Tokenizer;
 final class ContinuousBatchEngine {
 
 	private static final Logger log = Logger.getLogger(ContinuousBatchEngine.class.getName());
-	private static final String LORA_PLAY_PROPERTY = "juno.lora.play.path";
 	/** When {@code false}, admit runs full prefill (pre-mix baseline for bake-off). Default {@code true}. */
 	static final String MIXED_PREFILL_PROPERTY = "juno.continuous.mixedPrefill";
 
@@ -169,11 +168,13 @@ final class ContinuousBatchEngine {
 
 		final String kvKey = request.kvCacheKey();
 		final boolean hasSession = request.sessionId() != null;
-		boolean loraPlay = System.getProperty(LORA_PLAY_PROPERTY) != null
-				&& !System.getProperty(LORA_PLAY_PROPERTY).isBlank();
+		boolean loraPlay = cab.ml.juno.node.LoraMmqPolicy.isPlaybackContext();
 
 		int startPos = 0;
-		if (hasSession && window.movedKv())
+		// As in GenerationLoop: a session whose adapters (x_juno_loras) changed starts from an empty KV.
+		cab.ml.juno.lora.LoraSelection previousLoras = cab.ml.juno.node.LoraRequestSelections.shared().set(kvKey,
+				request.loras());
+		if (hasSession && (window.movedKv() || !previousLoras.key().equals(request.loras().key())))
 			dropSessionKv(kvCache, pipeline, kvKey);
 		// Only this request's own entry: another session's positions are not under kvKey.
 		var prefixMatch = kvCache.findLongestPrefix(promptIds, kvKey);
@@ -394,6 +395,7 @@ final class ContinuousBatchEngine {
 					loop.sharedPrefixes().retain(s.kvKey, java.util.Arrays.copyOf(s.allTokens, s.promptLen));
 				kvCache.evict(s.kvKey);
 				pipeline.evict(s.kvKey);
+				cab.ml.juno.node.LoraRequestSelections.shared().clear(s.kvKey);
 			}
 
 			s.future.complete(new GenerationResult(s.kvKey, s.stopFilter.text(), s.generated, s.promptLen,

@@ -86,6 +86,13 @@ final class BpePreTokenizer {
 	private static final BpePreTokenizer LLAMA_BPE = new BpePreTokenizer("llama-bpe",
 			CONTRACTIONS + "|" + WORD + "|\\p{N}{1,3}" + TAIL);
 
+	/**
+	 * Declared {@code modern-bert}: the GPT-2 split (lower-case contractions only, a letter or digit run with at most
+	 * one leading space, a punctuation run, trailing whitespace). Files on disk: gte-reranker-modernbert-base.
+	 */
+	private static final BpePreTokenizer GPT2 = new BpePreTokenizer("modern-bert",
+			"'s|'t|'re|'ve|'m|'ll|'d| ?\\p{L}+| ?\\p{N}+| ?[^\\s\\p{L}\\p{N}]+|\\s+(?!\\S)|\\s+");
+
 	private final String typeName;
 	private final Pattern pattern;
 
@@ -115,8 +122,9 @@ final class BpePreTokenizer {
 		return switch (declared) {
 		case "qwen2" -> QWEN2;
 		case "llama-bpe" -> LLAMA_BPE;
+		case "modern-bert" -> GPT2;
 		default -> throw new UnsupportedPreTokenizerException("Unsupported pre-tokenizer type '" + declaredType
-				+ "' in tokenizer.ggml.pre. Implemented: qwen2, llama-bpe; a file with no such key, or with "
+				+ "' in tokenizer.ggml.pre. Implemented: qwen2, llama-bpe, modern-bert; a file with no such key, or with "
 				+ "'default', keeps the whole-run merge. Each type cuts text into different pre-tokens before "
 				+ "the BPE merges run, so tokenizing this file under another type's split would feed the model "
 				+ "a token sequence it was not trained on.");

@@ -97,6 +97,11 @@ public final class NodeMain {
 			System.setProperty("juno.lora.play.path", loraPlayPath);
 			log.info("LoRA inference overlay enabled: " + loraPlayPath);
 		}
+		String loraServe = System.getenv("JUNO_LORA_SERVE");
+		if (loraServe != null && !loraServe.isBlank()) {
+			System.setProperty(LoraMmqPolicy.SERVE_PROPERTY, loraServe);
+			log.info("LoRA adapters per request (x_juno_loras): " + loraServe);
+		}
 
 		// ── Health sidecar (optional) ─────────────────────────────────────────
 		if ("true".equalsIgnoreCase(System.getProperty("juno.health", "false"))) {

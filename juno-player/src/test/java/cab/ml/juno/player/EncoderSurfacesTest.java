@@ -88,4 +88,18 @@ class EncoderSurfacesTest {
 		assertThat(EncoderSurfaces.decide(Mode.LOCAL, new Flags(false, false, null, null, false, "99", null, null), "m")
 				.notices()).isEmpty();
 	}
+
+	@Test
+	@DisplayName("a reranker gets the same decisions, worded for a reranker")
+	void rerankerWording() {
+		String cluster = EncoderSurfaces.decide(Mode.CLUSTER, plain(), "rr.gguf", true).refusal();
+		assertThat(cluster).contains("rr.gguf is a reranker").contains("/v1/rerank").doesNotContain("embedding");
+		assertThat(EncoderSurfaces.decide(Mode.LORA_TRAIN, plain(), "rr.gguf", true).refusal()).contains("reranker");
+		assertThat(EncoderSurfaces.decide(Mode.LOCAL, plain(), "rr.gguf", true).refusal()).isNull();
+		var notices = EncoderSurfaces.decide(Mode.LOCAL, new Flags(false, false, null, null, true, "99", 4, "mean"),
+				"rr.gguf", true).notices();
+		assertThat(notices).hasSize(3);
+		assertThat(String.join(" ", notices)).contains("rerankers run on the CPU").contains("rerank requests")
+				.contains("classification head").doesNotContain("embedding");
+	}
 }

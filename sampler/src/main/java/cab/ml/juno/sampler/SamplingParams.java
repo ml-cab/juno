@@ -24,7 +24,7 @@ import java.util.Objects;
  */
 public record SamplingParams(float temperature, int topK, float topP, float repetitionPenalty, float presencePenalty,
 		boolean greedy, int maxTokens, int minTokens, int[] stopTokenIds, String[] stopStrings, Long seed,
-		GbnfGrammar grammar) {
+		GbnfGrammar grammar, LogitBias logitBias) {
 
 	public SamplingParams {
 		if (temperature < 0.0f || temperature > 2.0f)
@@ -47,6 +47,8 @@ public record SamplingParams(float temperature, int topK, float topP, float repe
 					"minTokens must be <= maxTokens, got: " + minTokens + " > " + maxTokens);
 		stopTokenIds = stopTokenIds != null ? stopTokenIds.clone() : new int[0];
 		stopStrings = normalizeStopStrings(stopStrings);
+		if (logitBias == null)
+			logitBias = LogitBias.NONE;
 	}
 
 	private static String[] normalizeStopStrings(String[] stopStrings) {
@@ -61,7 +63,7 @@ public record SamplingParams(float temperature, int topK, float topP, float repe
 	 * topP=0.9, penalty=1.1, maxTokens=200
 	 */
 	public static SamplingParams defaults() {
-		return new SamplingParams(0.7f, 50, 0.9f, 1.1f, 0.0f, false, 200, 0, new int[0], new String[0], null, null);
+		return new SamplingParams(0.7f, 50, 0.9f, 1.1f, 0.0f, false, 200, 0, new int[0], new String[0], null, null, LogitBias.NONE);
 	}
 
 	/**
@@ -69,7 +71,7 @@ public record SamplingParams(float temperature, int topK, float topP, float repe
 	 * greedy=true
 	 */
 	public static SamplingParams deterministic() {
-		return new SamplingParams(0.1f, 1, 1.0f, 1.0f, 0.0f, true, 512, 0, new int[0], new String[0], null, null);
+		return new SamplingParams(0.1f, 1, 1.0f, 1.0f, 0.0f, true, 512, 0, new int[0], new String[0], null, null, LogitBias.NONE);
 	}
 
 	/**
@@ -77,7 +79,7 @@ public record SamplingParams(float temperature, int topK, float topP, float repe
 	 * topK=100, topP=0.95
 	 */
 	public static SamplingParams creative() {
-		return new SamplingParams(1.2f, 100, 0.95f, 1.1f, 0.0f, false, 512, 0, new int[0], new String[0], null, null);
+		return new SamplingParams(1.2f, 100, 0.95f, 1.1f, 0.0f, false, 512, 0, new int[0], new String[0], null, null, LogitBias.NONE);
 	}
 
 	/** Temperatures below this are treated as zero: deterministic decoding. */
@@ -95,32 +97,32 @@ public record SamplingParams(float temperature, int topK, float topP, float repe
 
 	public SamplingParams withTemperature(float temperature) {
 		return new SamplingParams(temperature, topK, topP, repetitionPenalty, presencePenalty, greedy, maxTokens,
-				minTokens, stopTokenIds, stopStrings, seed, grammar);
+				minTokens, stopTokenIds, stopStrings, seed, grammar, logitBias);
 	}
 
 	public SamplingParams withTopK(int topK) {
 		return new SamplingParams(temperature, topK, topP, repetitionPenalty, presencePenalty, greedy, maxTokens,
-				minTokens, stopTokenIds, stopStrings, seed, grammar);
+				minTokens, stopTokenIds, stopStrings, seed, grammar, logitBias);
 	}
 
 	public SamplingParams withTopP(float topP) {
 		return new SamplingParams(temperature, topK, topP, repetitionPenalty, presencePenalty, greedy, maxTokens,
-				minTokens, stopTokenIds, stopStrings, seed, grammar);
+				minTokens, stopTokenIds, stopStrings, seed, grammar, logitBias);
 	}
 
 	public SamplingParams withRepetitionPenalty(float repetitionPenalty) {
 		return new SamplingParams(temperature, topK, topP, repetitionPenalty, presencePenalty, greedy, maxTokens,
-				minTokens, stopTokenIds, stopStrings, seed, grammar);
+				minTokens, stopTokenIds, stopStrings, seed, grammar, logitBias);
 	}
 
 	public SamplingParams withPresencePenalty(float presencePenalty) {
 		return new SamplingParams(temperature, topK, topP, repetitionPenalty, presencePenalty, greedy, maxTokens,
-				minTokens, stopTokenIds, stopStrings, seed, grammar);
+				minTokens, stopTokenIds, stopStrings, seed, grammar, logitBias);
 	}
 
 	public SamplingParams withGreedy(boolean greedy) {
 		return new SamplingParams(temperature, topK, topP, repetitionPenalty, presencePenalty, greedy, maxTokens,
-				minTokens, stopTokenIds, stopStrings, seed, grammar);
+				minTokens, stopTokenIds, stopStrings, seed, grammar, logitBias);
 	}
 
 	/**
@@ -135,32 +137,49 @@ public record SamplingParams(float temperature, int topK, float topP, float repe
 	 */
 	public SamplingParams withMinTokens(int minTokens) {
 		return new SamplingParams(temperature, topK, topP, repetitionPenalty, presencePenalty, greedy, maxTokens,
-				minTokens, stopTokenIds, stopStrings, seed, grammar);
+				minTokens, stopTokenIds, stopStrings, seed, grammar, logitBias);
 	}
 
 	public SamplingParams withMaxTokens(int maxTokens) {
 		return new SamplingParams(temperature, topK, topP, repetitionPenalty, presencePenalty, greedy, maxTokens,
-				minTokens, stopTokenIds, stopStrings, seed, grammar);
+				minTokens, stopTokenIds, stopStrings, seed, grammar, logitBias);
 	}
 
 	public SamplingParams withStopTokenIds(int... stopTokenIds) {
 		return new SamplingParams(temperature, topK, topP, repetitionPenalty, presencePenalty, greedy, maxTokens,
-				minTokens, stopTokenIds, stopStrings, seed, grammar);
+				minTokens, stopTokenIds, stopStrings, seed, grammar, logitBias);
 	}
 
 	public SamplingParams withStopStrings(String... stopStrings) {
 		return new SamplingParams(temperature, topK, topP, repetitionPenalty, presencePenalty, greedy, maxTokens,
-				minTokens, stopTokenIds, stopStrings, seed, grammar);
+				minTokens, stopTokenIds, stopStrings, seed, grammar, logitBias);
 	}
 
 	public SamplingParams withSeed(Long seed) {
 		return new SamplingParams(temperature, topK, topP, repetitionPenalty, presencePenalty, greedy, maxTokens,
-				minTokens, stopTokenIds, stopStrings, seed, grammar);
+				minTokens, stopTokenIds, stopStrings, seed, grammar, logitBias);
 	}
 
 	public SamplingParams withGrammar(GbnfGrammar grammar) {
 		return new SamplingParams(temperature, topK, topP, repetitionPenalty, presencePenalty, greedy, maxTokens,
-				minTokens, stopTokenIds, stopStrings, seed, grammar);
+				minTokens, stopTokenIds, stopStrings, seed, grammar, logitBias);
+	}
+
+	/**
+	 * Per-token logit bias, OpenAI {@code logit_bias}: -100 bans a token, other
+	 * values in [-100, 100] are added to its logit after any grammar mask. Token
+	 * ids are checked against the model's vocabulary by the request surfaces.
+	 *
+	 * @throws IllegalArgumentException on a negative id or a value outside
+	 *                                  [-100, 100]
+	 */
+	public SamplingParams withLogitBias(java.util.Map<Integer, Float> bias) {
+		return withLogitBias(LogitBias.of(bias));
+	}
+
+	public SamplingParams withLogitBias(LogitBias logitBias) {
+		return new SamplingParams(temperature, topK, topP, repetitionPenalty, presencePenalty, greedy, maxTokens,
+				minTokens, stopTokenIds, stopStrings, seed, grammar, logitBias);
 	}
 
 	@Override

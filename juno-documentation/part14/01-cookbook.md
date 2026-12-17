@@ -12,9 +12,13 @@ test fixtures. Copying a module out of the cookbook is a valid way to start a pr
 | `local-chat` | [14.2](#ch-14-2) | A GGUF model loaded into the application's own JVM; multi-turn chat with KV-cache reuse; a LoRA adapter applied at inference | a GGUF model |
 | `lora-tuner` | [14.3](#ch-14-3) | LoRA fine-tuning in the application's own JVM, then chat with the trained adapter; training and serving in two separate model loads | a GGUF model |
 | `spring-proxy` | [14.4](#ch-14-4) | A Spring Boot service in front of a running Juno API server: byte-for-byte forwarding of the REST API, blocking and streaming, plus one typed endpoint through `JunoHttpClient` | a Juno API server |
+| `private-rag` | [14.6](#ch-14-6) | Questions over a folder of documents in one JVM: retrieval with an embedding model, a reranker, rank fusion, and a chat model answering as JSON that cites the passages it used | an embedding model, a reranker, a GGUF chat model |
+| `adapter-router` | [14.5](#ch-14-5) | A Spring Boot service in front of one Juno server per LoRA adapter: each chat request goes to the adapter whose profile is nearest by an embedding model, or to the base model; an optional semantic answer cache | Juno API servers, adapter profiles, an embedding model |
+| `ticket-triage` | [14.7](#ch-14-7) | Support tickets sorted into queues in one JVM: routing by the nearest labelled examples, near-duplicates and topics of a batch, and a chat model's vote held to the queue names by a logit bias, with disagreements sent to a person | an embedding model, a GGUF chat model |
 
 The first two run the model in process (the same wiring as `./juno local`, [Chapter 3.3](#ch-3-3));
-the third talks to Juno over HTTP and loads no model itself. The model the first two are tested on
+`spring-proxy` talks to Juno over HTTP and loads no model itself; `adapter-router` loads only an
+embedding model and talks to Juno over HTTP. The model the first two are tested on
 comes from Juno's model store ([Chapter 3.11](#ch-3-11)).
 
 ## Requirements and build
@@ -38,7 +42,7 @@ local-chat,spring-proxy` leaves out the training.
 
 ## Juno version and runtime flags
 
-The root `pom.xml` sets the Juno release every module builds against (`juno.version`, `0.1.2`) and
+The root `pom.xml` sets the Juno release every module builds against (`juno.version`, `0.1.3`) and
 imports `juno-bom` at that version, as described in [Chapter 1.3](#ch-1-3). To build the cookbook
 against a local Juno checkout, run `mvn install -DskipTests` in the checkout, then build the
 cookbook with `-Djuno.version=<its version>`.
@@ -56,6 +60,9 @@ slower float-activation path ([Chapter 13.7](#ch-13-7)).
 | `cab.ml.cookbook:local-chat` | jar |
 | `cab.ml.cookbook:lora-tuner` | jar |
 | `cab.ml.cookbook:spring-proxy` | executable Spring Boot jar |
+| `cab.ml.cookbook:adapter-router` | executable Spring Boot jar |
+| `cab.ml.cookbook:private-rag` | jar |
+| `cab.ml.cookbook:ticket-triage` | jar |
 
 The cookbook artifacts are not part of `juno-bom` and are not published; build them from the
 repository.

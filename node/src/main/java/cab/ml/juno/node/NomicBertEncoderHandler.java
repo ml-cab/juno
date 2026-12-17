@@ -45,8 +45,8 @@ final class NomicBertEncoderHandler implements TextEncoder {
 	private final float[] embNormW, embNormB;
 	private final Layer[] layers;
 
-	private record Layer(GgufReader.QuantizedTensor qkv, GgufReader.QuantizedTensor o, float[] ln1w, float[] ln1b,
-			GgufReader.QuantizedTensor gate, GgufReader.QuantizedTensor up, GgufReader.QuantizedTensor down,
+	private record Layer(EncoderWeight qkv, EncoderWeight o, float[] ln1w, float[] ln1b,
+			EncoderWeight gate, EncoderWeight up, EncoderWeight down,
 			float[] ln2w, float[] ln2b) {
 	}
 
@@ -125,24 +125,24 @@ final class NomicBertEncoderHandler implements TextEncoder {
 			}
 		}
 		for (Layer l : layers) {
-			float[][] qkv = EncoderMath.linear(l.qkv, x, 3 * h, h, null);
+			float[][] qkv = EncoderGemm.linear(l.qkv, x, null);
 			float[][] q = EncoderMath.columns(qkv, 0, h);
 			float[][] k = EncoderMath.columns(qkv, h, h);
 			float[][] v = EncoderMath.columns(qkv, 2 * h, h);
 			EncoderMath.rope(q, positions, heads, hd, cfg.ropeBase(), pairing);
 			EncoderMath.rope(k, positions, heads, hd, cfg.ropeBase(), pairing);
 			float[][] a = EncoderMath.attendSegments(q, k, v, starts, heads, hd);
-			EncoderMath.addAndNorm(x, EncoderMath.linear(l.o, a, h, h, null), l.ln1w, l.ln1b, eps);
-			float[][] g = EncoderMath.linear(l.gate, x, ff, h, null);
-			float[][] u = EncoderMath.linear(l.up, x, ff, h, null);
-			for (int i = 0; i < n; i++) {
+			EncoderMath.addAndNorm(x, EncoderGemm.linear(l.o, a, null), l.ln1w, l.ln1b, eps);
+			float[][] g = EncoderGemm.linear(l.gate, x, null);
+			float[][] u = EncoderGemm.linear(l.up, x, null);
+			CpuThreads.forEach(n, i -> {
 				float[] gi = g[i], ui = u[i];
 				for (int c = 0; c < ff; c++) {
 					float z = gi[c];
 					ui[c] *= z / (1f + (float) Math.exp(-z));
 				}
-			}
-			EncoderMath.addAndNorm(x, EncoderMath.linear(l.down, u, h, ff, null), l.ln2w, l.ln2b, eps);
+			});
+			EncoderMath.addAndNorm(x, EncoderGemm.linear(l.down, u, null), l.ln2w, l.ln2b, eps);
 		}
 		return EncoderMath.split(x, starts);
 	}

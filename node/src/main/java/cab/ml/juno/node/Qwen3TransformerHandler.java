@@ -45,6 +45,10 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 	private final boolean hasOutputProj;
 
 	private final float[] tokenEmbd;
+	/** Score-only mode (a decoder reranker): token rows read from the file's bytes, no LM head. */
+	private final EmbeddingRows tokenRows;
+	/** Whether this shard computes logits: the last shard, unless loaded score-only. */
+	private final boolean lmHead;
 	private final float[] outputNorm;
 	private final float[] outputProj;
 
@@ -136,6 +140,16 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 	}
 
 	/**
+	 * A decoder reranker's load ({@link DecoderRerankScorer}): CPU, the token table read a row at a time from the file,
+	 * no LM head; {@link #forwardBatch} on the last shard returns activations instead of logits.
+	 */
+	static Qwen3TransformerHandler loadScoreOnly(Path modelPath, ShardContext context) throws IOException {
+		try (GgufReader r = GgufReader.open(modelPath)) {
+			return new Qwen3TransformerHandler(r, Qwen3Config.from(r), context, CpuMatVec.INSTANCE, true);
+		}
+	}
+
+	/**
 	 * Test-only: load with a forced RoPE pair layout, so a test can compare a
 	 * file under both layouts. There is deliberately no flag or property that
 	 * reaches this.
@@ -150,6 +164,16 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 	}
 
 	private Qwen3TransformerHandler(GgufReader r, Qwen3Config cfg, ShardContext ctx, MatVec backend)
+			throws IOException {
+		this(r, cfg, ctx, backend, false);
+	}
+
+	/**
+	 * @param scoreOnly a decoder reranker's load: the token table stays in the file's type and is read a row at a time
+	 *                  ({@link EmbeddingRows}), and no LM head is loaded or run; {@link #lastRmsHiddenForEmbedding}
+	 *                  still gives the final-norm hidden state. A chat load passes false.
+	 */
+	private Qwen3TransformerHandler(GgufReader r, Qwen3Config cfg, ShardContext ctx, MatVec backend, boolean scoreOnly)
 			throws IOException {
 		this.cfg = cfg;
 		this.backend = backend;
@@ -167,9 +191,11 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 		int kvDim = cfg.kvDim();
 		int I = cfg.intermediateSize();
 
-		this.tokenEmbd = hasEmbeddings ? r.tensor("token_embd.weight") : null;
+		this.tokenEmbd = hasEmbeddings && !scoreOnly ? r.tensor("token_embd.weight") : null;
+		this.tokenRows = hasEmbeddings && scoreOnly ? new EmbeddingRows(r, "token_embd.weight", H) : null;
+		this.lmHead = hasOutputProj && !scoreOnly;
 		this.outputNorm = hasOutputProj ? r.tensor("output_norm.weight") : null;
-		this.outputProj = hasOutputProj ? loadOutputProjection(r) : null;
+		this.outputProj = lmHead ? loadOutputProjection(r) : null;
 
 		attnNorm = new float[L][];
 		qNorm = new float[L][];
@@ -267,7 +293,7 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 			boolean allLayersGpu = policy.isAuto()
 					? resolvedGlobal >= totalLayers
 					: policy.residentOutputProjection(totalLayers);
-			if (hasOutputProj && allLayersGpu) {
+			if (lmHead && allLayersGpu) {
 				try {
 					int actualVocab = outputProj.length / H;
 					outD = cuda.uploadHalf(outputProj, actualVocab, H);
@@ -581,11 +607,8 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 		float[][] x;
 		if (hasEmbeddings && request.isFirstNode()) {
 			x = new float[W][H];
-			int actualVocab = tokenEmbd.length / H;
-			for (int b = 0; b < W; b++) {
-				int tokenId = Math.max(0, Math.min(request.tokenIds()[b], actualVocab - 1));
-				System.arraycopy(tokenEmbd, tokenId * H, x[b], 0, H);
-			}
+			for (int b = 0; b < W; b++)
+				copyEmbedding(request.tokenIds()[b], x[b]);
 		} else {
 			x = new float[W][H];
 			float[] flat = request.activations();
@@ -596,7 +619,7 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 
 		x = runLayersBatch(x, request.requestId(), request.startPosition());
 
-		if (hasOutputProj) {
+		if (lmHead) {
 			WindowStepEvent headEvt = WindowStepEvent.start();
 			float[] logits = outputProjection(x[W - 1]);
 			headEvt.end(WindowStepEvent.LM_HEAD, W, request.startPosition());
@@ -630,11 +653,8 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 		float[][] x;
 		if (hasEmbeddings && request.isFirstNode()) {
 			x = new float[N][H];
-			int actualVocab = tokenEmbd.length / H;
-			for (int b = 0; b < N; b++) {
-				int tokenId = Math.max(0, Math.min(request.tokenIds()[b], actualVocab - 1));
-				System.arraycopy(tokenEmbd, tokenId * H, x[b], 0, H);
-			}
+			for (int b = 0; b < N; b++)
+				copyEmbedding(request.tokenIds()[b], x[b]);
 		} else {
 			x = new float[N][H];
 			float[] flat = request.activations();
@@ -1304,14 +1324,23 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 		return (k == null || k.length == 0) ? 0 : k[0].capacityTokens();
 	}
 
+	/** Token {@code tokenId}'s embedding row into {@code x} (ids past the table clamp to its last row, as before). */
+	private void copyEmbedding(int tokenId, float[] x) {
+		int H = cfg.hiddenDim();
+		if (tokenRows != null) {
+			java.util.Arrays.fill(x, 0f);
+			tokenRows.addRow(Math.max(0, Math.min(tokenId, tokenRows.rows() - 1)), x);
+			return;
+		}
+		int id = Math.max(0, Math.min(tokenId, tokenEmbd.length / H - 1));
+		System.arraycopy(tokenEmbd, id * H, x, 0, H);
+	}
+
 	private float[] getInitialActivation(ForwardRequest request) {
 		if (hasEmbeddings) {
 			int[] tokenIds = request.tokenIds();
-			int tokenId = tokenIds[tokenIds.length - 1];
-			int actualVocab = tokenEmbd.length / cfg.hiddenDim();
-			tokenId = Math.max(0, Math.min(tokenId, actualVocab - 1));
 			float[] x = new float[cfg.hiddenDim()];
-			System.arraycopy(tokenEmbd, tokenId * cfg.hiddenDim(), x, 0, cfg.hiddenDim());
+			copyEmbedding(tokenIds[tokenIds.length - 1], x);
 			return x;
 		}
 		float[] x = new float[request.activations().length];
@@ -1493,6 +1522,8 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 	}
 
 	private float[] outputProjection(float[] x) {
+		if (!lmHead)
+			throw new IllegalStateException("This Qwen3 handler was loaded score-only (a reranker): it has no LM head");
 		float[] xNorm = LlamaTransformerHandler.rmsNorm(x, outputNorm, cfg.rmsNormEps());
 		if (outputProjDev != null) {
 			try {

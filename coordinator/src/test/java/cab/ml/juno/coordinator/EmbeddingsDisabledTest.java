@@ -84,4 +84,17 @@ class EmbeddingsDisabledTest {
 		assertThat(response.statusCode()).isEqualTo(400);
 		assertThat(response.body()).contains("--embeddings");
 	}
+
+	@Test
+	void rerank_route_fails_closed_on_a_text_generation_server() throws Exception {
+		var request = HttpRequest.newBuilder().uri(URI.create(BASE + "/rerank"))
+				.header("Content-Type", "application/json")
+				.POST(HttpRequest.BodyPublishers.ofString("""
+						{"query": "q", "documents": ["a"]}
+						""")).build();
+		HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+
+		assertThat(response.statusCode()).isEqualTo(400);
+		assertThat(response.body()).contains("model_is_not_reranker").contains("text-generation");
+	}
 }

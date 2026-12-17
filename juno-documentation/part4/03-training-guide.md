@@ -239,6 +239,53 @@ training uses the empty `<think>` block. Gemma LoRA and Qwen3-MoE / Qwen3.5 trai
 supported.
 
 
+## Dataset report and adapter profile
+
+With `--profile-model`, an embedding model reads the training set. Before each training command
+(`/train`, `/train-qa`, `/train-file`, `/train-file-qa`, `POST /v1/lora/train-file-qa`) it embeds
+the examples and, for two or more, prints and writes a dataset report; `/save` also writes the
+adapter profile. Both files sit beside the adapter:
+
+```bash
+./juno lora --model-path models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf --lora-path billing.lora \
+  --profile-model all-minilm-l6-v2
+you > /train-file-qa billing-qa.json
+  Dataset report (all-minilm-l6-v2): 13 examples, 1 near-duplicate pair(s) [cosine:0.95], ...
+  duplicate 0.993  #0 How do I update the credit card on my account?  ~  #11 How can I ...
+  outlier   0.129  #12 What is a good recipe for sourdough bread with rye flour?
+you > /save
+  - Profile -> billing.profile.json  (all-minilm-l6-v2 · 13 examples · ...)
+```
+
+An example is a Q&A pair's question, or a paragraph of raw text (text without blank lines is read
+line by line). An example longer than the embedding model's context is embedded in pieces and the
+pieces averaged; nothing is cut. When the model list gives the embedding model a query prefix, it is
+put before every example and recorded in the profile.
+
+| File | Content |
+|---|---|
+| `<adapter>.dataset-report.json` | The last training command's set: `nearDuplicates` (pairs, cosine, texts), `outliers` (examples whose cosine to the set's centroid is below the set's 10th percentile), `clusterSizes` (size and the member closest to the cluster centre), and the options used |
+| `<adapter>.profile.json` | `encoder` (`id`, `file`, `prefix`), `dimensions`, `exampleCount`, unit-length `centroid` of every example trained, `spread` (`mean` and `p10` cosine to the centroid) |
+
+Near-duplicates default to every pair at cosine 0.95 or more (`--profile-duplicates cosine:F`);
+`top:K` lists the K most similar pairs instead. Clusters default to `groups:auto`: each example
+joins the closest group whose centre it reaches at the set's own 75th-percentile pairwise cosine,
+because embedding models differ in their baseline cosine; `groups:F` fixes the threshold, and
+`kmeans:K` runs k-means seeded by `--lora-seed`. Short prompts cluster loosely on every model:
+read cluster sizes as a hint, not a label.
+
+The profile grows with the adapter. A later session on the same adapter merges its examples into
+the profile (count, centroid and spread mean are exact; `p10` keeps the lower value). The profile
+must come from the same embedding model: a different `--profile-model` is refused at startup,
+because vectors of different models do not compare. An adapter trained before without a profile
+gets one covering only the examples trained from then on (the REPL says so). `/reset` deletes the
+profile with the checkpoint. Over the API, `POST /v1/lora/train-file-qa` adds `datasetReport`
+(encoder and counts) to its answer and `POST /v1/lora/save` adds the `profile` path.
+
+`--profile-model` applies to training only; `./juno local`, `--lora-play` and the cluster refuse it.
+To send each request to the adapter it fits, use the profiles with the cookbook's adapter router
+([Chapter 14.5](#ch-14-5)).
+
 ## Profiling training
 
 LoRA training uses the same programmatic JFR recording as `./juno local --jfr`, not the JVM

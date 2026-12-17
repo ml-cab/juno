@@ -23,15 +23,16 @@ warn()  { echo -e "${YELLOW}==>${NC} $1"; }
 error() { echo -e "${RED}==>${NC} $1" >&2; }
 
 # ---------------------------------------------------------------------------
-# 1. Python: only used for the local preview server.
+# 1. jwebserver (the JDK's static file server, JDK 18+): only used for the local preview server.
 # ---------------------------------------------------------------------------
-PYTHON_BIN=""
-for candidate in python3 python; do
-    if command -v "$candidate" >/dev/null 2>&1; then
-        PYTHON_BIN="$candidate"
-        break
-    fi
-done
+WEBSERVER_BIN="$(command -v jwebserver 2>/dev/null || true)"
+if [ -z "$WEBSERVER_BIN" ] && [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/jwebserver" ]; then
+    WEBSERVER_BIN="$JAVA_HOME/bin/jwebserver"
+fi
+if [ -z "$WEBSERVER_BIN" ] && command -v java >/dev/null 2>&1; then
+    _java_dir="$(dirname "$(readlink -f "$(command -v java)")")"
+    [ -x "$_java_dir/jwebserver" ] && WEBSERVER_BIN="$_java_dir/jwebserver"
+fi
 
 # ---------------------------------------------------------------------------
 # 2. Node.js and the myst CLI.
@@ -175,8 +176,8 @@ case "$ACTION" in
         fi
         info "Static site written to: $(pwd)/_build/html"
 
-        if [ -z "$PYTHON_BIN" ]; then
-            warn "Python 3 not found: no preview server. Open _build/html/index.html or run '$0 serve'."
+        if [ -z "$WEBSERVER_BIN" ]; then
+            warn "jwebserver (JDK 18+) not found: no preview server. Open _build/html/index.html or run '$0 serve'."
             exit 0
         fi
 
@@ -184,11 +185,7 @@ case "$ACTION" in
         # server left over from a previous run (a common cause of
         # "Unable to connect" -- the port was already taken, not actually free).
         PORT=8000
-        while $PYTHON_BIN -c "
-import socket, sys
-s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-sys.exit(0 if s.connect_ex(('127.0.0.1', $PORT)) == 0 else 1)
-" 2>/dev/null; do
+        while (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; do
             PORT=$((PORT + 1))
         done
 
@@ -197,8 +194,7 @@ sys.exit(0 if s.connect_ex(('127.0.0.1', $PORT)) == 0 else 1)
         echo "     use 'http://localhost:${PORT}' from a browser on the SAME machine, or set up"
         echo "     port forwarding, e.g. 'ssh -L ${PORT}:localhost:${PORT} user@host')"
         echo
-        cd _build/html
-        exec $PYTHON_BIN -m http.server "$PORT" --bind 127.0.0.1
+        exec "$WEBSERVER_BIN" --bind-address 127.0.0.1 --port "$PORT" --directory "$(pwd)/_build/html"
         ;;
     *)
         error "Unknown action: $ACTION"

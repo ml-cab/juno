@@ -57,4 +57,4 @@ different hosts. In particular:
 
 ---
 
-[<- 5.5 Embeddings API](#ch-5-5) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [6.2 AWS Deployment ->](#ch-6-2)
+[<- 5.6 Rerank API](#ch-5-6) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [6.2 AWS Deployment ->](#ch-6-2)

@@ -22,9 +22,10 @@ import java.util.Random;
  *
  * This class is the only authoritative description of the pipeline order; the
  * per-step javadocs describe one step each and deliberately do not number it.
- * When a {@link GrammarSession} is supplied its mask runs first, then the steps
- * run in this order: presencePenalty → repetitionPenalty → temperature → topK →
- * softmax → topP → sample
+ * When a {@link GrammarSession} is supplied its mask runs first; then the
+ * request's logit bias, then the minimum-token floor, then the steps in this
+ * order: presencePenalty → repetitionPenalty → temperature → topK → softmax →
+ * topP → sample
  *
  * Stateless and thread-safe when no seeded {@link Random} is supplied. One
  * instance may be shared across requests; seeded RNGs stay request-local.
@@ -41,6 +42,7 @@ public final class Sampler {
 	private final RepetitionPenaltyStep repetitionPenaltyStep;
 	private final PresencePenaltyStep presencePenaltyStep;
 	private final SampleStep sampleStep;
+	private final LogitBiasStep logitBiasStep = LogitBiasStep.INSTANCE;
 
 	private Sampler(TemperatureStep temperatureStep, TopKStep topKStep, SoftmaxStep softmaxStep, TopPStep topPStep,
 			RepetitionPenaltyStep repetitionPenaltyStep, PresencePenaltyStep presencePenaltyStep,
@@ -112,7 +114,9 @@ public final class Sampler {
 		float[] logits = rawLogits.clone();
 		if (grammar != null)
 			grammar.mask(logits);
-		// After the grammar, so the floor can see what the grammar left standing and
+		// After the grammar, so a positive bias can never lift a grammar mask.
+		logits = logitBiasStep.apply(logits, params, generatedTokens);
+		// After the grammar and the bias, so the floor can see what the grammar left standing and
 		// yield rather than mask the last candidate.
 		if (floor != null)
 			floor.mask(logits, generatedTokens != null ? generatedTokens.length : 0);

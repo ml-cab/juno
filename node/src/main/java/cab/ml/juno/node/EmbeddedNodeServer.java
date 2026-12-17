@@ -215,6 +215,7 @@ public final class EmbeddedNodeServer {
 		private final boolean useGpu;
 		private final ShardLoader loader;
 		private final String loraPlayPath; // null = no LoRA adapter overlay at inference
+		private final String loraServe; // null = no per-request adapters (--lora-serve)
 		private volatile ForwardPassHandler handler;
 		private volatile ShardContext context;
 		/** The loaded shard's tensor-parallel rank and world size (1 in pipeline mode), for its session file label. */
@@ -239,6 +240,7 @@ public final class EmbeddedNodeServer {
 			this.useGpu = useGpu;
 			this.loader = loader;
 			this.loraPlayPath = System.getProperty("juno.lora.play.path");
+			this.loraServe = System.getProperty(LoraMmqPolicy.SERVE_PROPERTY);
 			this.handler = placeholderHandler(); // replaced in loadShard() when a shard loads
 			this.context = buildDefaultContext();
 			this.kvCache = new KVCacheManager(new GpuKVCache(NODE_VRAM_BUDGET), new CpuKVCache(256));
@@ -272,7 +274,21 @@ public final class EmbeddedNodeServer {
 
 				if (request.getKvReservePositions() > 0)
 					handler.reserveKv(request.getRequestId(), request.getKvReservePositions());
-				ForwardResult result = handler.forward(nodeReq, context);
+				// x_juno_loras travels with every pass; it holds for this pass only, so nothing outlives the request
+				ForwardResult result;
+				if (request.getLorasCount() == 0) {
+					result = handler.forward(nodeReq, context);
+				} else {
+					java.util.List<cab.ml.juno.lora.LoraSelection.Entry> picks = new java.util.ArrayList<>();
+					for (cab.ml.juno.api.grpc.LoraChoice c : request.getLorasList())
+						picks.add(new cab.ml.juno.lora.LoraSelection.Entry(c.getName(), c.getScale()));
+					LoraRequestSelections.shared().set(request.getRequestId(), cab.ml.juno.lora.LoraSelection.of(picks));
+					try {
+						result = handler.forward(nodeReq, context);
+					} finally {
+						LoraRequestSelections.shared().clear(request.getRequestId());
+					}
+				}
 
 				// ── Encode outgoing activation ──────────────────────────────
 				float[] outputFloats = result.isFinalNode() ? result.logits() : result.activations();
@@ -299,6 +315,17 @@ public final class EmbeddedNodeServer {
 						.setError(e.getMessage() != null ? e.getMessage() : e.getClass().getName()).build());
 				responseObserver.onCompleted();
 			}
+		}
+
+		/** Hands the --lora-serve adapters to the shard's handler (a handler that cannot play them fails the load). */
+		private void serveAdapters(LoraAdapterSet overlay) throws java.io.IOException {
+			cab.ml.juno.lora.LoraAdapterCatalog catalog = cab.ml.juno.lora.LoraAdapterCatalog.load(overlay, loraServe);
+			if (!(handler instanceof LoraServingHandler s))
+				throw new IllegalStateException("--lora-serve: this shard's handler cannot play adapters per request ("
+						+ handler.getClass().getSimpleName() + ")");
+			s.serveAdapters(catalog);
+			LoraRequestSelections.shared().serve(catalog.names());
+			log.info("Serving LoRA adapters per request: " + catalog.names());
 		}
 
 		/** This node's label in its session files: its layer range, and its rank on a tensor-parallel node. */
@@ -391,6 +418,10 @@ public final class EmbeddedNodeServer {
 						playAdapters = cab.ml.juno.lora.LoraPlaySpec.loadAndMerge(loraPlayPath);
 						log.info("Loaded " + playAdapters.size() + " LoRA adapters");
 					}
+					// --lora-serve without --lora-play: the playback handler with no adapter of its own
+					LoraAdapterSet loaded = playAdapters == null && loraServe != null && !loraServe.isBlank()
+							? LoraAdapterSet.none()
+							: playAdapters;
 
 					boolean gpuAvailable = CudaAvailability.isAvailable() || RocmAvailability.isAvailable();
 					if (useGpu && gpuAvailable) {
@@ -401,24 +432,26 @@ public final class EmbeddedNodeServer {
 						if (cudaDevice >= devCount) {
 							log.warning("juno.gpu.device=" + cudaDevice + " invalid — loading shard on CPU");
 							handler = loader.load(Path.of(modelPath), newCtx,
-									ForwardPassHandlerLoader.selectBackend(), playAdapters);
+									ForwardPassHandlerLoader.selectBackend(), loaded);
 							msg = "Real shard loaded (CPU/CpuMatVec; invalid juno.gpu.device) layers "
 									+ request.getStartLayer() + "–" + request.getEndLayer()
 									+ (playAdapters != null ? "  +LoRA(" + playAdapters.size() + ")" : "");
 						} else {
 							gpuContext = GpuContext.shared(cudaDevice);
 							handler = loader.load(Path.of(modelPath), newCtx,
-									gpuContext.createMatVec(), playAdapters);
+									gpuContext.createMatVec(), loaded);
 							msg = "Real shard loaded (GPU/" + gpuContext.backendLabel() + ", device " + cudaDevice + ") layers "
 									+ (playAdapters != null ? "  +LoRA(" + playAdapters.size() + ")" : "");
 						}
 					} else {
 						handler = loader.load(Path.of(modelPath), newCtx,
-								ForwardPassHandlerLoader.selectBackend(), playAdapters);
+								ForwardPassHandlerLoader.selectBackend(), loaded);
 						msg = "Real shard loaded (CPU/CpuMatVec) layers " + request.getStartLayer() + "–"
 								+ request.getEndLayer()
 								+ (playAdapters != null ? "  +LoRA(" + playAdapters.size() + ")" : "");
 					}
+					if (loraServe != null && !loraServe.isBlank())
+						serveAdapters(playAdapters);
 					log.info(msg);
 				} catch (Exception | Error e) {
 					// A node started with a real model must never fall back to stub output: report

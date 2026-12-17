@@ -77,6 +77,16 @@ public final class ModelLiveRunner {
 		}
 		try {
 			ModelFileGate.requireLoadable(Path.of(modelPath));
+			if (cab.ml.juno.node.Rerankers.isReranker(Path.of(modelPath))) {
+				out.printf(Locale.ROOT, "Model live checks: %s (architecture %s, reranker, local mode)%n",
+						Path.of(modelPath).getFileName(), ModelLiveChecks.architecture(modelPath));
+				if (pType != null && !pType.isBlank() && !pType.strip().equalsIgnoreCase("all"))
+					out.println("Note: pType " + pType.strip() + " does not apply: rerankers run in local mode only.");
+				List<LiveCheck> results = RerankLiveChecks.run(Path.of(modelPath), out);
+				out.printf(Locale.ROOT, "%d of %d checks passed%n", results.stream().filter(LiveCheck::passed).count(),
+						results.size());
+				return exitCode(results);
+			}
 			if (ModelFileGate.isEncoder(Path.of(modelPath))) {
 				out.printf(Locale.ROOT, "Model live checks: %s (architecture %s, embedding model, local mode)%n",
 						Path.of(modelPath).getFileName(), ModelLiveChecks.architecture(modelPath));

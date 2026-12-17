@@ -51,7 +51,7 @@ class EncoderApiServerTest {
 	private static EncoderApiServer server;
 
 	static final class FakeEncoder implements TextEncoder {
-		private final EncoderConfig cfg = new EncoderConfig("bert", 1, 4, 2, 8, 1e-12f, 6, PoolingMode.MEAN, 2, 0f);
+		private final EncoderConfig cfg = new EncoderConfig("bert", 1, 4, 2, 8, 1e-12f, 6, PoolingMode.MEAN, 2, 0f, 1f, null);
 
 		@Override
 		public EncoderConfig config() {
@@ -162,6 +162,16 @@ class EncoderApiServerTest {
 			assertThat(body.get("error").asText()).isEqualTo("MODEL_IS_EMBEDDING_ONLY");
 			assertThat(body.get("message").asText()).contains("tiny-encoder");
 		}
+	}
+
+	@Test
+	@DisplayName("POST /v1/rerank answers 400: an embedding model is not a reranker")
+	void rerankRefused() throws Exception {
+		HttpResponse<String> r = post("/rerank", "{\"query\": \"q\", \"documents\": [\"a\"]}");
+		assertThat(r.statusCode()).isEqualTo(400);
+		JsonNode err = JSON.readTree(r.body()).get("error");
+		assertThat(err.get("code").asText()).isEqualTo("model_is_not_reranker");
+		assertThat(err.get("message").asText()).contains("tiny-encoder");
 	}
 
 	@Test

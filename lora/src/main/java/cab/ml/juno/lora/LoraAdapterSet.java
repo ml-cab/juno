@@ -43,6 +43,17 @@ import java.util.Random;
  */
 public final class LoraAdapterSet {
 
+	private static final LoraAdapterSet NONE = new LoraAdapterSet();
+
+	/**
+	 * No adapter, on purpose: what a handler serving per-request adapters without a {@code --lora-play} overlay
+	 * loads with, and what a request without {@code x_juno_loras} then plays. Loading checks accept it where they
+	 * refuse an empty set read from a file. Never add to it.
+	 */
+	public static LoraAdapterSet none() {
+		return NONE;
+	}
+
 	private static final int MAGIC = 0x4C4F5241; // "LORA"
 	private static final int VERSION_V1 = 1;
 	private static final int VERSION_V2 = 2;

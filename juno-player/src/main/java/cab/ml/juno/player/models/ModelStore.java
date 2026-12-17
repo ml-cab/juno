@@ -102,10 +102,15 @@ public final class ModelStore {
 
 	/** The first file of the right name and size, read-only directories first, or {@code null}; nothing is written. */
 	public Path present(SupportedModel m) {
+		return present(m, m.file());
+	}
+
+	/** {@link #present(SupportedModel)} of a file saved as {@code local}. */
+	private Path present(SupportedModel m, String local) {
 		List<Path> dirs = new ArrayList<>(readOnlyDirs);
 		dirs.add(dir);
 		for (Path d : dirs) {
-			Path p = d.resolve(m.file());
+			Path p = d.resolve(local);
 			try {
 				if (Files.isRegularFile(p) && Files.size(p) == m.bytes())
 					return p;
@@ -118,7 +123,11 @@ public final class ModelStore {
 
 	/** Whether {@code m}'s present file is recorded in {@code verified.json} with the list's SHA-256; nothing is hashed. */
 	public synchronized boolean verified(SupportedModel m) {
-		Path p = present(m);
+		return verified(m, m.file()) && (m.companion() == null || verified(m.companionModel(), m.companionFile()));
+	}
+
+	private boolean verified(SupportedModel m, String local) {
+		Path p = present(m, local);
 		if (p == null)
 			return false;
 		try {
@@ -150,7 +159,15 @@ public final class ModelStore {
 				verified.write(dir);
 			}
 		}
-		Path p = present(m);
+		Path main = ensure(m, m.file(), out);
+		if (m.companion() != null) // the published weights the GGUF lacks, beside it
+			ensure(m.companionModel(), m.companionFile(), out);
+		return main;
+	}
+
+	/** {@code m}'s repository file, verified, saved in the directory as {@code local}. */
+	private Path ensure(SupportedModel m, String local, PrintStream out) throws IOException, InterruptedException {
+		Path p = present(m, local);
 		if (p != null) {
 			if (hashMatches(p, m, out))
 				return p;
@@ -178,6 +195,8 @@ public final class ModelStore {
 		} finally {
 			ticker.interrupt();
 		}
+		if (!local.equals(m.file())) // a companion: every repository names it model.safetensors
+			got = Files.move(got, dir.resolve(local), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 		if (!hashMatches(got, m, out)) {
 			Files.deleteIfExists(got);
 			throw new IOException("downloaded " + m.file() + " does not match the list's SHA-256");
@@ -191,9 +210,15 @@ public final class ModelStore {
 	 * @return whether a file was deleted
 	 */
 	public synchronized boolean remove(SupportedModel m) throws IOException {
-		Path p = dir.resolve(m.file());
+		if (m.companion() != null)
+			remove(m.companionFile());
+		return remove(m.file());
+	}
+
+	private boolean remove(String local) throws IOException {
+		Path p = dir.resolve(local);
 		boolean deleted = Files.deleteIfExists(p);
-		Files.deleteIfExists(dir.resolve(m.file() + ".part"));
+		Files.deleteIfExists(dir.resolve(local + ".part"));
 		if (verified.files().remove(p.toAbsolutePath().normalize().toString()) != null || deleted)
 			verified.write(dir);
 		return deleted;

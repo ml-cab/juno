@@ -24,6 +24,10 @@ Request: `multipart/form-data` with two parts.
 }
 ```
 
+Optional fields: `top_p`, and `logit_bias` (token id to a bias in -100..100, as on
+`/v1/chat/completions`; an id outside the vocabulary or more entries than `--max-bias-entries` is
+HTTP 400). This endpoint returns one answer: `n` other than 1 is HTTP 400.
+
 `"model"` must be the loaded GGUF's exact filename, in `--local` mode that is
 `Path.of(modelPath).getFileName()`, printed at startup as `Model 'X' registered as LOADED`. It
 is not a friendly display name and is unrelated to the mmproj filename. Simplest: omit `"model"`

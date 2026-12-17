@@ -55,15 +55,32 @@ try (LoraTrainer trainer = LoraTrainer.open(modelPath, adapterPath, cfg)) {
     trainer.save();
 }
 
-// Multi-pair from a list
-List<String[]> pairs = List.of(
-    new String[]{"What is my name?", "Dima"},
-    new String[]{"Where do I live?",  "Kyiv"}
+// Multi-pair from a list: loss target, max passes, early-stop guard
+List<LoraQaFile.Pair> pairs = List.of(
+    new LoraQaFile.Pair("What is my name?", "Dima"),
+    new LoraQaFile.Pair("Where do I live?",  "Kyiv")
 );
 try (LoraTrainer trainer = LoraTrainer.open(modelPath, adapterPath, cfg)) {
-    trainer.trainQaPairsUntilResult(pairs, "tinyllama");
+    trainer.trainQaPairsUntilResult(pairs, "tinyllama", 1.2f, 50, 0.25f);
     trainer.save();
 }
+
+// Dataset report and adapter profile (Chapter 4.3): an embedding model's GGUF
+try (LoraTrainer trainer = LoraTrainer.open(modelPath, adapterPath, cfg)
+        .profileWith(Path.of("all-MiniLM-L6-v2-Q8_0.gguf"))) {
+    trainer.trainQaPairsUntilResult(pairs, "tinyllama", 1.2f, 50, 0.25f);
+    LoraDatasetReport report = trainer.lastDatasetReport(); // duplicates, outliers, clusters
+    trainer.save(); // also writes <adapter>.profile.json
+}
+LoraProfile profile = LoraProfile.read(LoraProfile.pathFor(adapterPath));
+double score = profile.cosine("all-minilm-l6-v2", promptVector); // refused for another model's vector
+
+// Adapters per call (Chapter 4.4): several adapters loaded once, each call names its own
+try (JunoPlayer player = JunoPlayer.builder(modelPath).loraServe("billing=billing.lora,tone=tone.lora").build()) {
+    LoraSelection billing = LoraSelection.of(List.of(new LoraSelection.Entry("billing", 1f)));
+    player.chat(List.of(ChatMessage.user("How do I update my card?")), SamplingParams.deterministic(), billing);
+}
+JunoHttpClient client = new JunoHttpClient(URI.create("http://localhost:8080")).withLoras(billing);
 
 // Low-level: computeGradients + prepare + step
 LoraAdapterSet adapters = LoraInitializer.create(llamaCfg, LoraProjection.qv(), 8, 8f, new Random(42));

@@ -38,7 +38,9 @@ applies; nothing here is silently ignored. Chapters that describe the feature li
 - **Speculative decoding** runs for single requests only; `draft-simple` is slower than plain
   decoding; the batched verify pass exists on the LLaMA-family handler only
   ([Chapter 13.8](#ch-13-8)).
-- **`n` above 1** is refused; `logit_bias` and `user` are ignored.
+- **`n` above 1** works on `/v1/chat/completions` only: `/v1/vision/chat` and the native
+  `/v1/inference` return one answer (vision refuses `n` above 1 with HTTP 400), and a request with
+  `x_juno_session_id` is refused, since a session holds one conversation. `user` is ignored.
 - **Chat turn markers** always end a reply; there is no opt-out ([Chapter 5.2](#ch-5-2)).
 - **No built-in authentication or TLS** on the REST server or the node gRPC port; put them behind
   a reverse proxy or a private network.
@@ -63,8 +65,8 @@ applies; nothing here is silently ignored. Chapters that describe the feature li
 
 ## LoRA
 
-- **Per-request adapter selection** (`x_juno_loras`) is refused on every schedule; adapters are
-  process-wide (`--lora-play`).
+- **Per-request adapters** (`--lora-serve`, `x_juno_loras`) take plain LoRA adapters only (QA-LoRA
+  and DoRA play through `--lora-play`), and do not combine with `--session-dir`.
 - **QA-LoRA and DoRA** checkpoints play only alone at scale `1.0`.
 - **LoRA training** does not support Gemma, Qwen3-MoE, Qwen3.5 or Phi-2, and ignores the GPU
   inference flags and quantized KV types ([Chapter 4.3](#ch-4-3)).

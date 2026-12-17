@@ -1,0 +1,15 @@
+[
+  {"Q": "How do I update the credit card on my account?", "A": "Open Billing, choose Payment methods and add the new card."},
+  {"Q": "Why was I charged twice this month?", "A": "A second charge is usually a pending authorization; it drops off within five days."},
+  {"Q": "Can I get a refund for an annual plan?", "A": "Annual plans are refundable within 30 days of purchase."},
+  {"Q": "Where can I download my invoices?", "A": "Invoices are under Billing, History; each has a PDF link."},
+  {"Q": "How do I change my billing address?", "A": "Edit the address under Billing, Details; it applies to the next invoice."},
+  {"Q": "What payment methods do you accept?", "A": "Cards, SEPA direct debit and bank transfer for annual plans."},
+  {"Q": "My payment failed, what should I do?", "A": "Check the card's expiry date and retry under Billing, Payment methods."},
+  {"Q": "How do I switch from monthly to annual billing?", "A": "Choose Change plan under Billing and pick the annual option."},
+  {"Q": "Is VAT included in the price?", "A": "Prices exclude VAT; it is added at checkout for EU customers."},
+  {"Q": "How do I cancel my subscription?", "A": "Choose Cancel plan under Billing; access lasts to the end of the period."},
+  {"Q": "Can I pay by invoice instead of card?", "A": "Yes, annual plans can be paid by bank transfer against an invoice."},
+  {"Q": "How can I update the credit card on my account?", "A": "Go to Billing, then Payment methods, and add the card."},
+  {"Q": "What is a good recipe for sourdough bread with rye flour?", "A": "Mix rye starter, flour, water and salt; proof overnight."}
+]

@@ -29,8 +29,12 @@ trained facts pass `--temperature 0`, which selects greedy decoding; at higher t
 nearby base-model continuation may be selected instead of the memorised answer.
 
 **Several adapters at once.** `--lora-play a.lora:0.5,b.lora:1.0` applies each adapter scaled by
-its own factor (a bare path is scale `1.0`); the scales are folded into one merged adapter at load,
-so there is no per-token cost. QA-LoRA and DoRA checkpoints are accepted only alone at scale `1.0`.
+its own factor (a bare path is scale `1.0`). At load the adapters are joined into one adapter of
+their summed rank, each one's scale folded into its columns, so the result equals running each
+adapter and adding the results. The base model's weights are never changed: at every token each
+adapted projection adds the adapter's low-rank term to the base output, a cost that grows with the
+summed rank, not with the number of files. QA-LoRA and DoRA checkpoints are accepted only alone at
+scale `1.0`.
 See [Chapter 3.5](#ch-3-5).
 
 **What changes under an adapter.**
@@ -42,8 +46,45 @@ See [Chapter 3.5](#ch-3-5).
 - A decode batch (`--parallel` above 1, the continuous schedule) runs one request at a time;
   replies do not change, batching adds no throughput, and startup says so.
 - Prompts are not shared across requests (`--prefix-cache-tokens`).
-- Per-request adapter selection (`x_juno_loras`) is refused with HTTP 400; adapters are
-  process-wide.
+- `--lora-play` adapters apply to every request. To pick adapters per request, use
+  `--lora-serve` (below).
+
+**Adapters per request (`--lora-serve`).** One server loads several adapters and each request
+picks its own:
+
+```bash
+./juno local --model-path models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf --api-port 8080 \
+  --lora-serve billing=adapters/billing.lora,tone=adapters/tone.lora:0.5
+```
+
+```bash
+curl -s localhost:8080/v1/chat/completions -H 'Content-Type: application/json' -d '{
+  "model": "tinyllama",
+  "messages": [{"role": "user", "content": "How do I update my card?"}],
+  "x_juno_loras": [{"name": "billing"}, {"name": "tone", "scale": 0.5}]}'
+```
+
+- `x_juno_loras` (chat completions) and `loras` (native `/v1/inference`) list
+  `{"name", "scale"}` objects; `scale` defaults to `1.0` and multiplies the scale the adapter is
+  served at. Several adapters add up, as with several `--lora-play` files.
+- A request without the field gets the base model, plus any `--lora-play` adapters, which still
+  apply to every request.
+- A request naming one adapter at scale `1.0` computes exactly what `--lora-play` with that file
+  computes. Each distinct selection is combined once and kept.
+- Requests without the field run on the same adapter-playing path as the others, so their
+  replies can differ slightly from a server started without any adapter.
+- A session that changes its adapters between turns starts from an empty KV cache: KV written
+  under other adapters is not reused.
+- Refused with HTTP 400 naming the field: another shape, an adapter the server does not serve, or
+  any selection on a server started without `--lora-serve`. At startup: `--lora-serve` with
+  `./juno lora` (training) and with `--session-dir` (a saved session's KV does not record its
+  adapters). QA-LoRA and DoRA adapters play only through `--lora-play`.
+- Cluster mode forwards the selection to every node with each forward pass; the facade offers
+  `JunoPlayer.Builder.loraServe(...)` and `JunoHttpClient.withLoras(...)`
+  ([Chapter 4.6](#ch-4-6)).
+
+The other way to serve several adapters is one process per adapter, routing each request by
+adapter profile: the cookbook's adapter router ([Chapter 14.5](#ch-14-5)).
 
 **`cluster` mode:**
 ```bash

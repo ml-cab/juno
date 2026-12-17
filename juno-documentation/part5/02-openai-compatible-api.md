@@ -94,10 +94,11 @@ curl http://localhost:8080/v1/models
 | `stop` | `SamplingParams.stopStrings` | A string or up to 4 strings; halts decode; `finish_reason=stop` |
 | `seed` | `SamplingParams.seed` | Reproducible sampling when set |
 | `stream` | route selection | `false`: blocking JSON; `true`: SSE |
-| `n` | | Only `1` accepted; other values: HTTP 400 |
+| `n` | `choices[i]` | Default 1, up to `--max-choices` (default 16). Each choice is an independent request for the same prompt: with `seed` s, choice i uses seed s + i and equals a single request with that seed. `usage` counts the prompt once and sums the completions; `response_format`, tools and `logit_bias` apply per choice. Streaming chunks carry the choice `index`, ordered by `--choices-stream`; one `[DONE]` ends the stream. Above the maximum, or with `x_juno_session_id`: HTTP 400 (`param: n`). Choices run concurrently (batched up to `--parallel` on the static schedule) |
 | `response_format` | grammar | Absent or `text`: unconstrained. `json_object` and `json_schema` constrain the reply; see [Chapter 13.5](#ch-13-5) |
 | `tools`, `tool_choice` | tool prompt and parser | Function calling on Llama 3, ChatML (Qwen2 / Qwen2.5) and Qwen3 templates; see [Chapter 13.5](#ch-13-5) |
-| `logit_bias`, `user` | | Ignored for client compatibility |
+| `logit_bias` | `SamplingParams.logitBias` | Token id (as a string key) to a bias in -100..100, added to that token's logit after any grammar mask; -100 bans the token, and a positive bias never lifts a token a grammar, `response_format` or tool call has masked. HTTP 400 (`param: logit_bias`) for an id at or above the model's vocabulary size, a value out of range, or more entries than `--max-bias-entries` (default 300; `0` refuses any entry). Local and cluster mode, both schedules |
+| `user` | | Ignored for client compatibility |
 
 **Juno request extensions** (namespaced under `x_juno_*` to avoid OpenAI field conflicts):
 
@@ -108,7 +109,7 @@ curl http://localhost:8080/v1/models
 | `x_juno_top_k` | integer | `50` | Top-K sampling cutoff (0 = disabled) |
 | `x_juno_grammar` | string | none | Raw GBNF grammar. Cannot be combined with `json_object` / `json_schema` or with `tools` |
 | `x_juno_context_shift` | boolean | server default | Continue past the context limit by dropping the oldest tokens; overrides `--context-shift`. See [Chapter 13.3](#ch-13-3) |
-| `x_juno_loras` | | | Per-request adapter selection is not supported: any value is refused with HTTP 400. Use `--lora-play` |
+| `x_juno_loras` | | | The LoRA adapters this request runs with: `[{"name", "scale"}]`, names from `--lora-serve`, `scale` default `1.0`; omitted = none. HTTP 400 for an unknown name or a server without `--lora-serve` ([Chapter 4.4](#ch-4-4)) |
 | `x_juno_disclosure` | boolean | `true` | EU AI Act Article 50 opt-out. `true` includes `x_juno_ai_disclosure` in the response; `false` omits it. Set `false` only for API-to-API integrations with no human end-user present. See [Chapter 9.7](#ch-9-7) |
 
 **Turn boundaries.** Generation always ends at the first chat turn marker, whether or not `stop`

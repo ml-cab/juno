@@ -36,6 +36,14 @@ Forcing 256 on a CPU without 256-bit integer instructions gives the same results
 If you have such a CPU, the hardware validation kit's `quick` suite compares both widths on your
 machine ([Chapter 8.3](#ch-8-3)).
 
+## Text encoders
+
+Embedding models and rerankers keep float weights and run their matmuls, attention and activations at
+the CPU's preferred float width, with one fused multiply-add per lane where the CPU has the instruction.
+On a CPU without it (Intel before Haswell, AMD before Piledriver) they multiply, then add, at the same
+vector width: the results differ from an FMA CPU's in the last bits only. The JVM's `UseFMA` flag
+decides, once per process; with `--verbose` the log says when the CPU has no fused multiply-add.
+
 ## Threads (`--threads`)
 
 Every CPU matmul (decode, prompt processing, the vision encoder, LoRA training) runs on one

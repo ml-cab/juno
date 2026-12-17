@@ -1,5 +1,221 @@
 ## Status 
 
+**Session 173** - Text encoders at vector speed on CPUs without fused multiply-add; the facade plays adapters as the CLI does
+
+- Embedding models and rerankers computed their matmuls, attention and GELU with fused multiply-add on every CPU. On a
+  CPU without the instruction (Intel before Haswell, AMD before Piledriver) the JVM computes it exactly in software,
+  so embedding and reranking effectively stalled. There the encoders now multiply, then add, at the same vector width;
+  results differ from an FMA CPU's in the last bits only, and FMA CPUs run the same code as before. The JVM's
+  `UseFMA` flag decides once per process (chapter 13.7).
+- Corrected: `JunoPlayer.Builder.loraPlayPath` did not mark the process as playing adapters the way `--lora-play`
+  does, so on a GPU it loaded the training-time weights instead of the packed playback weights, and a call selecting
+  the same adapter through `loraServe` answered differently. It now plays as `--lora-play` does.
+- Tests: `EncoderGemmTest` (vector speed without hardware FMA); `JunoPlayerLoraServeLiveTest` passes on CUDA; the tests
+  that build an adapter-playing player clear the process-wide marker afterwards.
+
+---
+
+**Session 172** - Every reranker family served: GTE, ModernBERT, JinaBERT v1 and MiniLM; 0.1.3 described in full
+
+- Ten rerankers in six families on every reranker surface (`/v1/rerank`, the console, the Java facade, `./juno test`),
+  each checked against an independent float64 implementation of the published model. New: gte-multilingual-reranker-base
+  (`new`), gte-reranker-modernbert-base (`modern-bert`: local and global attention, byte-level BPE pairs, mean
+  pooling), jina-reranker-v1-tiny-en and -turbo-en (`jina-bert-v2`: ALiBi, lower-case BPE pairs) and
+  ms-marco-MiniLM-L6-v2 and -L12-v2 (WordPiece pairs with token types). All are in the model store.
+- `--ggufRopeFix true|false` (default `true`; `juno.ggufRopeFix`, `JUNO_GGUF_ROPE_FIX`): the public
+  gte-multilingual-reranker-base file states its rotary settings wrongly; Juno uses the published base and factor in
+  memory and says so on the startup line; `false` refuses the file. Any other file declaring linear scaling without a
+  factor is still refused.
+- The public jina-reranker-v1 and ms-marco-MiniLM files lost the model's pooler: Juno reads it from the model's
+  published `model.safetensors` saved beside the GGUF, after checking that file belongs to the same model; without it
+  the load is refused, naming the path. Model store entries may carry such a `companion` file, downloaded, verified
+  and deleted with the model and listed by `/v1/store/models` (API contracts updated).
+- Release notes, README, book index (Part 14's three showcases in the table of contents) and the supported-formats
+  table in chapter 1.4 describe the whole of 0.1.3: rerankers, per-request adapters, adapter profiles, `n` and
+  `logit_bias`, the new quantization formats and `./juno quantize`, the cookbook showcases.
+- `--encoderGelu tanh|exact` (default `tanh`; `juno.encoderGelu`, `JUNO_ENCODER_GELU`): the BERT encoders can compute the
+  exact GELU their models were trained with instead of the tanh approximation, on the Vector API; the startup line
+  names `exact` when it applies. Scores move by up to 0.4% of the score range on bge-reranker-base; order unchanged.
+- Corrected: a rerank-only encoder architecture passed the model gate only in the node, so `./juno local` refused
+  gte files as unknown; tensor shape checks treat trailing dimensions of 1 as equal; `juno-api.yaml` listed no
+  `rerank` capability.
+- Tests: `EncoderConfigTest` (the correction and its refusals), `EncoderWindowAttentionTest`, `PooledRerankHeadTest`
+  (safetensors reader, companion refusals, ALiBi slopes), `BpePairTokenizerTest`, `LowercaseBpeTokenizerTest`,
+  `WordPiecePairTest`, `BpePreTokenizerTest` (the `modern-bert` split), `EncoderGeluTest`, `ModelStoreTest` (companion files),
+  `RerankParityLiveTest` (nine files, oracle parity and order).
+
+---
+
+**Session 171** - Qwen3-Reranker served as a reranker; leaner reranker load; groundwork for GTE rerankers
+
+- Qwen3-Reranker (a decoder reranker: rank pooling, a yes/no head and a rerank template in the file) runs on every
+  surface that serves rerankers: `/v1/rerank`, the console, the Java facade and `./juno test`; its score is the
+  log-odds of "yes". Cluster, LoRA training and merge refuse it, naming the file as a reranker. Model store entry
+  `qwen3-reranker-0.6b`.
+- The decoder reranker loads without a language-model head and reads its token table from the file's bytes,
+  about 450 MB less heap.
+- Encoder rerankers of the GTE family (`new`) load with linear rotary scaling read from the file; a file that
+  declares linear scaling without a factor is refused with the reason (the public conversions carry wrong rotary
+  frequencies).
+- Corrected: the over-context live check sizes its text from the file's context length; the refusal wording says
+  "is a reranker" for both kinds.
+- Tests: `TemplatePairTokenizerTest`, `DecoderRerankParityLiveTest` (against a float64 oracle),
+  `JunoPlayerDecoderRerankLiveTest`, `Qwen3ScoreOnlyTest`.
+
+---
+
+**Session 170** - The ticket-triage showcase in the book; the docs preview needs no Python
+
+- **Cookbook.** Chapter 14.7 describes the ticket-triage showcase: tickets routed to a team by embedding
+  centroids, near-duplicates found, and a generative classifier that limits the answer to the label tokens with
+  `logit_bias` and lets `n` seeded choices vote; the README and Part 14 list it with the other showcases.
+- **Docs build.** `juno-documentation/build.sh` serves the local preview with the JDK's `jwebserver` (from `PATH`,
+  `JAVA_HOME` or beside `java`) instead of a Python web server.
+- **Corrected.** Chapter 8.1 no longer lists smoke scripts the test kit has removed; the kit's probes check long
+  prompts, grammars, tools and the packed K-quant kernels. Two LoRA tests no longer fall back to a model path on
+  one contributor's machine (they skip without `models/` as before).
+
+---
+
+**Session 169** - Adapter profiles and dataset reports; LoRA adapters picked per request; the LoRA REST API in the contracts; two cookbook showcases
+
+- **Adapter profile and dataset report.** `./juno lora --profile-model <embedding model id or GGUF>` embeds the
+  training examples (a Q&A pair's question, or a paragraph of raw text) before each training command and prints
+  and writes `<adapter>.dataset-report.json`: near-duplicate pairs (`--profile-duplicates cosine:0.95` by default,
+  or `top:K`), outliers below the set's 10th-percentile cosine to its centroid, and cluster sizes
+  (`--profile-clusters groups:auto` by default, the set's 75th-percentile pairwise cosine as the threshold; or
+  `groups:F`, `kmeans:K`). `/save` writes `<adapter>.profile.json` (encoder id, prefix, dimensions, example
+  count, unit centroid, spread mean and p10); a later session merges into it; a profile from another embedding
+  model is refused at startup, as is the flag outside `./juno lora` or with a reranker or chat model.
+  `LoraTrainer.profileWith(...)`; `POST /v1/lora/train-file-qa` adds `datasetReport` counts, `/v1/lora/save`
+  the `profile` path. Chapters 3.2, 3.5, 4.3, 4.6.
+- **Adapters per request.** `--lora-serve name=path[:scale],...` (local, cluster; env `LORA_SERVE`,
+  `JUNO_LORA_SERVE` for the standalone node and coordinator) loads adapters that each request picks with
+  `x_juno_loras: [{"name", "scale"}]` (native `loras`). A request without it gets the base model plus any
+  `--lora-play` adapters; one adapter at scale 1.0 computes exactly what `--lora-play` with that file computes.
+  A session that changes its adapters starts from an empty KV cache. Cluster nodes receive the selection with
+  every forward pass (`ForwardRequest.loras`). Refused with 400 naming the field: another shape, an unknown
+  adapter, any selection on a server without `--lora-serve`; at startup: with `./juno lora`, with
+  `--session-dir`, and for QA-LoRA or DoRA files. `JunoPlayer.Builder.loraServe`, `chat(messages, params,
+  loras)`, `JunoHttpClient.withLoras`. Chapters 3.2, 3.4, 3.5, 4.4, 4.6, 4.7, 5.1 to 5.3, 6.2, 13.9; both API
+  contracts and `inference.proto`.
+- **LoRA REST API in the contracts.** `/v1/lora/train-file-qa` and `/v1/lora/save` (served by `./juno lora
+  --api-port`) are in `openapi.yaml` and `juno-api.yaml`; chapter 5.1 lists them.
+- **Cookbook adapter router.** Chapter 14.5 documents the new `adapter-router` showcase: each chat request goes
+  to the adapter whose profile is nearest, to one process per adapter or to one `--lora-serve` process.
+- **Cookbook private RAG.** Chapter 14.6 documents the new `private-rag` showcase: questions over a folder of
+  documents in one JVM, with an embedding model, a reranker (its order fused with the retrieval order) and a
+  chat model that cites the passages it answers from.
+- **Corrected.** `./juno cluster --lora-play` without `--jfr` served the base model: the cluster REPL never
+  handed the adapter to the nodes; every cluster path now does. Chapters 3.5 and 4.4 said several `--lora-play`
+  adapters cost nothing per token; they are joined into one adapter of their summed rank whose low-rank term is
+  computed at every token. The multi-pair example in chapter 4.6 called a method that does not exist.
+- Tests: `LoraProfileTest`, `LoraProfilerLiveTest` (all-MiniLM-L6-v2: planted duplicate and outlier, merge,
+  refusals, three-topic clusters), `LoraApiContractTest` (LoRA REST answers against both contracts),
+  `LoraAdapterCatalogTest`, `LoraPerRequestHandlerTest` (a selection is bit-identical to `--lora-play`,
+  interleaved requests do not mix), `LoraRequestPolicyTest`, `GenerationLoopLoraSelectionTest` (session KV kept
+  or dropped), `LoraRequestRestTest`, `JunoHttpClientLorasTest`, `JunoPlayerLoraServeLiveTest` (TinyLlama).
+
+---
+
+**Session 168** - Rerankers served: `POST /v1/rerank`, `JunoPlayer.rerank`, the rerank console; long encoder inputs faster
+
+- **Rerank endpoint.** `./juno local` on a reranker (bge-reranker-base, bge-reranker-v2-m3,
+  jina-reranker-v2-base-multilingual) serves `POST /v1/rerank`: `query`, `documents` (strings or `{"text": ...}`),
+  `top_n`, `return_documents`; results highest score first, equal scores in request order, `relevance_score` the
+  model's raw logit, `usage` the tokens of every pair (`RerankHandler`, `RerankApiServer`). A query/document pair
+  over the model's context answers 400 `context_length_exceeded` naming the document, its tokens and the limit;
+  a blank query or document, no documents, `top_n` below 1 and the embedding fields answer 400 naming the field.
+  On a reranker server chat and embeddings answer 400 `model_is_rerank_only` (`MODEL_IS_RERANK_ONLY` on the native
+  routes); every other server answers `/v1/rerank` with 400 `model_is_not_reranker`. Chapter 5.6, both API specs.
+- **Console, CLI and JVM facade.** A rerank console (`query || document || ...`) with its startup line;
+  `./juno cluster`, `./juno lora`, `./juno merge`, `--lora-play`, `--mmproj-path`, `--schedule continuous` and
+  `--prefill-batch` refuse a reranker in one `ERROR:` line naming it as a reranker; `--gpu-layers`, `--parallel` and
+  `--pooling` print a notice. `JunoPlayer.rerank(query, documents)` and `startRerankApiServer(port)`; `chat()` and
+  `embed()` on a reranker, and `rerank()` on any other model, throw naming the model. `./juno test` runs five
+  reranker checks (`RerankLiveChecks`).
+- **Model store.** Capability `rerank`; the three rerankers in Juno's list with pinned files and heaps 2g, 3g, 2g.
+- **Long encoder inputs.** Inputs of 512 tokens and more attend through two float products per head with a
+  softmax between, instead of one key at a time: a 4000-token pair on bge-reranker-v2-m3 several times faster,
+  short inputs unchanged. Every row's result stays independent of the batch, the thread count and JIT
+  compilation; the softmax exponential is built from exactly specified lane operations for that reason.
+- **Corrected.** `./juno` ran the first `juno-player-*-shaded.jar` in `target/`, so after a version change it could
+  silently run the previous version's build; it now runs the jar of the version in `pom.xml`, as `juno.bat` does.
+  The embeddings chapter no longer says encoders run on the integer kernels.
+- Tests: `RerankApiServerTest` (ordering, ties, `top_n`, every refusal by field, over-context, other routes, model
+  list), `JunoPlayerRerankLiveTest` (ranking against the float64 reference, refusals, console line, server),
+  `EncoderApiServerTest` and `EmbeddingsDisabledTest` (`/v1/rerank` refused), `EncoderSurfacesTest` (reranker
+  wording), `ModelCatalogTest` (capability and list), `BidirectionalAttentionTest` (both attention paths against a
+  double reference up to 700 rows, long and mixed segments, first call equal to later calls, exponential accuracy).
+
+---
+
+**Session 167** - Cross-encoder scoring and the Unigram tokenizer in the engine; exact, faster text encoders
+
+- **Unigram tokenizer.** Vocabularies declared `tokenizer.ggml.model = t5` (the XLM-RoBERTa family) are read by
+  `UnigramTokenizer`: the file's precompiled character map (`PrecompiledCharsmap`), whitespace handling as the
+  file declares it, and best-path segmentation over the piece scores, with consecutive unknown code points merged
+  into one unknown token. `PairTokenizer.encodePair` builds a cross-encoder's query/document input,
+  `<s> q </s></s> d </s>`. `GgufTokenizer` refuses these vocabularies instead of reading them as SentencePiece BPE.
+- **Cross-encoders.** A `bert` file with a classification head (`cls.output.weight`) loads as a reranker:
+  `RerankEncoder.score(pairs)` returns one relevance logit per query/document pair (`RerankHead`: dense layer and
+  tanh when present, then the output layer). Checked on bge-reranker-base, bge-reranker-v2-m3 and
+  jina-reranker-v2-base-multilingual, whose fused Q/K/V weights and one-row token-type table the `bert` encoder
+  now reads. `TextEncoders.load` refuses a reranker, which produces no embeddings. No endpoint serves rerankers
+  yet.
+- **Text encoders.** Encoders keep their weights as float (`EncoderWeight`) and multiply in float
+  (`EncoderGemm`), with GELU, the SiLU gate and the post-norm steps spread over the CPU pool: embeddings are
+  faster on the CPU, match a float64 reference implementation (cosine 1.000000 on nomic-embed-text, bge-small and
+  all-MiniLM), and no longer depend on `-Djuno.cpu.integerKernels` or on the first call running before JIT
+  compilation. The cost is memory: four bytes per weight (nomic-embed-text about 590 MB of heap, within the
+  store's 1 GB). The token table is read one row at a time from the file's bytes (`EmbeddingRows`), so a
+  250k-piece vocabulary is not expanded to float.
+- **Version.** The release branch builds as 0.1.3 (every module, `juno-bom`).
+- Tests: `UnigramTokenizerTest` (segmentation, unknown runs, both whitespace modes, user-defined pieces,
+  invalid bytes, pair form, a hand-built character map), `UnigramTokenizerParityLiveTest` (token ids equal to a
+  second engine's on 18 pairs per model, long pairs at the context limit included, and character-map texts),
+  `GgufTokenizerUnigramRefusalTest`, `RerankEncoderTest` (head against a double-precision reference, fused and
+  separate Q/K/V equal, batch equal to single, refusals), `RerankParityLiveTest` (scores within 0.001 of the
+  score range of a float64 reference, document order equal to it and to a second engine), `EncoderGemmTest`
+  (ragged shapes against a double reference; each row bit-identical alone, in any batch position, on one thread
+  and before and after JIT compilation); `EncoderParityLiveTest` now holds every encoder to cosine 0.9999.
+
+---
+
+**Session 166** - Several choices (`n`) and token bias (`logit_bias`) on every generating surface
+
+- **Token bias.** `logit_bias` on `/v1/chat/completions`, `sampling.logitBias` on `/v1/inference` and
+  `logit_bias` on `/v1/vision/chat` are honoured instead of ignored: a value in -100..100 is added to the
+  token's logit after any grammar mask, -100 bans the token, and a positive bias never lifts a token a grammar,
+  `response_format` or tool call has masked (`LogitBias`, `LogitBiasStep`, `LogitBiasField`). An id at or above
+  the model's vocabulary size, a value out of range or more entries than `--max-bias-entries` answers 400
+  naming the field. Sampling runs where the generation loop runs, so a cluster applies it with no node change.
+- **Several choices.** `n` from 1 to `--max-choices` on `/v1/chat/completions` returns `choices[i]`; each
+  choice is an ordinary request (`ChoiceFanOut`), batched through `--parallel` on the static schedule and in the
+  running set on the continuous one. With `seed` s, choice i equals a single request with seed s + i. Usage
+  counts the prompt once and sums the completions; `response_format`, tools and `logit_bias` apply per choice.
+  Streaming carries each chunk's choice index, in the `--choices-stream` order (`interleaved` or `sequential`),
+  with one `[DONE]`. `n` above 1 with `x_juno_session_id`, and `n` other than 1 on `/v1/vision/chat`, answer 400.
+- **Flags.** `--max-bias-entries` (default 300; 0 refuses any entry), `--max-choices` (default 16; 1 refuses `n`
+  above 1) and `--choices-stream` on `local` and `cluster`, also as `JUNO_MAX_BIAS_ENTRIES`, `JUNO_MAX_CHOICES`
+  and `JUNO_CHOICES_STREAM` (`SamplingFieldOptions`); an invalid value stops the launcher naming the flag.
+- **JVM facade.** `JunoPlayer.chat(messages, params)` takes per-call sampling parameters and
+  `choices(messages, n, params)` returns several answers; `Builder.maxBiasEntries`, `maxChoices` and
+  `choicesStream`. A bias the sampler could not honour throws instead of being skipped.
+- **Corrected.** `juno-player` tests now run with the `node` module's JVM flags, so the embedding encoder's
+  live test passes when its model file is cached.
+- **Contributing guide.** Creating a release branch now bumps the version in the same commit
+  (`mvn versions:set`, and the test kit's parent version), with a check and the reason: a branch left at the
+  previous version makes local installs overwrite that published release in the local Maven repository.
+- Tests: `LogitBiasStepTest`, `SamplingParamsTest` (bias validation), `SamplingFieldOptionsTest`,
+  `LogitBiasRequestFieldTest` and `LogitBiasHttpTest` (both REST surfaces, 400s), `ChoiceFanOutTest`,
+  `OpenAiChatChoicesTest` (indexes, seed s + i, usage, both stream orders, `n = 1` equal to absent),
+  `SamplingFieldsContinuousTest`, `SamplingFieldsPlayerTest` (launcher flags, facade checks, vision), and two new
+  `ThreeNodeClusterIT` cases (a ban and two seeded choices over gRPC). Output without either field is
+  byte-identical to the previous release on the CPU, and decode throughput is unchanged.
+
+---
+
 **Session 165** - `./juno quantize`; mapped weights by default; Q6_K block scales converted inline; every format named in the model listings; `./juno test` prompts in each model's own template
 
 - **`./juno quantize`.** Writes a quantized copy of an F32, F16 or BF16 GGUF in one of ten formats Juno reads back:

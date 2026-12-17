@@ -29,10 +29,16 @@ class ModelCatalogTest {
 	private static final ModelCatalog C = ModelCatalog.bundled();
 
 	@Test
-	void junosOwnListIsTinyLlamaByDefaultMoondream2AndThreeEmbeddingModels() {
+	void junosOwnListIsTinyLlamaByDefaultMoondream2ThreeEmbeddingModelsAndTenRerankers() {
 		assertThat(C.models()).extracting(SupportedModel::file).containsExactly("tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf",
 				"moondream2-q5_k.llamafile", "nomic-embed-text-v1.5.Q8_0.gguf", "bge-small-en-v1.5-q8_0.gguf",
-				"all-MiniLM-L6-v2-Q8_0.gguf");
+				"all-MiniLM-L6-v2-Q8_0.gguf", "bge-reranker-base-Q8_0.gguf", "bge-reranker-v2-m3-Q8_0.gguf",
+				"jina-reranker-v2-base-multilingual-Q8_0.gguf", "qwen3-reranker-0.6b-q8_0.gguf",
+				"gte-multilingual-reranker-base-Q8_0.gguf", "gte-reranker-modernbert-base-Q8_0.gguf",
+				"ggml-model-f16.gguf", "Jina-Bert-Implementation-38M-F16.gguf",
+				"ms-marco-MiniLM-L6-v2-Q8_0.gguf", "ms-marco-MiniLM-L12-v2.Q8_0.gguf");
+		assertThat(C.models().stream().filter(m -> m.capability().equals("rerank")).map(SupportedModel::heap))
+				.containsExactly("2g", "3g", "2g", "3g", "2g", "2g", "2g", "2g", "1g", "1g");
 		assertThat(C.defaultModelEntry().id()).isEqualTo("tinyllama-1.1b");
 		assertThat(C.defaultRepository()).isEqualTo("HF");
 		assertThat(C.repository("HF").url()).isEqualTo("https://huggingface.co");
@@ -121,8 +127,12 @@ class ModelCatalogTest {
 	@Test
 	void anUnknownCapabilityAndMisplacedEmbeddingFieldsAreRejected() {
 		String sha = "0".repeat(64);
-		assertThatThrownBy(() -> new SupportedModel("x", "x", "HF", "a/b", "abc", "x.gguf", 1, sha, null, "rerank", null,
-				null, null, null)).hasMessageContaining("capability rerank");
+		assertThatThrownBy(() -> new SupportedModel("x", "x", "HF", "a/b", "abc", "x.gguf", 1, sha, null, "audio", null,
+				null, null, null)).hasMessageContaining("capability audio");
+		assertThat(new SupportedModel("x", "x", "HF", "a/b", "abc", "x.gguf", 1, sha, null, "rerank", null, null, null,
+				null).capability()).isEqualTo("rerank");
+		assertThatThrownBy(() -> new SupportedModel("x", "x", "HF", "a/b", "abc", "x.gguf", 1, sha, null, "rerank", "cls",
+				null, null, null)).hasMessageContaining("pooling");
 		assertThatThrownBy(() -> new SupportedModel("x", "x", "HF", "a/b", "abc", "x.gguf", 1, sha, null, "embedding",
 				null, null, null, null)).hasMessageContaining("pooling");
 		assertThatThrownBy(() -> new SupportedModel("x", "x", "HF", "a/b", "abc", "x.gguf", 1, sha, null, "chat", null,

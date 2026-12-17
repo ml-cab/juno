@@ -124,6 +124,15 @@ public final class InferenceApiServer {
 		this.sessionStore = store;
 	}
 
+	/**
+	 * Limits for {@code logit_bias} and {@code n} on both the native and the
+	 * OpenAI surface. Without a call they resolve from system properties and the
+	 * environment ({@link SamplingFieldOptions#resolve(Integer, Integer, String)}).
+	 */
+	public void setSamplingFieldOptions(SamplingFieldOptions options) {
+		openAiChatHandler.setSamplingFieldOptions(options);
+	}
+
 	public void start(int port) {
 		app = Javalin.create(config -> {
 			config.useVirtualThreads = true;
@@ -147,6 +156,7 @@ public final class InferenceApiServer {
 		app.post("/v1/inference/stream", this::handleStreamingInference);
 		app.post("/v1/chat/completions", openAiChatHandler::handleChatCompletion);
 		app.post("/v1/embeddings", embeddingsHandler::handleEmbeddings);
+		app.post("/v1/rerank", ctx -> RerankHandler.refuseNotReranker(ctx, "This server serves a text-generation model"));
 
 		// ── Sessions ──────────────────────────────────────────────────────────
 		new SessionRoutes(sessionStore != null ? sessionStore : SessionStore.withoutDirectory(scheduler)).register(app);
@@ -1068,17 +1078,25 @@ public final class InferenceApiServer {
 	private InferenceRequest toInferenceRequest(ApiInferenceRequest body, String modelId) {
 		List<ChatMessage> messages = body.messages().stream().map(m -> new ChatMessage(m.role(), m.content())).toList();
 
-		SamplingParams params = buildSamplingParams(body.sampling());
+		int vocabSize = modelRegistry.getModel(modelId).map(ModelDescriptor::vocabSize).orElse(Integer.MAX_VALUE);
+		SamplingParams params = buildSamplingParams(body.sampling(), vocabSize);
 		RequestPriority priority = parsePriority(body.sampling() != null ? body.sampling().priority() : null);
 
 		InferenceRequest request = InferenceRequest.of(modelId, messages, params, priority);
 		if (body.contextShift() != null)
 			request = request.withContextShift(body.contextShift());
 		scheduler.requireContextShiftSupported(request);
-		return request;
+		// the same selection as x_juno_loras on the OpenAI surface; IllegalArgumentException -> 400 BAD_REQUEST
+		cab.ml.juno.lora.LoraSelection loras = LoraRequestPolicy.parse(body.loras());
+		LoraRequestPolicy.check(loras, cab.ml.juno.node.LoraRequestSelections.shared().served());
+		return request.withLoras(loras);
 	}
 
 	SamplingParams buildSamplingParams(ApiSampling s) {
+		return buildSamplingParams(s, Integer.MAX_VALUE);
+	}
+
+	SamplingParams buildSamplingParams(ApiSampling s, int vocabSize) {
 		SamplingParams params = SamplingParams.defaults();
 		if (s != null) {
 			if (s.maxTokens() != null)
@@ -1092,6 +1110,8 @@ public final class InferenceApiServer {
 				params = params.withTopK(s.topK());
 			if (s.topP() != null)
 				params = params.withTopP(s.topP());
+			params = params.withLogitBias(LogitBiasField.parse(s.logitBias(),
+					openAiChatHandler.samplingFieldOptions().maxBiasEntries(), vocabSize, "logitBias"));
 		}
 		if (params.grammar() == null && defaultGrammar != null)
 			params = params.withGrammar(defaultGrammar);
@@ -1138,13 +1158,13 @@ public final class InferenceApiServer {
 	// ── DTOs (parsed by Javalin/Jackson from request body) ───────────────────
 
 	public record ApiInferenceRequest(String requestId, String modelId, List<ApiMessage> messages,
-			ApiSampling sampling, Boolean contextShift) {
+			ApiSampling sampling, Boolean contextShift, com.fasterxml.jackson.databind.JsonNode loras) {
 	}
 
 	public record ApiMessage(String role, String content) {
 	}
 
 	public record ApiSampling(Float temperature, Integer topK, Float topP, Integer maxTokens, Integer minTokens,
-			String priority) {
+			String priority, com.fasterxml.jackson.databind.JsonNode logitBias) {
 	}
 }

@@ -10,13 +10,13 @@ This is an official documentation of the [Juno](https://github.com/ml-cab/juno) 
 as a single, cross-linked reference organized around what a reader is trying to do: get
 started, understand a concept, complete a task, or look something up.
 
-14 parts, 79 chapters:
+14 parts, 83 chapters:
 
 - **Part 1 -- Getting Started.** What Juno requires, two ways to get a first model running, and the full model support matrix.
 - **Part 2 -- Architecture.** The distributed architecture end to end: how a request moves through the coordinator and nodes, how a GGUF file picks its handler, the GPU backends, the reasoning behind the major engineering choices, and how the modules fit together.
 - **Part 3 -- CLI Reference.** Every command, every flag, and every running mode (local, cluster, LoRA, merge, test), how to read diagnostic output, getting and inspecting models, and the health monitor.
 - **Part 4 -- LoRA Fine-Tuning.** The math behind LoRA, which architectures support it, the full training and inference workflow, merging a trained adapter into a standalone model, the programmatic Java API, and the pitfalls worth knowing before you start.
-- **Part 5 -- REST API.** The OpenAI-compatible REST surface, the Juno-native REST surface, the error envelope, the OpenAPI specification, and the embeddings API.
+- **Part 5 -- REST API.** The OpenAI-compatible REST surface, the Juno-native REST surface, the error envelope, the OpenAPI specification, the embeddings API and the rerank API.
 - **Part 6 -- Deployment.** Running a cluster on your own hardware, on AWS, and on Windows.
 - **Part 7 -- Observability and Performance.** JFR-based observability, the performance-testing methodology, and how to read the published benchmark report.
 - **Part 8 -- Testing.** The build, unit, integration, and GPU test suites, the smoke tests, and the hardware validation kit.
@@ -30,9 +30,15 @@ started, understand a concept, complete a task, or look something up.
   sessions, structured output and tools, GPU and CPU tuning, speculative decoding, and the list of
   known limitations.
 - **Part 14 -- Cookbook.** Small, complete applications built on Juno from the public
-  `juno-cookbook` repository: in-process chat, LoRA fine-tuning then serving the adapter, and a
-  Spring Boot service in front of the Juno REST API, plus the store of supported models they are
-  tested on.
+  `juno-cookbook` repository: in-process chat, LoRA fine-tuning then serving the adapter, a
+  Spring Boot service in front of the Juno REST API, an adapter router, private retrieval-augmented
+  answers and ticket triage, plus the store of supported models they are tested on.
+
+**Retrieval and adapters (0.1.3).** One JVM can retrieve, rerank, route and answer: embedding models
+([Chapter 5.5](#ch-5-5)) find candidates, rerankers ([Chapter 5.6](#ch-5-6)) order them, an adapter profile
+written with training ([Chapter 4.3](#ch-4-3)) sends a request to the right LoRA adapter, chosen per request
+([Chapter 4.4](#ch-4-4)), and `n` with `logit_bias` ([Chapter 5.2](#ch-5-2)) turns a chat model into a
+classifier with a confidence. The cookbook ([Part 14](#ch-14-1)) puts these together in three applications.
 
 Where a diagram helps more than a paragraph, it is drawn with Mermaid so it renders natively
 in any viewer that supports it, rather than as fixed-width ASCII art.
@@ -89,6 +95,7 @@ in any viewer that supports it, rather than as fixed-width ASCII art.
 - **5.3.** [Error Handling](part5/03-error-handling.md)
 - **5.4.** [OpenAPI Spec](part5/04-openapi-spec.md)
 - **5.5.** [Embeddings API](part5/05-embeddings-api.md)
+- **5.6.** [Rerank API](part5/06-rerank-api.md)
 
 **Part 6. Deployment**
 
@@ -161,3 +168,6 @@ in any viewer that supports it, rather than as fixed-width ASCII art.
 - **14.2.** [Local Chat](part14/02-local-chat.md)
 - **14.3.** [LoRA Tuner](part14/03-lora-tuner.md)
 - **14.4.** [Spring Proxy](part14/04-spring-proxy.md)
+- **14.5.** [Adapter Router](part14/05-adapter-router.md)
+- **14.6.** [Private RAG](part14/06-private-rag.md)
+- **14.7.** [Ticket Triage](part14/07-ticket-triage.md)

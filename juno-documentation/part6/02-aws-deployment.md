@@ -144,6 +144,11 @@ stops each `juno-node.service` synchronously, copies the file to `/opt/juno/mode
 patches `JUNO_LORA_PLAY_PATH` in `/etc/juno/node.env`, and restarts the service. The coordinator
 only starts after all nodes are confirmed active.
 
+To let each request pick adapters instead (`x_juno_loras`, [Chapter 4.4](#ch-4-4)), copy the
+adapter files to every node and set `JUNO_LORA_SERVE=name=/opt/juno/models/name.lora,...` in
+`/etc/juno/node.env` and in the coordinator's environment (same names on all of them; not with
+`JUNO_SESSION_DIR`).
+
 **Expected coordinator log:**
 
 ```
