@@ -36,10 +36,12 @@ import org.junit.jupiter.params.provider.MethodSource;
 import cab.ml.juno.master.ModelLiveChecks.LiveCheck;
 import cab.ml.juno.master.ModelLiveChecks.Suite;
 import cab.ml.juno.node.CpuMatVec;
+import cab.ml.juno.node.CudaAvailability;
 import cab.ml.juno.node.ForwardPassHandlerLoader;
 import cab.ml.juno.node.GgufReader;
 import cab.ml.juno.node.GgufTensorDecodeCheck;
 import cab.ml.juno.node.LlamaConfig;
+import cab.ml.juno.node.LoraTrainDevice;
 import cab.ml.juno.node.ShardContext;
 import cab.ml.juno.player.ClusterHarness;
 
@@ -121,6 +123,12 @@ class ModelLiveRunnerIT {
         assertAll("live checks for " + Path.of(modelPath).getFileName(),
                 results.stream().map(r -> (Executable) () -> assertTrue(r.passed(),
                         "Test " + r.number() + " (" + r.name() + "): " + r.detail())));
+        // Checks 9, 10 and 12 name the backend they ran on: CUDA when present, else the selected one (ROCm or CPU).
+        String label = "backend=" + (CudaAvailability.isAvailable() ? "cuda"
+                : LoraTrainDevice.labelFor(ForwardPassHandlerLoader.selectBackend())) + " ";
+        assertAll("backend label", results.stream().filter(r -> r.detail().startsWith("backend="))
+                .map(r -> (Executable) () -> assertTrue(r.detail().startsWith(label),
+                        "Test " + r.number() + " must start with '" + label + "' but was: " + r.detail())));
     }
 
     /**

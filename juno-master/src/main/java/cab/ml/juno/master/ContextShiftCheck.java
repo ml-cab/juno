@@ -35,6 +35,7 @@ import cab.ml.juno.node.ForwardPassHandlerLoader;
 import cab.ml.juno.node.GpuContext;
 import cab.ml.juno.node.InferencePipeline;
 import cab.ml.juno.node.LlamaConfig;
+import cab.ml.juno.node.LoraTrainDevice;
 import cab.ml.juno.node.MatVec;
 import cab.ml.juno.sampler.Sampler;
 import cab.ml.juno.sampler.SamplingParams;
@@ -165,7 +166,7 @@ final class ContextShiftCheck {
 			String detail = String.format(Locale.ROOT,
 					"backend=%s limit=%d prompt_tokens=%d generated static=%d continuous=%d shifts static=%d"
 							+ " continuous=%d max_position static=%d continuous=%d",
-					gpu != null ? "cuda" : "cpu", LIMIT, stat.promptTokens(), stat.generatedTokens(),
+					LoraTrainDevice.labelFor(backend), LIMIT, stat.promptTokens(), stat.generatedTokens(),
 					cont.generatedTokens(), staticPipe.shifts.get(), contPipe.shifts.get(),
 					staticPipe.maxPosition.get(), contPipe.maxPosition.get());
 			ModelLiveChecks.check(stat.generatedTokens() == GENERATED && cont.generatedTokens() == GENERATED,

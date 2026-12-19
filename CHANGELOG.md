@@ -1,5 +1,15 @@
 ## Status 
 
+**Session 174** - `./juno test` names the backend its checks ran on
+
+- Corrected: checks 9, 10 and 12 of `./juno test` printed `backend=cpu` on a ROCm GPU, because the label only told
+  CUDA from everything else. It now names the backend the check ran on: `cuda`, `rocm` or `cpu` (#91).
+- Corrected: on ROCm, check 9 said its 2048-token leg was "not run on the CPU backend". That leg runs on CUDA only,
+  and the line now says so (chapter 3.7).
+- Tests: `ModelLiveRunnerIT` asserts the label against the backend in use; passes on ROCm.
+
+---
+
 **Session 173** - Text encoders at vector speed on CPUs without fused multiply-add; the facade plays adapters as the CLI does
 
 - Embedding models and rerankers computed their matmuls, attention and GELU with fused multiply-add on every CPU. On a

@@ -42,6 +42,7 @@ import cab.ml.juno.node.ForwardPassHandlerLoader;
 import cab.ml.juno.node.GgufReader;
 import cab.ml.juno.node.GpuContext;
 import cab.ml.juno.node.LlamaConfig;
+import cab.ml.juno.node.LoraTrainDevice;
 import cab.ml.juno.node.LocalInferencePipeline;
 import cab.ml.juno.node.MatVec;
 import cab.ml.juno.node.ShardContext;
@@ -401,7 +402,7 @@ public final class ModelLiveChecks {
 	/** Prompt length of check 9's first leg, run on every backend. */
 	static final int PROMPT_TOKENS = 512;
 
-	/** Prompt length of check 9's second leg, run on the GPU only. */
+	/** Prompt length of check 9's second leg, run on CUDA only. */
 	static final int LONG_PROMPT_TOKENS = 2048;
 
 	/** Generated tokens per request in check 9. */
@@ -414,15 +415,15 @@ public final class ModelLiveChecks {
 	private static final int CONTEXT_MARGIN = 64;
 
 	/**
-	 * Runs the comparison at {@link #PROMPT_TOKENS} and, on the GPU, again at
+	 * Runs the comparison at {@link #PROMPT_TOKENS} and, on CUDA, again at
 	 * {@link #longPromptTarget}. The second leg is skipped on the CPU, where three
-	 * 2048-token prefills of a 7B model take hours, and the detail says so.
+	 * 2048-token prefills of a 7B model take hours, and on ROCm; the detail says so.
 	 */
 	private static String longPromptPrefill(String modelPath, LlamaConfig cfg, GgufTokenizer tokenizer,
 			int contextLength, boolean cuda) throws IOException {
 		String detail = prefillLeg(modelPath, cfg, tokenizer, PROMPT_TOKENS, contextLength, cuda);
 		if (!cuda)
-			return detail + "; " + LONG_PROMPT_TOKENS + "-token leg not run on the CPU backend";
+			return detail + "; " + LONG_PROMPT_TOKENS + "-token leg runs on CUDA only";
 		int target = longPromptTarget(contextLength);
 		String cap = target < LONG_PROMPT_TOKENS
 				? " (" + LONG_PROMPT_TOKENS + " capped at " + target + ", context " + contextLength + ")"
@@ -489,7 +490,7 @@ public final class ModelLiveChecks {
 
 			String detail = String.format(Locale.ROOT,
 					"backend=%s prompt_tokens=%d first-divergence static=%d continuous=%d",
-					gpu != null ? "cuda" : "cpu", oracle.promptTokens(),
+					LoraTrainDevice.labelFor(backend), oracle.promptTokens(),
 					firstDifference(oracle.tokenIds(), window.tokenIds()),
 					firstDifference(oracle.tokenIds(), chunked.tokenIds()));
 			check(oracle.promptTokens() >= minTokens, "prompt must be at least " + minTokens + " tokens but was "
