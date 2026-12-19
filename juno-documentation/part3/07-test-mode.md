@@ -32,9 +32,12 @@ refused naming the model; the REST server answers `/v1/embeddings` and refuses c
 Every prompt is formatted with the model's own chat template, chosen as `./juno local` chooses it (see
 [Chapter 3.9](#ch-3-9)). Check 1 samples with a fixed seed, so a rerun on the same machine gives the same reply.
 
-The checks run on the GPU when one is present and on the CPU otherwise. They are the same checks
-the `ModelLiveRunnerIT` integration test runs, so `./juno test` and `mvn verify -Pintegration`
-agree.
+The checks run on the GPU when one is present and on the CPU otherwise. Checks 9, 10 and 12 print the
+backend they ran on (`backend=cuda`, `backend=rocm` or `backend=cpu`). Check 9 repeats its comparison with
+a 2048-token prompt on CUDA only; elsewhere its line ends with `2048-token leg runs on CUDA only`.
+
+They are the same checks the `ModelLiveRunnerIT` integration test runs, so `./juno test` and
+`mvn verify -Pintegration` agree.
 
 This is distinct from the Maven-driven unit and integration test suites, which run without a
 real model file. See [Build and test](#ch-8-1) for the full test matrix.
