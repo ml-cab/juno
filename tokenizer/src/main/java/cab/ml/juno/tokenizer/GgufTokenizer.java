@@ -19,7 +19,6 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +34,7 @@ import cab.ml.juno.node.GgufReader;
  *
  * Reads: tokenizer.ggml.tokens String[] — vocab pieces (▁ = space prefix)
  * tokenizer.ggml.scores float[] — BPE merge scores (higher = preferred)
+ * tokenizer.ggml.merges String[] — the merge order where no scores rank it; see {@link MergeOrder}
  * tokenizer.ggml.token_type int[] — 1=normal 2=unknown 3=control 6=byte
  * tokenizer.ggml.bos_token_id tokenizer.ggml.eos_token_id
  * tokenizer.ggml.pre String — the pre-tokenizer split a GPT-2 BPE vocabulary
@@ -43,7 +43,7 @@ import cab.ml.juno.node.GgufReader;
  * Encoding algorithm (SentencePiece BPE): 1. Prepend ▁ to the first word, ▁ to
  * each subsequent word (space normalisation) 2. Initialise: one symbol per
  * UTF-8 character (fall back to byte tokens for OOV) 3. Greedily merge the
- * adjacent pair with the highest score until no merges remain
+ * adjacent pair that {@link MergeOrder} ranks highest until no merges remain
  *
  * Thread-safe after construction.
  */
@@ -57,6 +57,8 @@ public final class GgufTokenizer implements Tokenizer {
 	private static final char GP = '\u0120';
 	// U+010A LATIN CAPITAL LETTER C WITH DOT ABOVE — GPT-2 BPE newline (Ċ)
 	private static final char NL = '\u010A';
+	/** Values of {@code tokenizer.ggml.token_type} for pieces that are never made by merging. */
+	private static final int UNKNOWN = 2, CONTROL = 3, USER_DEFINED = 4;
 
 	private final String[] vocab; // token ID → piece string
 	private final float[] scores; // token ID → BPE score
@@ -83,8 +85,8 @@ public final class GgufTokenizer implements Tokenizer {
 	 */
 	private final boolean isGpt2Bpe;
 
-	/** GPT-2 merge-pair ranks from {@code tokenizer.ggml.merges} (Qwen2, etc.). */
-	private final Map<String, Float> gpt2MergePairScores;
+	/** Joined piece to rank, when the file's merges list and not its scores order the merges: see {@link MergeOrder}. */
+	private final Map<String, Float> mergeRanks;
 
 	/**
 	 * The split declared by {@code tokenizer.ggml.pre}, or {@code null} when the
@@ -99,17 +101,13 @@ public final class GgufTokenizer implements Tokenizer {
 	private final BpePreTokenizer preTokenizer;
 
 	/**
-	 * Special-token pieces sorted longest-first. Used in {@link #encode} to
-	 * pre-split the input text at special-token boundaries before BPE so that
-	 * control tokens like {@code <|begin_of_text|>}, {@code <|eot_id|>} etc. map
-	 * to their single vocabulary IDs instead of being decomposed character by
-	 * character.
+	 * The pieces {@link #encode} cuts out of a text before BPE, so that control
+	 * tokens like {@code <|begin_of_text|>}, {@code <|eot_id|>} etc. map to their
+	 * single vocabulary IDs instead of being decomposed character by character.
 	 *
-	 * Contains all vocab entries whose token type is 3 (control) or 4
-	 * (user-defined) and whose piece is an atomic special string: {@code <|...|>}
-	 * chat control tokens, or Qwen3 {@code <think>} markers.
+	 * See {@link #isCutOutWhole} for the rule.
 	 */
-	private final List<String> sortedSpecialPieces;
+	private final SpecialPieces specialPieces;
 
 	/** Vocabulary ids whose piece is a chat turn marker, computed once at load. */
 	private final int[] chatTurnTokenIds;
@@ -153,16 +151,37 @@ public final class GgufTokenizer implements Tokenizer {
 		String ggmlModel = r.metaString("tokenizer.ggml.model");
 		boolean isGpt2Bpe = "gpt2".equals(ggmlModel);
 		boolean addBosToken = metaBool(r, "tokenizer.ggml.add_bos_token", true);
-		Map<String, Float> gpt2MergePairScores = buildGpt2MergePairScores(r, isGpt2Bpe);
+		MergeOrder mergeOrder = MergeOrder.read(r, isGpt2Bpe);
 		BpePreTokenizer preTokenizer = resolvePreTokenizer(r, isGpt2Bpe);
 
 		log.info("Tokenizer loaded: vocabSize=" + V + " bos=" + bosId + " eos=" + eosId + " addBos=" + addBosToken
 				+ " model=" + (ggmlModel != null ? ggmlModel : "llama(default)")
-				+ (isGpt2Bpe ? " [GPT-2 BPE" + (gpt2MergePairScores.isEmpty() ? "" : ", merges=" + gpt2MergePairScores.size())
-						+ ", pre-split=" + (preTokenizer != null ? preTokenizer.typeName() : "none") + "]"
-				: " [SentencePiece]"));
+				+ " [" + describe(r, isGpt2Bpe, mergeOrder, preTokenizer) + "]");
 		return new GgufTokenizer(vocab, scores, tokenTypes, bosId, eosId, padId, unkId, isGpt2Bpe, addBosToken,
-				gpt2MergePairScores, preTokenizer);
+				mergeOrder.ranks(), preTokenizer);
+	}
+
+	/**
+	 * How this file's vocabulary is cut and merged, for {@code gguf-info}, or {@code null} when the file holds no
+	 * vocabulary this class reads.
+	 */
+	public static String describe(GgufReader r) {
+		String model = r.metaString("tokenizer.ggml.model");
+		boolean gpt2 = "gpt2".equals(model);
+		if (!gpt2 && !"llama".equals(model))
+			return null;
+		try {
+			return describe(r, gpt2, MergeOrder.read(r, gpt2), resolvePreTokenizer(r, gpt2));
+		} catch (UnsupportedPreTokenizerException e) {
+			return e.getMessage();
+		}
+	}
+
+	private static String describe(GgufReader r, boolean gpt2, MergeOrder order, BpePreTokenizer split) {
+		if (gpt2)
+			return "GPT-2 BPE, " + order.describe() + ", pre-split=" + (split != null ? split.typeName() : "none");
+		return "SentencePiece, " + order.describe() + (metaBool(r, "tokenizer.ggml.add_space_prefix", true) ? ""
+				: "; a text starts with the word-boundary mark although the file declares tokenizer.ggml.add_space_prefix = false");
 	}
 
 	/**
@@ -173,7 +192,8 @@ public final class GgufTokenizer implements Tokenizer {
 	 * The key governs BPE vocabularies only. A SentencePiece vocabulary carries no
 	 * pre-tokenizer split — its word boundaries come from the {@code ▁} prefix —
 	 * so the key is not consulted for one, and a SentencePiece file tokenizes
-	 * exactly as it did before this key was read at all.
+	 * exactly as it did before this key was read at all. A BPE file that declares no
+	 * split may still have a known one, by its architecture.
 	 *
 	 * @throws IllegalArgumentException naming the type when a BPE file declares a
 	 *                                  pre-tokenizer with no verified
@@ -183,30 +203,13 @@ public final class GgufTokenizer implements Tokenizer {
 	private static BpePreTokenizer resolvePreTokenizer(GgufReader r, boolean isGpt2Bpe) {
 		if (!isGpt2Bpe)
 			return null;
-		BpePreTokenizer pre = BpePreTokenizer.resolve(r.metaString("tokenizer.ggml.pre"));
+		BpePreTokenizer pre = BpePreTokenizer.resolve(r.metaString("tokenizer.ggml.pre"),
+				r.metaString("general.architecture"));
 		if (pre == null)
 			log.info("No pre-tokenizer split applies to this byte-level BPE vocabulary "
 					+ "(tokenizer.ggml.pre is absent or 'default'): text is merged one segment at a time, "
 					+ "so token boundaries can differ from the ones it was trained with.");
 		return pre;
-	}
-
-	private static Map<String, Float> buildGpt2MergePairScores(GgufReader r, boolean isGpt2Bpe) {
-		if (!isGpt2Bpe)
-			return Map.of();
-		Object[] mergesRaw = (Object[]) r.meta("tokenizer.ggml.merges");
-		if (mergesRaw == null || mergesRaw.length == 0)
-			return Map.of();
-		Map<String, Float> ranks = new HashMap<>(mergesRaw.length * 2);
-		for (int i = 0; i < mergesRaw.length; i++) {
-			String line = (String) mergesRaw[i];
-			int sp = line.indexOf(' ');
-			if (sp <= 0 || sp >= line.length() - 1)
-				continue;
-			String pair = line.substring(0, sp) + line.substring(sp + 1);
-			ranks.put(pair, (float) (mergesRaw.length - i));
-		}
-		return ranks;
 	}
 
 	private static boolean metaBool(GgufReader r, String key, boolean def) {
@@ -215,7 +218,7 @@ public final class GgufTokenizer implements Tokenizer {
 	}
 
 	private GgufTokenizer(String[] vocab, float[] scores, int[] tokenTypes, int bosId, int eosId, int padId,
-			int unkId, boolean isGpt2Bpe, boolean addBosToken, Map<String, Float> gpt2MergePairScores,
+			int unkId, boolean isGpt2Bpe, boolean addBosToken, Map<String, Float> mergeRanks,
 			BpePreTokenizer preTokenizer) {
 		this.preTokenizer = preTokenizer;
 		this.vocab = vocab;
@@ -226,24 +229,19 @@ public final class GgufTokenizer implements Tokenizer {
 		this.padId = padId;
 		this.unkId = unkId;
 		this.isGpt2Bpe = isGpt2Bpe;
-		this.gpt2MergePairScores = gpt2MergePairScores;
+		this.mergeRanks = mergeRanks;
 		this.addBosToken = addBosToken;
 
 		pieceToId = new HashMap<>(vocab.length * 2);
 		for (int i = 0; i < vocab.length; i++)
 			pieceToId.put(vocab[i], i);
 
-		// Build the special-token pre-split list: control (type 3) and user-defined
-		// (type 4) tokens whose piece looks like <|...|>. Sorted longest-first so
-		// that a longer special token is matched before any prefix of it.
+		boolean cutsWhitespace = preTokenizer != null && preTokenizer.cutsWhitespacePieces();
 		List<String> specials = new ArrayList<>();
-		for (int i = 0; i < vocab.length; i++) {
-			int t = tokenTypes[i];
-			if ((t == 3 || t == 4) && isAtomicSpecialPiece(vocab[i]))
+		for (int i = 0; i < vocab.length; i++)
+			if (isCutOutWhole(vocab[i], tokenTypes[i], cutsWhitespace))
 				specials.add(vocab[i]);
-		}
-		specials.sort(Comparator.comparingInt(String::length).reversed());
-		this.sortedSpecialPieces = List.copyOf(specials);
+		this.specialPieces = new SpecialPieces(specials);
 
 		GrowableTurnIds turnIds = new GrowableTurnIds(vocab.length);
 		for (int i = 0; i < vocab.length; i++)
@@ -303,15 +301,20 @@ public final class GgufTokenizer implements Tokenizer {
 	 * {@link Float#NEGATIVE_INFINITY}.
 	 */
 	private List<Sym> mergeWholeRuns(String text) {
+		List<Sym> syms = symbols(text);
+		QueuedMerges.run(syms, this::join);
+		return syms;
+	}
+
+	/** The whole text before any merge: a symbol per special token and per character of what lies between them. */
+	List<Sym> symbols(String text) {
 		List<Sym> syms = new ArrayList<>();
-		for (String segment : splitOnSpecialTokens(text)) {
-			Integer specialId = pieceToId.get(segment);
-			if (isAtomicSpecialSegment(segment, specialId))
-				syms.add(specialSym(segment, specialId));
+		for (String segment : specialPieces.cut(text)) {
+			if (specialPieces.contains(segment))
+				syms.add(specialSym(segment));
 			else
 				appendPlainSymbols(segment, syms);
 		}
-		mergeInPlace(syms);
 		return syms;
 	}
 
@@ -326,10 +329,9 @@ public final class GgufTokenizer implements Tokenizer {
 	private List<Sym> mergePreTokens(String text) {
 		List<Sym> out = new ArrayList<>();
 		List<Sym> group = new ArrayList<>();
-		for (String segment : splitOnSpecialTokens(text)) {
-			Integer specialId = pieceToId.get(segment);
-			if (isAtomicSpecialSegment(segment, specialId)) {
-				out.add(specialSym(segment, specialId));
+		for (String segment : specialPieces.cut(text)) {
+			if (specialPieces.contains(segment)) {
+				out.add(specialSym(segment));
 				continue;
 			}
 			for (String preToken : preTokenizer.split(segment)) {
@@ -342,15 +344,18 @@ public final class GgufTokenizer implements Tokenizer {
 		return out;
 	}
 
-	private Sym specialSym(String segment, Integer specialId) {
+	private Sym specialSym(String piece) {
 		// Emit the control token directly — no BPE, no normalisation.
-		return new Sym(segment, specialId, scores[specialId < scores.length ? specialId : 0]);
+		int id = pieceToId.get(piece);
+		return new Sym(piece, id, scores[id]);
 	}
 
 	/**
 	 * Appends one symbol per character of a plain-text run: GPT-2 BPE maps UTF-8
 	 * bytes to their byte-to-unicode characters, SentencePiece prefixes the run
-	 * with {@code ▁} and marks each space the same way.
+	 * with {@code ▁} and marks each space the same way. The prefix does not follow
+	 * {@code tokenizer.ggml.add_space_prefix}: the files that declare it false are
+	 * conversions of models whose own tokenizer adds it.
 	 */
 	private void appendPlainSymbols(String segment, List<Sym> syms) {
 		String normalised = isGpt2Bpe
@@ -378,9 +383,17 @@ public final class GgufTokenizer implements Tokenizer {
 		}
 	}
 
+	/** The symbol {@code piece} is when two neighbours make it, with the score that ranks the merge, or {@code null}. */
+	Sym join(String piece) {
+		Integer id = pieceToId.get(piece);
+		float score = scorePair(piece, id);
+		return id == null || score == Float.NEGATIVE_INFINITY ? null : new Sym(piece, id, score);
+	}
+
 	/**
-	 * BPE merges: repeatedly replace the adjacent pair with the highest score
-	 * until no pair in {@code syms} is in the vocabulary.
+	 * BPE merges of one pre-token: repeatedly replace the adjacent pair with the highest score until no pair in
+	 * {@code syms} is in the vocabulary. The rescan is quadratic, which a pre-token is too short to show; a whole text
+	 * goes through {@link QueuedMerges}.
 	 */
 	private void mergeInPlace(List<Sym> syms) {
 		boolean merged = true;
@@ -411,7 +424,7 @@ public final class GgufTokenizer implements Tokenizer {
 	}
 
 	private float scorePair(String pair, Integer mergedId) {
-		Float mergeRank = gpt2MergePairScores.get(pair);
+		Float mergeRank = mergeRanks.get(pair);
 		if (mergeRank != null)
 			return mergeRank;
 		if (mergedId != null && mergedId < scores.length)
@@ -419,19 +432,6 @@ public final class GgufTokenizer implements Tokenizer {
 		return Float.NEGATIVE_INFINITY;
 	}
 
-	/**
-	 * Splits {@code text} into alternating runs of special-token pieces and plain
-	 * text, using {@link #sortedSpecialPieces} as the delimiter set.
-	 *
-	 * <p>
-	 * Empty strings are omitted from the result. For models with no special pieces
-	 * (e.g. plain SentencePiece models) this returns a single-element list
-	 * containing the whole text.
-	 *
-	 * <p>
-	 * Example (Llama 3): {@code "<|begin_of_text|>hello<|eot_id|>"} →
-	 * {@code ["<|begin_of_text|>", "hello", "<|eot_id|>"]}
-	 */
 	private static boolean isQwenThinkingMarker(String piece) {
 		return "<think>".equals(piece) || "</think>".equals(piece);
 	}
@@ -456,7 +456,8 @@ public final class GgufTokenizer implements Tokenizer {
 			"<end_of_turn>");
 
 	/**
-	 * Control / user-defined tokens emitted as a single vocab ID (not BPE-split).
+	 * Unknown and user-defined pieces that look like a marker and are emitted as a
+	 * single vocab ID (not BPE-split).
 	 *
 	 * <p>Three families are recognised:
 	 * <ul>
@@ -465,7 +466,7 @@ public final class GgufTokenizer implements Tokenizer {
 	 *   <li>Vision/media placeholder tokens: {@code <image>}, {@code <video>},
 	 *       {@code <audio>}, {@code <pad>}, etc. These are added as type-3
 	 *       (control) tokens by multimodal models such as moondream2, LLaVA,
-	 *       and SmolVLM. The caller already filters on type 3 or 4 — this guard
+	 *       and SmolVLM, and as type-4 ones by others. This guard
 	 *       ensures the piece matches a well-formed angle-bracket identifier
 	 *       rather than a BPE merge artefact or a byte token ({@code <0xHH>}).
 	 *   </li>
@@ -494,44 +495,27 @@ public final class GgufTokenizer implements Tokenizer {
 		return false;
 	}
 
-	private boolean isAtomicSpecialSegment(String segment, Integer id) {
-		if (id == null || id < 0 || id >= tokenTypes.length)
+	/**
+	 * Whether a piece written in a text is the token itself, and not characters to merge.
+	 *
+	 * <p>A control piece is, whatever it looks like ({@code [PAD]}, {@code [INST]}): the file says so. An unknown or a
+	 * user-defined piece is when it looks like a marker ({@link #isAtomicSpecialPiece}), and a user-defined run of spaces
+	 * or tabs when the vocabulary's split asks for it ({@link BpePreTokenizer#cutsWhitespacePieces}).
+	 * {@link #CHAT_BOUNDARY_PIECES} never are.
+	 */
+	private static boolean isCutOutWhole(String piece, int tokenType, boolean cutsWhitespace) {
+		if (piece.isEmpty() || CHAT_BOUNDARY_PIECES.contains(piece))
 			return false;
-		int t = tokenTypes[id];
-		return (t == 3 || t == 4) && isAtomicSpecialPiece(segment);
+		return switch (tokenType) {
+		case CONTROL -> true;
+		case UNKNOWN -> isAtomicSpecialPiece(piece);
+		case USER_DEFINED -> isAtomicSpecialPiece(piece) || cutsWhitespace && piece.isBlank();
+		default -> false;
+		};
 	}
 
 	private static boolean isEogVocabPiece(String piece) {
 		return ChatTurnMarkers.isTurnEnd(piece);
-	}
-
-	private List<String> splitOnSpecialTokens(String text) {
-		if (sortedSpecialPieces.isEmpty())
-			return List.of(text);
-
-		List<String> out = new ArrayList<>();
-		int pos = 0;
-		outer: while (pos < text.length()) {
-			// Try to match any special piece at the current position
-			for (String sp : sortedSpecialPieces) {
-				if (text.startsWith(sp, pos)) {
-					out.add(sp);
-					pos += sp.length();
-					continue outer;
-				}
-			}
-			// No special token here: advance to the next potential special-token start
-			int next = text.length();
-			for (String sp : sortedSpecialPieces) {
-				int idx = text.indexOf(sp, pos);
-				if (idx != -1 && idx < next)
-					next = idx;
-			}
-			if (pos < next)
-				out.add(text.substring(pos, next));
-			pos = next;
-		}
-		return out.isEmpty() ? List.of(text) : out;
 	}
 
 	@Override
@@ -678,7 +662,7 @@ public final class GgufTokenizer implements Tokenizer {
 
 	// ── Inner types ───────────────────────────────────────────────────────────
 
-	private record Sym(String piece, int id, float score) {
+	record Sym(String piece, int id, float score) {
 	}
 
 	/** Collects the turn-marker ids found while scanning the vocabulary once. */

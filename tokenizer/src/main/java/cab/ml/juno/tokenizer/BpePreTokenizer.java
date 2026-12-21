@@ -48,7 +48,8 @@ import java.util.regex.Pattern;
  * verified for it. A file declaring nothing, and a file declaring
  * {@code default}, keep the whole-run behaviour that predates this class: those
  * two are the same case, since a declared {@code default} is exactly what an
- * absent key means.
+ * absent key means. The exception is an architecture whose vocabulary is known:
+ * see {@link #resolve(String, String)}.
  *
  * <p>
  * SentencePiece vocabularies do not take a pre-tokenizer split at all, so
@@ -87,20 +88,47 @@ final class BpePreTokenizer {
 			CONTRACTIONS + "|" + WORD + "|\\p{N}{1,3}" + TAIL);
 
 	/**
-	 * Declared {@code modern-bert}: the GPT-2 split (lower-case contractions only, a letter or digit run with at most
-	 * one leading space, a punctuation run, trailing whitespace). Files on disk: gte-reranker-modernbert-base.
+	 * The GPT-2 split: lower-case contractions only, a letter or digit run with at most one leading space, a punctuation
+	 * run, trailing whitespace.
 	 */
-	private static final BpePreTokenizer GPT2 = new BpePreTokenizer("modern-bert",
-			"'s|'t|'re|'ve|'m|'ll|'d| ?\\p{L}+| ?\\p{N}+| ?[^\\s\\p{L}\\p{N}]+|\\s+(?!\\S)|\\s+");
+	private static final String GPT2 = "'s|'t|'re|'ve|'m|'ll|'d| ?\\p{L}+| ?\\p{N}+| ?[^\\s\\p{L}\\p{N}]+|\\s+(?!\\S)|\\s+";
+
+	/** Declared {@code modern-bert}; its vocabulary has added runs of spaces. Files on disk: gte-reranker-modernbert-base. */
+	private static final BpePreTokenizer MODERN_BERT = new BpePreTokenizer("modern-bert", GPT2, true);
+
+	/**
+	 * A {@code phi2} file that declares no split: its vocabulary is GPT-2's, with pieces added for runs of spaces and of
+	 * tabs, which the published tokenizer cuts out first. Files on disk: phi-2, moondream2.
+	 */
+	private static final BpePreTokenizer PHI2 = new BpePreTokenizer("gpt-2", GPT2, true);
 
 	private final String typeName;
 	private final Pattern pattern;
+	private final boolean cutsWhitespacePieces;
 
 	private BpePreTokenizer(String typeName, String regex) {
+		this(typeName, regex, false);
+	}
+
+	private BpePreTokenizer(String typeName, String regex, boolean cutsWhitespacePieces) {
 		this.typeName = typeName;
+		this.cutsWhitespacePieces = cutsWhitespacePieces;
 		// UNICODE_CHARACTER_CLASS so that \s and \S cover non-ASCII whitespace,
 		// which is how the trained splits classify it.
 		this.pattern = Pattern.compile(regex, Pattern.UNICODE_CHARACTER_CLASS);
+	}
+
+	/**
+	 * The pre-tokenizer for a file: the one its {@code tokenizer.ggml.pre} value names, or, when it names none, the one
+	 * its architecture is known to have been trained with. Nothing else in a file tells, so every other architecture
+	 * keeps the whole-run merge.
+	 *
+	 * @param architecture {@code general.architecture}, or {@code null}
+	 * @see #resolve(String)
+	 */
+	static BpePreTokenizer resolve(String declaredType, String architecture) {
+		BpePreTokenizer declared = resolve(declaredType);
+		return declared == null && "phi2".equals(architecture) ? PHI2 : declared;
 	}
 
 	/**
@@ -122,7 +150,7 @@ final class BpePreTokenizer {
 		return switch (declared) {
 		case "qwen2" -> QWEN2;
 		case "llama-bpe" -> LLAMA_BPE;
-		case "modern-bert" -> GPT2;
+		case "modern-bert" -> MODERN_BERT;
 		default -> throw new UnsupportedPreTokenizerException("Unsupported pre-tokenizer type '" + declaredType
 				+ "' in tokenizer.ggml.pre. Implemented: qwen2, llama-bpe, modern-bert; a file with no such key, or with "
 				+ "'default', keeps the whole-run merge. Each type cuts text into different pre-tokens before "
@@ -131,9 +159,14 @@ final class BpePreTokenizer {
 		};
 	}
 
-	/** The declared value this instance implements. */
+	/** The declared value this instance implements, or the split's own name when files do not declare it. */
 	String typeName() {
 		return typeName;
+	}
+
+	/** Whether the vocabulary's user-defined pieces made of spaces or tabs are cut out of a text before the split. */
+	boolean cutsWhitespacePieces() {
+		return cutsWhitespacePieces;
 	}
 
 	/**

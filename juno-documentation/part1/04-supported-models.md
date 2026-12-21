@@ -22,8 +22,8 @@ quantized copy of an F32, F16 or BF16 file in any format marked yes.
 ## Architecture support matrix
 
 Every model file is checked before anything is loaded. Its `general.architecture` must name a
-verified handler, and a byte-level BPE vocabulary must declare a pre-tokenizer Juno implements (see
-[Chapter 3.9](#ch-3-9)). A file that fails either check is refused with one `ERROR:` line and exit
+verified handler, and the pre-tokenizer a byte-level BPE vocabulary declares must be one Juno implements
+(see [Chapter 3.9](#ch-3-9), which also says what happens to a file that declares none). A file that fails either check is refused with one `ERROR:` line and exit
 status 1, in local, cluster and LoRA modes alike; cluster mode refuses before it starts any node.
 Juno does not load a file whose layers it would compute wrongly.
 

@@ -218,7 +218,13 @@ public final class LoraTrainingLoop {
 				bestPass, updateCount, stop, !validationOn, split.warning());
 	}
 
-	/** One accumulation pass over pre-chunked training data (no validation). */
+	/**
+	 * One accumulation pass over pre-chunked training data (no validation).
+	 *
+	 * @return the mean loss over every scored token of the pass, the value training compares with its loss target
+	 *         and overfit guard; NaN when the pass scores no token. The last update alone can hold no token of
+	 *         the answer.
+	 */
 	public static float runTrainPass(List<LoraTrainingSequences.MaskedChunk> chunks, LoraTrainingConfig config,
 			LoraAdapterSet adapters, LoraAdamOptimizer optimizer, GradientComputer gradients,
 			LoraLearningRateSchedule schedule) {
@@ -226,7 +232,8 @@ public final class LoraTrainingLoop {
 			return Float.NaN;
 		int accum = config.gradientAccumulationSteps();
 		LoraGradientBatch batch = new LoraGradientBatch();
-		float lastMean = Float.NaN;
+		double passLoss = 0;
+		long passPredictions = 0;
 		int predSum = 0;
 		int globalChunk = 0;
 
@@ -240,20 +247,22 @@ public final class LoraTrainingLoop {
 			LoraGradientResult r = gradients.compute(chunk.tokens(), chunk.lossMask(), ctx);
 			batch.add(r);
 			predSum += r.predictionCount();
+			passLoss += r.lossSum();
+			passPredictions += r.predictionCount();
 			globalChunk++;
 
 			boolean groupFull = batch.chunkCount() >= accum;
 			boolean lastChunk = i == chunks.size() - 1;
 			if (groupFull || lastChunk) {
 				if (batch.predictionCount() > 0)
-					lastMean = stepOptimizer(adapters, optimizer, batch, predSum, config, schedule);
+					stepOptimizer(adapters, optimizer, batch, predSum, config, schedule);
 				batch.clear();
 				predSum = 0;
 				if (!lastChunk)
 					adapters.zeroAllGrads();
 			}
 		}
-		return lastMean;
+		return passPredictions == 0 ? Float.NaN : (float) (passLoss / passPredictions);
 	}
 
 	public static float evaluateUnits(List<TrainUnit> units, LossEvaluator evaluator) {
@@ -273,7 +282,7 @@ public final class LoraTrainingLoop {
 		return preds == 0 ? Float.NaN : lossSum / preds;
 	}
 
-	private static float stepOptimizer(LoraAdapterSet adapters, LoraAdamOptimizer optimizer, LoraGradientBatch batch,
+	private static void stepOptimizer(LoraAdapterSet adapters, LoraAdamOptimizer optimizer, LoraGradientBatch batch,
 			int numTokens, LoraTrainingConfig config, LoraLearningRateSchedule schedule) {
 		LoraMetricsIdentity identity = config.metricsIdentity();
 		LoraTrainEvent event = new LoraTrainEvent();
@@ -301,15 +310,12 @@ public final class LoraTrainingLoop {
 		event.learningRateA = (float) optimizer.lastLearningRateA();
 		event.learningRateB = (float) optimizer.lastLearningRateB();
 
-		float mean = batch.meanLoss();
-		event.loss = mean;
+		event.loss = batch.meanLoss();
 		event.totalMs = event.forwardMs + event.backwardMs + event.optimizerMs;
 		event.commit();
 
 		if (config.mode() == LoraMode.DORA)
 			commitNormRefresh(identity, adapters, "post-step", 0L);
-
-		return mean;
 	}
 
 	private static List<TrainUnit> select(List<TrainUnit> units, List<Integer> indices) {

@@ -4,8 +4,9 @@
 **`/train-qa` trains the typo.** If you type `whatos my name` the model learns that exact
 string. Clean spelling in the question gives more reliable results.
 
-**Loss still above target after training.** Raise `--lora-max-iters` or lower
-`--lora-loss-target-qa` (e.g. `1.0`). For raw text, tune `--lora-loss-target-text`.
+**Loss still above target after training.** Raise `--lora-max-iters`, or raise
+`--lora-loss-target-qa` (e.g. `0.8`) at the cost of less reliable recall ([Chapter 4.3](#ch-4-3)). For raw text,
+tune `--lora-loss-target-text`.
 
 **Loss constant at ~log(vocabSize).** B starts at zero so the LoRA delta is zero for the first
 forward pass. After the first backward and Adam step B becomes non-zero and loss will begin

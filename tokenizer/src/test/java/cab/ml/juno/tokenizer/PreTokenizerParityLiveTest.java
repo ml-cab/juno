@@ -11,8 +11,8 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import cab.ml.juno.node.GgufReader;
 
 /**
- * Token-ID parity for the pre-tokenizer split each model file declares, and
- * proof that a file declaring nothing is unchanged by the dispatch.
+ * Token-ID parity for the pre-tokenizer split each model file declares, and for
+ * the files that declare nothing.
  *
  * <p>The expected IDs for the two files that declare a type were produced by a
  * second engine's tokenizer on the same strings, with its BOS suppressed; Juno
@@ -27,8 +27,7 @@ import cab.ml.juno.node.GgufReader;
 class PreTokenizerParityLiveTest {
 
 	private static Path model(String fileName) {
-		Path p = Path.of("models/" + fileName);
-		return p.toFile().exists() ? p : Path.of("../models/" + fileName);
+		return WordPieceTokenizerParityLiveTest.modelsDir().resolve(fileName);
 	}
 
 	private static final String QWEN2_FILE = "qwen2.5-3b-instruct-q4_k_m.gguf";
@@ -110,24 +109,24 @@ class PreTokenizerParityLiveTest {
 				.containsExactly(128000, 27364, 220, 3634, 256, 1629, 262, 1618);
 	}
 
-	// ── files that declare nothing: byte-for-byte what they produced before ───
+	// ── files that declare nothing ────────────────────────────────────────────
 
 	@Test
 	@EnabledIf("noKeyBpePresent")
-	@DisplayName("a BPE file with no declared type keeps the whole-run path")
-	void noDeclaredType_bpe_unchanged() throws Exception {
-		// phi-2 declares tokenizer.ggml.model=gpt2 and no tokenizer.ggml.pre. These
-		// are the IDs it produced before the key was read at all.
-		assertThat(encode(NO_KEY_BPE_FILE, "a  b")).containsExactly(64, 220, 275);
-		assertThat(encode(NO_KEY_BPE_FILE, "hello   world")).containsExactly(31373, 220, 220, 995);
+	@DisplayName("a Phi-2 file with no declared type takes GPT-2's split and its added space pieces")
+	void noDeclaredType_phi2_takesTheGpt2Split() throws Exception {
+		// phi-2 declares tokenizer.ggml.model=gpt2 and no tokenizer.ggml.pre. The ids are its published tokenizer's.
+		assertThat(encode(NO_KEY_BPE_FILE, "a  b")).containsExactly(64, 50286, 65);
+		assertThat(encode(NO_KEY_BPE_FILE, "one\n\ntwo")).containsExactly(505, 198, 198, 11545);
 		assertThat(encode(NO_KEY_BPE_FILE, "3.14159265")).containsExactly(18, 13, 1415, 19707, 22980);
 	}
 
 	@Test
 	@EnabledIf("noKeySpmPresent")
-	@DisplayName("a SentencePiece file with no declared type is untouched")
-	void noDeclaredType_sentencePiece_unchanged() throws Exception {
-		assertThat(encode(NO_KEY_SPM_FILE, "a  b")).containsExactly(1, 263, 259, 29890);
+	@DisplayName("a SentencePiece file with no declared type takes no split")
+	void noDeclaredType_sentencePiece_takesNoSplit() throws Exception {
+		// The file's merge scores are all zero; the ids are those of the same model's file with scores.
+		assertThat(encode(NO_KEY_SPM_FILE, "a  b")).containsExactly(1, 263, 29871, 289);
 		assertThat(encode(NO_KEY_SPM_FILE, "3.14159265"))
 				.containsExactly(1, 29871, 29941, 29889, 29896, 29946, 29896, 29945, 29929, 29906, 29953, 29945);
 	}

@@ -21,10 +21,11 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import cab.ml.juno.node.GgufReader;
+import cab.ml.juno.tokenizer.GgufTokenizer;
 
 /**
- * Standalone diagnostic tool: dumps a GGUF file's full metadata and tensor
- * layout in a plain-text, copy-pasteable format.
+ * Standalone diagnostic tool: dumps a GGUF file's full metadata, how its
+ * vocabulary is cut and merged, and its tensor layout in a plain-text, copy-pasteable format.
  *
  * <p>Added 2026-07-13 after several sessions of guessing at a mmproj file's
  * actual architecture (single- vs 2-layer projector, ffn_up/ffn_down
@@ -67,6 +68,13 @@ public final class GgufInfoMain {
 			Map<String, Object> sortedMeta = new TreeMap<>(r.allMetadata());
 			for (Map.Entry<String, Object> e : sortedMeta.entrySet()) {
 				System.out.println("  " + e.getKey() + " = " + formatValue(e.getValue()));
+			}
+
+			String tokenizer = GgufTokenizer.describe(r);
+			if (tokenizer != null) {
+				System.out.println();
+				System.out.println("--- Tokenizer ---");
+				System.out.println("  " + tokenizer);
 			}
 
 			List<String> names = r.tensorNames();

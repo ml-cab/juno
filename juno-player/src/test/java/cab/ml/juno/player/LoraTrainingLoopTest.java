@@ -181,6 +181,48 @@ class LoraTrainingLoopTest {
 		assertThat(passes).containsExactly(1, 2, 3);
 	}
 
+	@Test
+	@DisplayName("a pass reports the token-weighted mean over all its updates, not the last update's")
+	void pass_loss_is_the_mean_over_the_pass() {
+		LoraAdapterSet adapters = new LoraAdapterSet();
+		adapters.add(0, "wq", new LoraAdapter(2, 4, 4, 2f, new java.util.Random(6)));
+		LoraAdamOptimizer opt = new LoraAdamOptimizer(1e-3, 0.9, 0.999, 1e-8, 0);
+		LoraTrainingConfig config = LoraTrainingConfig.builder().learningRate(1e-3).weightDecay(0).maxGradNorm(0f)
+				.gradientAccumulationSteps(1).build();
+		List<LoraTrainingSequences.MaskedChunk> chunks = List.of(
+				new LoraTrainingSequences.MaskedChunk(new int[] { 1, 2, 3, 4 }, new boolean[] { true, true, true }),
+				new LoraTrainingSequences.MaskedChunk(new int[] { 5, 6 }, new boolean[] { true }));
+		AtomicInteger calls = new AtomicInteger();
+		// Three predictions at 2 nats, then one at 0.5 nats: the pass mean is 6.5 / 4; the last update's is 0.5.
+		float loss = LoraTrainingLoop.runTrainPass(chunks, config, adapters, opt,
+				(tokens, mask, ctx) -> calls.getAndIncrement() == 0 ? new LoraGradientResult(6f, 3, 1L, 1L)
+						: new LoraGradientResult(0.5f, 1, 1L, 1L),
+				LoraLearningRateSchedule.constant(1e-3));
+		assertThat(opt.step()).isEqualTo(2);
+		assertThat(loss).isEqualTo(6.5f / 4f);
+	}
+
+	@Test
+	@DisplayName("the loss target is judged on the pass mean: a low last update does not stop training")
+	void target_is_judged_on_the_pass_mean() {
+		LoraAdapterSet adapters = new LoraAdapterSet();
+		adapters.add(0, "wq", new LoraAdapter(2, 4, 4, 2f, new java.util.Random(7)));
+		LoraAdamOptimizer opt = new LoraAdamOptimizer(1e-3, 0.9, 0.999, 1e-8, 0);
+		LoraTrainingConfig config = LoraTrainingConfig.builder().learningRate(1e-3).weightDecay(0).maxGradNorm(0f)
+				.gradientAccumulationSteps(1).build();
+		List<LoraTrainingLoop.TrainUnit> units = List.of(unit(new int[] { 1, 2, 3 }, new boolean[] { true, true }),
+				unit(new int[] { 4, 5 }, new boolean[] { true }));
+		AtomicInteger calls = new AtomicInteger();
+		// Each pass has two chunks: the first scores 3 nats per prediction, the last 0.5, under the target of 1.
+		LoraTrainingLoop.TrainingResult result = LoraTrainingLoop.train(units, config, adapters, opt,
+				(t, m, c) -> calls.getAndIncrement() % 2 == 0 ? new LoraGradientResult(6f, 2, 1L, 1L)
+						: new LoraGradientResult(0.5f, 1, 1L, 1L),
+				(t, m) -> new LoraGradientResult(2.0f, 1, 1L, 0L), 1.0f, 3, 0.0f);
+		assertThat(result.stopReason()).isEqualTo(LoraTrainingLoop.StopReason.MAX_ITERATIONS);
+		assertThat(result.passCount()).isEqualTo(3);
+		assertThat(result.finalTrainLoss()).isEqualTo(6.5f / 3f);
+	}
+
 	private static LoraTrainingLoop.TrainUnit unit(int[] tokens, boolean[] mask) {
 		return new LoraTrainingLoop.TrainUnit(tokens, mask);
 	}

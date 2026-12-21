@@ -1,0 +1,10 @@
+# Corpus lines Juno encodes differently from the oracle on purpose: vocabulary, cause, text ids.
+# boundary piece: <s> and </s> inside a text stay split.
+tinyllama	boundary piece	chat-tinyllama,chat-mistral-turns,boundary-bos,boundary-eos,sweep-hi-tinyllama,lora-turn,lora-turn-tell
+tinyllama-zero-scores	boundary piece	chat-tinyllama,chat-mistral-turns,boundary-bos,boundary-eos,sweep-hi-tinyllama,lora-turn,lora-turn-tell
+llama-1-30b	boundary piece	chat-tinyllama,chat-mistral-turns,boundary-bos,boundary-eos,sweep-hi-tinyllama,lora-turn,lora-turn-tell
+llava-1.6-mistral-7b	boundary piece	chat-tinyllama,chat-mistral-turns,boundary-bos,boundary-eos,sweep-hi-tinyllama,lora-turn,lora-turn-tell
+mistral-7b-v0.1	boundary piece	chat-tinyllama,chat-mistral-turns,boundary-bos,boundary-eos,sweep-hi-tinyllama,lora-turn,lora-turn-tell
+mistral-7b-v0.2	boundary piece	chat-tinyllama,chat-mistral-turns,boundary-bos,boundary-eos,sweep-hi-tinyllama,lora-turn,lora-turn-tell
+phi-3	boundary piece	chat-tinyllama,chat-mistral-turns,boundary-bos,boundary-eos,sweep-hi-tinyllama,lora-turn,lora-turn-tell
+tinymixtral	boundary piece	chat-tinyllama,chat-mistral-turns,boundary-bos,boundary-eos,sweep-hi-tinyllama,lora-turn,lora-turn-tell

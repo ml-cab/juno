@@ -116,6 +116,25 @@ class VisionAwareForwardPassHandlerTest {
     }
 
     @Test
+    @DisplayName("the text after the image does not move the patches, however many tokens it is")
+    void patches_do_not_depend_on_the_text_after_them() {
+        float[][] patches = buildPatches(3, HIDDEN_DIM);
+        for (int p = 0; p < 3; p++) patches[p][0] = 100f * (p + 1);
+        // The same question cut two ways: its leading line breaks as one token, and as one token each.
+        int[][] prompts = { { IMAGE_TOKEN_ID, IMAGE_TOKEN_ID, IMAGE_TOKEN_ID, 50, 60, 70 },
+                { IMAGE_TOKEN_ID, IMAGE_TOKEN_ID, IMAGE_TOKEN_ID, 49, 49, 60, 70 } };
+
+        for (int[] prompt : prompts) {
+            String id = "req-tail-" + prompt.length;
+            handler.registerVisionEmbeddings(id, patches);
+            for (int p = 0; p < 3; p++) {
+                handler.forward(ForwardRequest.withTokens(id, java.util.Arrays.copyOf(prompt, p + 1), p), FIRST_NODE_CTX);
+                assertThat(inner.lastRequest.activations()[0]).as("patch %d of %s", p, id).isEqualTo(100f * (p + 1));
+            }
+        }
+    }
+
+    @Test
     @DisplayName("patch vector is defensively copied — mutation after forward does not affect inner handler's activations")
     void patch_vector_is_defensively_copied() {
         float[][] patches = buildPatches(1, HIDDEN_DIM);
