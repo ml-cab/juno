@@ -1,5 +1,23 @@
 ## Status 
 
+**Session 174** - New module `retrieval`: keyword search beside exact vector search, rank fusion, in one JVM
+
+- `cab.ml:retrieval` (in `juno-bom`): `KeywordIndex` and `VectorIndex` interfaces, both with `add`, `delete`, `search` and
+  `size`; `Bm25Index` (BM25, `k1` 1.2, `b` 0.75, deleted passages filtered at once and removed from the statistics by
+  `compact()`); `ExactVectorIndex` (dot product over every vector, best `k` kept in a bounded heap, refuses a query of
+  another embedding model or dimension); `Fusion.rrf` (reciprocal rank fusion); `QueryShape.hasIdentifier`, which tells
+  a query holding a flag, path, error code or class name from plain prose; `Chunker`.
+- `Tokens` keeps an identifier whole beside its parts (`ERR_4021` gives `err`, `4021` and `err_4021`), so a keyword
+  search finds exact flags, fields and codes that an embedding model treats as noise.
+- `Chunker`, taken from the private RAG showcase, now keeps the text before a file's first `##` section (under the
+  file's `#` title), gives repeated section headings distinct ids (`_2`, `_3`), and takes a word limit
+  (`chunks(file, text, maxWords)`): 200 words can exceed a 512-token embedding model on text dense with identifiers.
+- Tests: `TokensTest`, `QueryShapeTest`, `FusionTest`, `Bm25IndexTest` (identifier search, rarity, length
+  normalization, delete, compact equals a fresh index), `ExactVectorIndexTest` (exact top-k, insertion-order ties,
+  model and dimension checks, delete), `ChunkerTest` (sections, paragraphs, preamble, repeated headings, word limit).
+
+---
+
 **Session 173** - Text encoders at vector speed on CPUs without fused multiply-add; the facade plays adapters as the CLI does
 
 - Embedding models and rerankers computed their matmuls, attention and GELU with fused multiply-add on every CPU. On a
