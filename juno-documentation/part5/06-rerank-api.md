@@ -156,4 +156,4 @@ up to 0.4% of the score range); other encoders and every chat model are unaffect
 
 ---
 
-[<- 5.5 Embeddings API](#ch-5-5) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [6.1 On-Prem Cluster ->](#ch-6-1)
+[<- 5.5 Embeddings API](#ch-5-5) &nbsp;|&nbsp; [Table of Contents](../index.md) &nbsp;|&nbsp; [5.7 Retrieval ->](#ch-5-7)

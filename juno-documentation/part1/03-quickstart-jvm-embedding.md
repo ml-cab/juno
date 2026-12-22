@@ -37,6 +37,8 @@ After `mvn package`, `juno-player/target/` contains:
 - `juno-player-0.1.2.jar`: normal thin classpath artifact for dependents (compose with BOM-managed modules).
 - `juno-player-0.1.2-shaded.jar`: fat jar with `Main-Class: cab.ml.juno.player.ConsoleMain`. The `./juno` launcher selects this shaded jar when present.
 
+Keyword and vector search, rank fusion and reranking in the same JVM come with `cab.ml:retrieval` ([Chapter 5.7](#ch-5-7)).
+
 Complete applications built this way are in the cookbook ([Part 14](#ch-14-1)).
 
 ## In-process facade (`JunoPlayer`)

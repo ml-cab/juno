@@ -83,9 +83,7 @@ public final class ExactVectorIndex implements VectorIndex {
 	public List<Hit> search(String queryModelId, float[] query, int k) {
 		if (k <= 0)
 			throw new IllegalArgumentException("k must be > 0, got " + k);
-		if (!modelId.equals(queryModelId))
-			throw new IllegalArgumentException(
-					"the index was made with " + modelId + ", the query with " + queryModelId);
+		Vectors.requireSameModel(modelId, queryModelId);
 		if (vectors.isEmpty())
 			return List.of();
 		if (query.length != dimensions)

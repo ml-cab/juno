@@ -13,12 +13,17 @@
 	<description>Retrieval in one JVM — keyword search (BM25), exact vector search, rank fusion and reranking
 		behind small interfaces</description>
 	<dependencies>
-		<!-- test scope: the engine that embeds and reranks in the research harness and the live checks -->
+		<!-- JunoPlayer, for the PlayerEmbedder and PlayerReranker adapters -->
 		<dependency>
 			<groupId>cab.ml</groupId>
 			<artifactId>juno-player</artifactId>
-			<scope>test</scope>
 		</dependency>
+		<!-- JunoPlayer's signatures name ChatMessage; juno-player's published pom does not bring tokenizer -->
+		<dependency>
+			<groupId>cab.ml</groupId>
+			<artifactId>tokenizer</artifactId>
+		</dependency>
+		<!-- test scope: the engine that embeds and reranks in the research harness and the live checks -->
 		<dependency>
 			<groupId>cab.ml</groupId>
 			<artifactId>coordinator</artifactId>
@@ -27,11 +32,6 @@
 		<dependency>
 			<groupId>cab.ml</groupId>
 			<artifactId>sampler</artifactId>
-			<scope>test</scope>
-		</dependency>
-		<dependency>
-			<groupId>cab.ml</groupId>
-			<artifactId>tokenizer</artifactId>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>
@@ -44,6 +44,19 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-javadoc-plugin</artifactId>
+			</plugin>
+			<!-- cab.ml:retrieval:tests: the index contracts, for every implementation to pass -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-jar-plugin</artifactId>
+				<version>3.4.2</version>
+				<executions>
+					<execution>
+						<goals>
+							<goal>test-jar</goal>
+						</goals>
+					</execution>
+				</executions>
 			</plugin>
 		</plugins>
 	</build>

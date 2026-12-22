@@ -1,5 +1,25 @@
 ## Status 
 
+**Session 175** - `Retriever`: keyword and vector search behind one call, automatic mode by default, `JunoPlayer` adapters
+
+- `Retriever` (`cab.ml:retrieval`): `add` embeds a passage as a document and indexes it both ways, `delete` removes it
+  from both, `search` builds the rankings of its `Mode`, fuses them by reciprocal rank, fuses a reranker's order in when
+  one is set, and returns the best hits. `RetrieverOptions`: candidates 20, hits 5, fusion constant 60, `Mode.AUTO`.
+- `Mode`: `VECTOR`, `KEYWORD`, `HYBRID`, and `AUTO`, the default: keyword search joins only for a query that holds an
+  identifier, so plain prose gets exactly the vector result.
+- `Embedder` (`embedQuery`, `embedDocument`, `embedRaw`) and `Reranker` interfaces; `PlayerEmbedder.of(SupportedModel,
+  JunoPlayer)` adds the store entry's query and document prefixes, `withPrefixes` and `raw` for other cases;
+  `PlayerReranker` over a reranker model. `Vectors` (`dot`, `unit`, `requireSameModel`); `Indexes`, the one place the
+  in-memory indexes are chosen.
+- A passage the embedding model refuses, or a query and passage pair over a reranker's input, is refused naming the
+  passage id; nothing of a refused passage is indexed, and no text is cut.
+- `cab.ml:retrieval:tests`: `KeywordIndexContract` and `VectorIndexContract`, the contract every index implementation
+  passes. Documentation: chapter 5.7 (Retrieval); 1.3, 2.6 and 13.9 updated.
+- Tests: `RetrieverTest` (modes, prefixes by role, AUTO against VECTOR and HYBRID, rerank and keep, delete, refusal,
+  options), `VectorsTest`, `PlayerEmbedderTest`, the two contracts on `Bm25Index` and `ExactVectorIndex`.
+
+---
+
 **Session 174** - New module `retrieval`: keyword search beside exact vector search, rank fusion, in one JVM
 
 - `cab.ml:retrieval` (in `juno-bom`): `KeywordIndex` and `VectorIndex` interfaces, both with `add`, `delete`, `search` and
