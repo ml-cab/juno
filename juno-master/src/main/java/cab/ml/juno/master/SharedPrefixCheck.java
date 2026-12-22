@@ -40,6 +40,7 @@ import cab.ml.juno.node.ForwardPassHandlerLoader;
 import cab.ml.juno.node.GpuContext;
 import cab.ml.juno.node.InferencePipeline;
 import cab.ml.juno.node.LlamaConfig;
+import cab.ml.juno.node.LoraTrainDevice;
 import cab.ml.juno.node.MatVec;
 import cab.ml.juno.sampler.Sampler;
 import cab.ml.juno.sampler.SamplingParams;
@@ -86,7 +87,7 @@ final class SharedPrefixCheck {
 			int window = gpu != null ? 1 : 32;
 			String stat = schedule(modelPath, cfg, tokenizer, backend, window, ServeScheduleOptions.Mode.STATIC);
 			String cont = schedule(modelPath, cfg, tokenizer, backend, window, ServeScheduleOptions.Mode.CONTINUOUS);
-			return "backend=" + (gpu != null ? "cuda" : "cpu") + " prefill_window=" + window + "; " + stat + "; " + cont;
+			return "backend=" + LoraTrainDevice.labelFor(backend) + " prefill_window=" + window + "; " + stat + "; " + cont;
 		} finally {
 			restore(ServeScheduleOptions.ENV, savedSchedule);
 			restore(SharedPrefixOptions.ENV, savedBudget);
