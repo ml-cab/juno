@@ -1,5 +1,18 @@
 ## Status 
 
+**Session 176** - The private RAG, ticket triage and adapter router showcases on `retrieval`; private RAG searches codes by keyword
+
+- Private RAG (chapter 14.6) retrieves through `Retriever` in the automatic mode: a question holding a code, flag or
+  name also runs keyword search, fused with the embedding order, before the reranker; other questions rank as before.
+  Its passages come from `retrieval`'s `Chunker`, and its own chunker, vector index and fusion are gone.
+- Ticket triage computes its centroids and cosines with `Vectors`, and the adapter router embeds through
+  `retrieval`'s `Embedder`; both behave as before.
+- Tests: private RAG's handbook bar is unchanged (answering section in the top 5 for all 14 questions, first for at
+  least 12); a new check over the handbook plus an IT page finds the section for three questions that hinge on a
+  code (top 5 for all, first for at least 2).
+
+---
+
 **Session 175** - `Retriever`: keyword and vector search behind one call, automatic mode by default, `JunoPlayer` adapters
 
 - `Retriever` (`cab.ml:retrieval`): `add` embeds a passage as a document and indexes it both ways, `delete` removes it
