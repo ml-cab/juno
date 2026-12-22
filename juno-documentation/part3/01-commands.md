@@ -19,6 +19,7 @@ Unified stand-alone launchers sit at the project root: `./juno` on Linux/macOS,
 | `quantize` | Write a quantized copy of an F32, F16 or BF16 GGUF in one of the formats Juno reads back (Q8_0, Q6_K, Q5_1, Q5_K, Q5_0, Q4_1, Q4_K, Q4_0, Q3_K, Q2_K); see [quantize](#quantize-command) below |
 | `lora-import` | Convert a GGUF LoRA adapter into a Juno `.lora` v2 checkpoint usable with `--lora-play`; see [Chapter 3.5](#ch-3-5) |
 | `gguf-info` | Print a GGUF's metadata and tensor layout (name, shape, quantization type) as plain text; see [Chapter 3.9](#ch-3-9) |
+| `ret-eval` | Score retrieval modes (vector, keyword, hybrid, automatic, optionally with a reranker) on a folder of documents and question sets of known answer; writes `report.html`, `report.txt`, `report.tsv`; see [Chapter 5.7](#ch-5-7) |
 | `health` | Standalone health-monitor HTTP server (no model); see [Chapter 3.10](#ch-3-10) |
 | `test` | 12 automated real-model checks (6 on an embedding model); exits 0 if all pass, 1 if any fail; see [Chapter 3.7](#ch-3-7) |
 

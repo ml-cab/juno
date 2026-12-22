@@ -45,6 +45,16 @@
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-javadoc-plugin</artifactId>
 			</plugin>
+			<!-- model-backed tests (*LiveTest) run only with -Plive -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<excludes>
+						<exclude>**/*LiveTest.java</exclude>
+					</excludes>
+				</configuration>
+			</plugin>
 			<!-- cab.ml:retrieval:tests: the index contracts, for every implementation to pass -->
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
@@ -60,4 +70,25 @@
 			</plugin>
 		</plugins>
 	</build>
+	<profiles>
+		<!-- mvn test -pl retrieval -Plive: the adapters on the model store's models -->
+		<profile>
+			<id>live</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-surefire-plugin</artifactId>
+						<configuration>
+							<excludes combine.self="override" />
+							<includes>
+								<include>**/*LiveTest.java</include>
+							</includes>
+							<argLine>--add-modules jdk.incubator.vector --enable-native-access=ALL-UNNAMED</argLine>
+						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 </project>

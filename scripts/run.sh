@@ -1406,6 +1406,26 @@ cmd_gguf_info() {
   "$JAVA" -cp "$juno_player_jar" cab.ml.juno.player.GgufInfoMain "$model" ${mmproj:+"$mmproj"}
 }
 
+# ret-eval — score retrieval modes on your documents with questions of known answer
+#            (RetrievalEvalMain in the retrieval module; it parses its own flags)
+# ---------------------------------------------------------------------------
+cmd_ret_eval() {
+  shopt -s nullglob
+  local candidates=( "$JUNO_PLAYER_JAR" "$DIR/juno-player/target/"juno-player-*-shaded.jar )
+  local retrieval_candidates=( "$DIR/retrieval/target/retrieval-${JUNO_VERSION}.jar" "$DIR/retrieval/target/"retrieval-*.jar )
+  shopt -u nullglob
+  local juno_player_jar="" retrieval_jar=""
+  for f in "${candidates[@]}"; do [[ -f "$f" ]] && { juno_player_jar="$f"; break; }; done
+  for f in "${retrieval_candidates[@]}"; do
+    case "$f" in *-tests.jar|*-sources.jar|*-javadoc.jar) continue ;; esac
+    [[ -f "$f" ]] && { retrieval_jar="$f"; break; }
+  done
+  [[ -n "$juno_player_jar" ]] || err "juno-player jar not found — build first with: mvn clean package -DskipTests"
+  [[ -n "$retrieval_jar" ]] || err "retrieval jar not found — build first with: mvn clean package -DskipTests"
+
+  "$JAVA" "${JVM_BASE[@]}" -cp "$juno_player_jar:$retrieval_jar" cab.ml.juno.retrieval.eval.RetrievalEvalMain "$@"
+}
+
 # ── Health server ─────────────────────────────────────────────────────────────
 # health — standalone health-monitor HTTP server (no model required)
 # Accepts node health probes via POST /health/probe and exposes a cluster
@@ -1505,6 +1525,9 @@ usage() {
   echo ""
   echo -e "  ${GREEN}$0 gguf-info${NC} --model-path PATH   dump a GGUF's full metadata + tensor layout"
   echo    "  $0 gguf-info model.gguf mmproj.gguf   positional args also work"
+  echo ""
+  echo -e "  ${GREEN}$0 ret-eval${NC} --docs DIR --questions FILE   score retrieval modes, write report.html"
+  echo    "  $0 ret-eval --help                 all ret-eval flags and the question format"
   echo ""
   echo -e "  ${GREEN}$0 lora-import${NC} --gguf FILE --out x.lora   convert a GGUF LoRA adapter to .lora v2"
   echo    "  $0 lora-import --help              all lora-import flags"
@@ -1794,6 +1817,7 @@ case "$CMD" in
   quantize)     cmd_quantize     "$@" ;;
   lora-import)  cmd_lora_import  "$@" ;;
   gguf-info)    cmd_gguf_info    "$@" ;;
+  ret-eval)     cmd_ret_eval     "$@" ;;
   test)         cmd_test         "$@" ;;
   health)       cmd_health       "$@" ;;
   cluster)      cmd_cluster      "$@" ;;

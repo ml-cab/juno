@@ -82,6 +82,48 @@ limit for the model, and lower it if a passage is refused.
 model and refuses a query of another. Another implementation proves itself with the contract tests shipped as
 `cab.ml:retrieval:tests` (`KeywordIndexContract`, `VectorIndexContract`).
 
+## Measure on your own data
+
+Which mode, and whether a reranker helps, depends on the corpus, the questions and the embedding model. The
+`cab.ml.juno.retrieval.eval` package answers that on your own data. Write questions with known answers, one per line
+with three tab-separated fields: the question, the files that answer it (separated by `|`), and a phrase of the
+answering passage:
+
+```text
+What does ERR_4021 mean?	errors.md	ERR_4021 means
+How do I get my money back?	billing.md|faq.md	refund within 30 days
+```
+
+Then score the modes and write the report:
+
+```java
+List<Passage> passages = Fitting.fit(corpus, embedder::embedDocument).passages();
+Report report = Evaluation.builder(embedder, passages)
+        .set("support", QuestionSets.readTsv(Path.of("questions.tsv")))
+        .arm(Mode.VECTOR, false).arm(Mode.HYBRID, false).arm(Mode.AUTO, false)
+        .build().run();
+HtmlReport.write(report, Path.of("retrieval-report.html"));
+```
+
+From the console, with no code:
+
+```bash
+./juno ret-eval --docs docs/ --questions questions.tsv --model nomic-embed-text-v1.5 --reranker bge-reranker-base
+```
+
+`ret-eval --help` lists every flag; `--validate` checks the questions without loading a model; the report goes to
+`ret-eval/` (`--out` moves it). The answering files in the question sets are paths under `--docs`.
+
+`validate()` lists the questions no passage answers, before anything is embedded. `Fitting.fit` halves the passages a
+model refuses until they fit; run it with the strictest model of a comparison, so every model sees the same passages.
+Each arm searches through a `Retriever` over the same indexes, so the figures are the ones the application will get.
+The report gives top-1, top-5 and mean reciprocal rank per question set and arm, and the rank of every question.
+`toText()` and `toTsv()` give the same as text; the HTML file is self-contained, with no script and no external
+resource, so it can be passed on as it is.
+
+Freeze the questions before the first run, and keep a second set for any change you tune on the first: a setting
+chosen on a question set and scored on the same set says little about the next question.
+
 ## See also
 
 - [Chapter 5.5 -- Embeddings API](#ch-5-5)

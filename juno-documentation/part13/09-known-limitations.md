@@ -54,7 +54,7 @@ applies; nothing here is silently ignored. Chapters that describe the feature li
 - **A passage over the embedding model's input**, or a query and passage pair over the reranker's, is refused with
   the passage id, never cut.
 - **The automatic mode's identifier check** counts a hyphenated name without digits (`nomic-embed-text`) as prose.
-- **No REST endpoint or console command**: retrieval is a Java API only.
+- **No REST endpoint**: retrieval is a Java API, and the console scores it with `ret-eval` ([Chapter 3.1](#ch-3-1)).
 
 ## KV cache and context
 

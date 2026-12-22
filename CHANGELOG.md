@@ -1,5 +1,24 @@
 ## Status 
 
+**Session 177** - Measure retrieval on your own documents: the `eval` package, `./juno ret-eval` and an HTML report
+
+- `cab.ml.juno.retrieval.eval`: `QuestionSets` reads questions of known answer (question, answering files, a phrase of
+  the answer; tab-separated), `Evaluation` scores each mode, with or without a reranker, through a `Retriever` over
+  indexes built once, `Report` gives top-1, top-5, mean reciprocal rank and every rank, and `HtmlReport` writes one
+  self-contained file (no script, no external resource). `Fitting` and `fitWhileIndexing` split passages a model
+  refuses, each part embedded once.
+- `./juno ret-eval --docs DIR --questions FILE` (and `juno.bat ret-eval`): the same from the console, with `--model`,
+  `--reranker`, `--modes`, `--candidates`, `--words`, `--out` and `--validate` (the questions checked, no model loaded);
+  exit codes 0, 1 and 2. Files under folders starting with `_` or `.` (`_build`, `.git`) are not read, and the counts
+  of files read and skipped are printed. Chapters 3.1, 5.7 and 13.9; release notes.
+- Tests: `QuestionSetsTest`, `FittingTest`, `EvaluationTest` (hand-computed ranks, arms, fitting while indexing),
+  `HtmlReportTest` (well-formed, escaped, nothing fetched), `RetrievalEvalMainTest` (flags, refusals, skipped folders);
+  `RetrievalLiveTest` with `mvn test -pl retrieval -Plive` on the store models (prefixes, unit length, the automatic
+  mode, a reranker refusal naming the passage). The same text embedded twice can differ in the last bits (the encoder
+  sums in parallel): the live test compares vectors by cosine.
+
+---
+
 **Session 176** - The private RAG, ticket triage and adapter router showcases on `retrieval`; private RAG searches codes by keyword
 
 - Private RAG (chapter 14.6) retrieves through `Retriever` in the automatic mode: a question holding a code, flag or

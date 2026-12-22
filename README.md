@@ -52,6 +52,9 @@ Features:
   function calling ([Structured Output and Tools](https://ml.cab/juno-documentation/structured-output-and-tools/)); `POST /v1/embeddings`
   with unit-length vectors and `dimensions` ([Embeddings API](https://ml.cab/juno-documentation/embeddings-api/));
   `POST /v1/rerank` with cross-encoder rerankers ([Rerank API](https://ml.cab/juno-documentation/rerank-api/)).
+- **Retrieval:** `cab.ml:retrieval` searches documents in the JVM by keyword and by vector, fused by rank, with a
+  reranker and an automatic mode for questions that hold identifiers; `./juno ret-eval` scores the modes on your own
+  documents and writes an HTML report ([Retrieval](https://ml.cab/juno-documentation/retrieval/)).
 - **Models:** GGUF-embedded chat templates, `--hf` downloads from the Hugging Face Hub, `gguf-info`,
   pre-tokenizer splits; Qwen2/Qwen2.5 and Qwen3 fully supported; embedding models (`bert`: bge-small,
   all-MiniLM; `nomic-bert`: nomic-embed-text) and ten rerankers in six families (bge, jina, Qwen3-Reranker,

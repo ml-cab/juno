@@ -15,111 +15,150 @@
  */
 package cab.ml.juno.retrieval.research;
 
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Stream;
 
 import cab.ml.juno.player.JunoPlayer;
-import cab.ml.juno.player.RerankModel;
 import cab.ml.juno.player.models.ModelStore;
 import cab.ml.juno.player.models.SupportedModel;
-import cab.ml.juno.retrieval.Bm25Index;
 import cab.ml.juno.retrieval.Chunker;
-import cab.ml.juno.retrieval.ExactVectorIndex;
-import cab.ml.juno.retrieval.Fusion;
 import cab.ml.juno.retrieval.Hit;
+import cab.ml.juno.retrieval.Mode;
 import cab.ml.juno.retrieval.Passage;
-import cab.ml.juno.retrieval.QueryShape;
+import cab.ml.juno.retrieval.PlayerEmbedder;
+import cab.ml.juno.retrieval.PlayerReranker;
+import cab.ml.juno.retrieval.eval.Evaluation;
+import cab.ml.juno.retrieval.eval.Fitting;
+import cab.ml.juno.retrieval.eval.HtmlReport;
+import cab.ml.juno.retrieval.eval.Question;
+import cab.ml.juno.retrieval.eval.QuestionSets;
+import cab.ml.juno.retrieval.eval.Report;
 
 /**
  * Measures keyword search, vector search and their fusion on Juno's own documentation, with two frozen question sets:
- * plain prose, and questions whose answer hinges on an exact identifier. Not a test: run it on purpose.
+ * plain prose, and questions whose answer hinges on an exact identifier. Not a test: run it on purpose. A thin caller of
+ * {@link Evaluation}: it writes {@code eval-<model>.txt}, {@code .tsv} and {@code .html} per embedding model.
  *
  * <pre>
- * java ... RetrievalResearch &lt;documentation dir&gt; &lt;output dir&gt; [rerank]
+ * java ... RetrievalResearch &lt;documentation dir&gt; &lt;output dir&gt; [validate | rerank]
  * </pre>
  *
- * Arms: V vector, K keyword (BM25), H fusion of both (RRF, k 60), A automatic (H when the query holds an identifier,
- * else V). With {@code rerank}, only A is scored, plain and with its candidates reranked by {@code bge-reranker-base}, fused with
- * A's order, as the private RAG showcase does.
+ * Without an option: arms VECTOR, KEYWORD, HYBRID and AUTO. With {@code rerank}: AUTO, plain and with
+ * {@code bge-reranker-base}'s order fused in. With {@code validate}: only the check that every question has an answering
+ * passage, no model loaded.
  */
 public final class RetrievalResearch {
 
 	static final String[] MODELS = { "all-minilm-l6-v2", "nomic-embed-text-v1.5" };
 	static final String RERANKER = "bge-reranker-base";
-	static final int CANDIDATES = 20;
-	static final int RRF_K = 60;
 	/** Words per passage: 200 gave a 564-token passage, over all-minilm-l6-v2's 512; 150 keeps both models in range. */
 	static final int WORDS = 150;
-
-	record Question(String text, List<String> files, String marker) {
-		boolean answers(Passage p) {
-			return files.contains(p.source()) && p.text().contains(marker);
-		}
-	}
 
 	public static void main(String[] args) throws Exception {
 		Path docs = Path.of(args[0]);
 		Path out = Path.of(args[1]);
-		boolean rerank = args.length > 2 && args[2].equals("rerank");
-		boolean validateOnly = args.length > 2 && args[2].equals("validate");
+		String option = args.length > 2 ? args[2] : "";
 		Files.createDirectories(out);
 		List<Passage> corpus = corpus(docs);
 		Map<String, List<Question>> sets = new LinkedHashMap<>();
 		sets.put("prose", questions("prose.tsv"));
 		sets.put("identifiers", questions("identifiers.tsv"));
-		try (PrintStream report = new PrintStream(Files.newOutputStream(out.resolve(rerank ? "report-rerank.txt" : "report.txt")),
-				true, StandardCharsets.UTF_8)) {
-			Tee log = new Tee(report);
-			log.println("corpus: " + corpus.size() + " passages from " + docs);
-			validate(corpus, sets, log);
-			if (validateOnly)
-				return;
-			ModelStore store = ModelStore.open();
+		List<String> notes = new ArrayList<>();
+		notes.add(corpus.size() + " passages of at most " + WORDS + " words from " + docs.getFileName());
+
+		if (option.equals("validate")) {
+			List<Question> missing = builder(NO_MODEL, corpus, sets, notes, null).arm(Mode.VECTOR, false).build().validate();
+			System.out.println(missing.isEmpty() ? "every question has an answering passage" : "no answer: " + missing);
+			if (!missing.isEmpty())
+				throw new IllegalStateException(missing.size() + " question(s) have no answering passage");
+			return;
+		}
+		ModelStore store = ModelStore.open();
+		{
 			// one corpus for every arm and model: passages the strictest model refuses are halved until they fit
 			SupportedModel strictest = store.catalog().byId(MODELS[0]);
 			try (JunoPlayer fit = JunoPlayer.builder(store.ensure(strictest, System.out)).build()) {
-				int before = corpus.size();
-				String prefix = strictest.documentPrefix() == null ? "" : strictest.documentPrefix();
-				corpus = fit(text -> fit.embed(prefix + text), corpus);
-				log.println("fitted to " + MODELS[0] + ": " + before + " -> " + corpus.size() + " passages");
+				PlayerEmbedder e = PlayerEmbedder.of(strictest, fit);
+				Fitting.Result r = Fitting.fit(corpus, e::embedDocument);
+				corpus = r.passages();
+				notes.add("fitted to " + MODELS[0] + ": " + r.before() + " -> " + r.after() + " passages");
 			}
-			JunoPlayer reranker = rerank ? JunoPlayer.builder(store.ensure(store.catalog().byId(RERANKER), System.out)).build() : null;
-			if (reranker != null) {
-				// the reranker reads query and passage together: fit every passage beside the longest question
-				String longest = sets.values().stream().flatMap(List::stream).map(Question::text)
-						.max(java.util.Comparator.comparingInt(String::length)).orElseThrow();
-				int before = corpus.size();
-				corpus = fit(text -> reranker.rerank(longest, List.of(text)), corpus);
-				log.println("fitted to " + RERANKER + " beside the longest question: " + before + " -> " + corpus.size() + " passages");
-			}
-			validate(corpus, sets, log);
-			Bm25Index keyword = new Bm25Index();
-			corpus.forEach(keyword::add);
-			for (String modelId : MODELS) {
-				SupportedModel entry = store.catalog().byId(modelId);
-				try (JunoPlayer player = JunoPlayer.builder(store.ensure(entry, System.out)).build()) {
-					String q = entry.queryPrefix() == null ? "" : entry.queryPrefix();
-					String d = entry.documentPrefix() == null ? "" : entry.documentPrefix();
-					ExactVectorIndex vectors = vectors(player, corpus, d, out.resolve(modelId + ".vec"));
-					for (Map.Entry<String, List<Question>> set : sets.entrySet())
-						score(log, modelId, set.getKey(), set.getValue(), keyword, vectors, player, q, reranker);
-				}
-			}
-			if (reranker != null)
-				reranker.close();
 		}
+		JunoPlayer reranker = option.equals("rerank")
+				? JunoPlayer.builder(store.ensure(store.catalog().byId(RERANKER), System.out)).build()
+				: null;
+		if (reranker != null) {
+			// the reranker reads query and passage together: fit every passage beside the longest question
+			PlayerReranker rr = PlayerReranker.of(reranker);
+			String longest = sets.values().stream().flatMap(List::stream).map(Question::text)
+					.max(java.util.Comparator.comparingInt(String::length)).orElseThrow();
+			Fitting.Result r = Fitting.fit(corpus, t -> rr.rerank(longest, List.of(new Hit(new Passage("fit", "", t), 0))));
+			corpus = r.passages();
+			notes.add("fitted to " + RERANKER + " beside the longest question: " + r.before() + " -> " + r.after());
+		}
+
+		for (String modelId : MODELS) {
+			SupportedModel entry = store.catalog().byId(modelId);
+			try (JunoPlayer player = JunoPlayer.builder(store.ensure(entry, System.out)).build()) {
+				Evaluation.Builder b = builder(PlayerEmbedder.of(entry, player), corpus, sets, notes,
+						reranker == null ? null : PlayerReranker.of(reranker));
+				if (reranker == null)
+					b.arm(Mode.VECTOR, false).arm(Mode.KEYWORD, false).arm(Mode.HYBRID, false).arm(Mode.AUTO, false);
+				else
+					b.arm(Mode.AUTO, false).arm(Mode.AUTO, true).note("reranker", RERANKER);
+				long t = System.nanoTime();
+				Report r = b.build().run();
+				System.out.printf("%s: %.1f s%n", modelId, (System.nanoTime() - t) / 1e9);
+				String name = "eval-" + modelId + (reranker == null ? "" : "-rerank");
+				Files.writeString(out.resolve(name + ".txt"), r.toText());
+				Files.writeString(out.resolve(name + ".tsv"), r.toTsv());
+				HtmlReport.write(r, out.resolve(name + ".html"));
+				System.out.println(r.toText());
+			}
+		}
+		if (reranker != null)
+			reranker.close();
+	}
+
+	/** For the validate option: validation reads passages and questions only, it never embeds. */
+	static final cab.ml.juno.retrieval.Embedder NO_MODEL = new cab.ml.juno.retrieval.Embedder() {
+		@Override
+		public String modelId() {
+			return "none";
+		}
+
+		@Override
+		public float[] embedQuery(String text) {
+			throw new UnsupportedOperationException("validate embeds nothing");
+		}
+
+		@Override
+		public float[] embedDocument(String text) {
+			throw new UnsupportedOperationException("validate embeds nothing");
+		}
+
+		@Override
+		public float[] embedRaw(String text) {
+			throw new UnsupportedOperationException("validate embeds nothing");
+		}
+	};
+
+	static Evaluation.Builder builder(cab.ml.juno.retrieval.Embedder embedder, List<Passage> corpus,
+			Map<String, List<Question>> sets, List<String> notes, PlayerReranker reranker) {
+		Evaluation.Builder b = Evaluation.builder(embedder, corpus).title("Retrieval on Juno's documentation");
+		sets.forEach(b::set);
+		for (int i = 0; i < notes.size(); i++)
+			b.note(i == 0 ? "corpus" : "fitting " + i, notes.get(i));
+		if (reranker != null)
+			b.reranker(reranker);
+		return b;
 	}
 
 	static List<Passage> corpus(Path docs) throws IOException {
@@ -142,150 +181,9 @@ public final class RetrievalResearch {
 		return out;
 	}
 
-	/** Each passage the check refuses (over a model's input length) is split in two by words, until every part fits. */
-	static List<Passage> fit(java.util.function.Consumer<String> check, List<Passage> corpus) {
-		List<Passage> out = new ArrayList<>(corpus.size());
-		for (Passage p : corpus)
-			fitOne(check, p, out);
-		return out;
-	}
-
-	private static void fitOne(java.util.function.Consumer<String> check, Passage p, List<Passage> out) {
-		try {
-			check.accept(p.text());
-			out.add(p);
-		} catch (IllegalArgumentException tooLong) {
-			String[] w = p.text().split("\\s+");
-			if (w.length < 2)
-				throw tooLong;
-			int half = w.length / 2;
-			fitOne(check, new Passage(p.id() + "~1", p.source(), String.join(" ", java.util.Arrays.copyOfRange(w, 0, half))), out);
-			fitOne(check, new Passage(p.id() + "~2", p.source(), String.join(" ", java.util.Arrays.copyOfRange(w, half, w.length))), out);
-		}
-	}
-
 	static List<Question> questions(String name) throws IOException {
-		List<Question> out = new ArrayList<>();
 		try (InputStream in = RetrievalResearch.class.getResourceAsStream("/research/" + name)) {
-			for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
-				if (line.isBlank())
-					continue;
-				String[] f = line.split("\t");
-				out.add(new Question(f[0], List.of(f[1].split("\\|")), f[2]));
-			}
-		}
-		return out;
-	}
-
-	/** Every question needs at least one answering passage; the counts show how specific each marker is. */
-	static void validate(List<Passage> corpus, Map<String, List<Question>> sets, Tee log) {
-		int missing = 0;
-		for (Map.Entry<String, List<Question>> set : sets.entrySet())
-			for (Question q : set.getValue()) {
-				long n = corpus.stream().filter(q::answers).count();
-				log.println(String.format(Locale.ROOT, "  %-11s %3d answering  %s", set.getKey(), n, q.text()));
-				missing += n == 0 ? 1 : 0;
-			}
-		if (missing > 0)
-			throw new IllegalStateException(missing + " question(s) have no answering passage");
-	}
-
-	static ExactVectorIndex vectors(JunoPlayer player, List<Passage> corpus, String prefix, Path cache) throws IOException {
-		long key = 1125899906842597L;
-		for (Passage p : corpus)
-			key = 31 * key + (prefix + p.id() + p.text()).hashCode();
-		List<float[]> vs = null;
-		if (Files.exists(cache))
-			try (DataInputStream in = new DataInputStream(Files.newInputStream(cache))) {
-				if (in.readLong() == key && in.readInt() == corpus.size()) {
-					int dims = in.readInt();
-					vs = new ArrayList<>(corpus.size());
-					for (int i = 0; i < corpus.size(); i++) {
-						float[] v = new float[dims];
-						for (int j = 0; j < dims; j++)
-							v[j] = in.readFloat();
-						vs.add(v);
-					}
-				}
-			}
-		if (vs == null) {
-			long t = System.nanoTime();
-			vs = new ArrayList<>(corpus.size());
-			for (Passage p : corpus)
-				vs.add(player.embed(prefix + p.text()));
-			System.out.printf(Locale.ROOT, "embedded %d passages with %s in %.1f s%n", corpus.size(), player.modelId(),
-					(System.nanoTime() - t) / 1e9);
-			try (DataOutputStream o = new DataOutputStream(Files.newOutputStream(cache))) {
-				o.writeLong(key);
-				o.writeInt(corpus.size());
-				o.writeInt(vs.get(0).length);
-				for (float[] v : vs)
-					for (float x : v)
-						o.writeFloat(x);
-			}
-		}
-		ExactVectorIndex index = new ExactVectorIndex(player.modelId());
-		for (int i = 0; i < corpus.size(); i++)
-			index.add(corpus.get(i), vs.get(i));
-		return index;
-	}
-
-	static void score(Tee log, String modelId, String set, List<Question> questions, Bm25Index keyword,
-			ExactVectorIndex vectors, JunoPlayer player, String queryPrefix, JunoPlayer reranker) {
-		// with a reranker, only the chosen default (A) is scored, plain and reranked (the winner only)
-		String[] arms = reranker == null ? new String[] { "V", "K", "H", "A" } : new String[] { "A", "A+R" };
-		int[][] ranks = new int[arms.length][questions.size()];
-		for (int i = 0; i < questions.size(); i++) {
-			Question q = questions.get(i);
-			List<Hit> v = vectors.search(player.modelId(), player.embed(queryPrefix + q.text()), CANDIDATES);
-			List<Hit> k = keyword.search(q.text(), CANDIDATES);
-			List<Hit> h = Fusion.rrf(RRF_K, List.of(v, k), CANDIDATES);
-			List<Hit> a = QueryShape.hasIdentifier(q.text()) ? h : v;
-			List<List<Hit>> lists = reranker == null ? List.of(v, k, h, a) : List.of(a, reranked(reranker, q.text(), a));
-			for (int j = 0; j < arms.length; j++)
-				ranks[j][i] = rank(q, lists.get(j));
-		}
-		log.println(String.format(Locale.ROOT, "%n%s, %s%s (%d questions; rank of the first answering passage, 0 = not in %d)",
-				modelId, set, reranker == null ? "" : ", reranked", questions.size(), CANDIDATES));
-		log.println(String.format(Locale.ROOT, "  %-4s %6s %6s %6s   %s", "arm", "top-1", "top-5", "MRR", "ranks"));
-		for (int j = 0; j < arms.length; j++) {
-			int top1 = 0, top5 = 0;
-			double mrr = 0;
-			StringBuilder rs = new StringBuilder();
-			for (int r : ranks[j]) {
-				top1 += r == 1 ? 1 : 0;
-				top5 += r >= 1 && r <= 5 ? 1 : 0;
-				mrr += r == 0 ? 0 : 1.0 / r;
-				rs.append(r == 0 ? "-" : String.valueOf(r)).append(' ');
-			}
-			log.println(String.format(Locale.ROOT, "  %-4s %3d/%-2d %3d/%-2d %6.3f   %s", arms[j], top1, questions.size(), top5,
-					questions.size(), mrr / questions.size(), rs.toString().strip()));
-		}
-	}
-
-	/** The reranker's order fused with the arm's order (RRF), as the private RAG showcase ranks. */
-	static List<Hit> reranked(JunoPlayer reranker, String query, List<Hit> candidates) {
-		if (candidates.isEmpty())
-			return candidates;
-		List<RerankModel.Ranked> ranked = reranker.rerank(query, candidates.stream().map(h -> h.passage().text()).toList());
-		List<Hit> byReranker = new ArrayList<>();
-		for (RerankModel.Ranked r : ranked)
-			byReranker.add(new Hit(candidates.get(r.index()).passage(), r.score()));
-		return Fusion.rrf(RRF_K, List.of(candidates, byReranker), CANDIDATES);
-	}
-
-	static int rank(Question q, List<Hit> hits) {
-		for (int i = 0; i < hits.size(); i++)
-			if (q.answers(hits.get(i).passage()))
-				return i + 1;
-		return 0;
-	}
-
-	/** Prints to the console and the report. */
-	record Tee(PrintStream file) {
-		void println(String s) {
-			System.out.println(s);
-			file.println(s);
+			return QuestionSets.readTsv(in, name);
 		}
 	}
 }
