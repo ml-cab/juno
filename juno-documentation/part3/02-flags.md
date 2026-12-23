@@ -98,11 +98,11 @@ All four GPU switches are explained, with what each one does on each model famil
 | `--lora-init` | `kaiming-uniform` | `kaiming-uniform` or `legacy-normal` |
 | `--lora-lr F` | `1e-4` | Peak / base AdamW learning rate |
 | `--lora-max-iters N` | `50` | Max training passes per `/train`, `/train-qa`, or `/train-file-qa` (safety cap) |
-| `--lora-loss-target-text F` | `1.8` | Stop `/train` when loss is at or below F |
-| `--lora-loss-target-qa F` | `1.2` | Stop `/train-qa` / `/train-file-qa` when loss is at or below F |
+| `--lora-loss-target-text F` | `1.8` | Stop `/train` when the mean loss of a pass is at or below F |
+| `--lora-loss-target-qa F` | `0.5` | Stop `/train-qa` / `/train-file-qa` when the mean loss of a pass is at or below F |
 | `--lora-steps N` | (none) | Alias for `--lora-max-iters` (`/train` cap) |
 | `--lora-steps-qa N` | `50` | Max passes for `/train-qa` / `/train-file-qa` |
-| `--lora-early-stop F` | `0.25` | Overfit guard: stop when loss is below F (set 0 to disable) |
+| `--lora-early-stop F` | `0.25` | Overfit guard: stop when the mean loss of a pass is below F (set 0 to disable) |
 | `--lora-targets SPEC` | `qv` | `qv`, `all` / `all-linear`, or comma-separated keys (`wq,wk,wv,wo,wgate,wup,wdown`) |
 | `--lora-gradient-accumulation N` | `1` | Chunks accumulated per optimizer update (token-weighted) |
 | `--lora-max-grad-norm F` | `1.0` | Global L2 clip after token normalization; `0` disables clipping |

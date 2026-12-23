@@ -3,10 +3,13 @@ package cab.ml.juno.tokenizer;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.lang.reflect.InvocationTargetException;
+import java.io.IOException;
 import java.lang.reflect.Method;
+import java.nio.file.Path;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Unit tests for {@link GgufTokenizer}'s special-token recognition logic,
@@ -162,5 +165,34 @@ class GgufTokenizerAtomicSpecialPieceTest {
         // ChatTemplate.gemma() and ChatTrainingFormats embed these literally too.
         assertThat(atomicSpecialPiece("<start_of_turn>")).isFalse();
         assertThat(atomicSpecialPiece("<end_of_turn>")).isFalse();
+    }
+
+    @Test
+    @DisplayName("encode: an unknown piece (type 2) written in a text is one token, as a control piece is")
+    void encode_unknownPiece_isCutOutWhole(@TempDir Path dir) throws IOException {
+        VocabularyFile file = new VocabularyFile().string("tokenizer.ggml.model", "llama")
+                .strings("tokenizer.ggml.tokens", "<unk>", "\u2581", "a", "b", "<", "u", "n", "k", ">")
+                .ints("tokenizer.ggml.token_type", 2, 1, 1, 1, 1, 1, 1, 1, 1)
+                .floats("tokenizer.ggml.scores", 0, -1, -2, -3, -4, -5, -6, -7, -8)
+                .flag("tokenizer.ggml.add_bos_token", false);
+
+        assertThat(file.load(dir).encode("a<unk>b")).containsExactly(1, 2, 0, 1, 3);
+    }
+
+    @Test
+    @DisplayName("encode: a control piece (type 3) is one token whatever it looks like, a chat-boundary piece is not")
+    void encode_controlPiece_isCutOutByItsType(@TempDir Path dir) throws IOException {
+        VocabularyFile file = new VocabularyFile().string("tokenizer.ggml.model", "llama")
+                .strings("tokenizer.ggml.tokens", "<unk>", "\u2581", "a", "b", "[X]", "[Y]", "</s>", "[", "]", "X", "Y", "<",
+                        "/", "s", ">")
+                .ints("tokenizer.ggml.token_type", 2, 1, 1, 1, 3, 4, 3, 1, 1, 1, 1, 1, 1, 1, 1)
+                .floats("tokenizer.ggml.scores", 0, -1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11, -12, -13, -14)
+                .flag("tokenizer.ggml.add_bos_token", false);
+        GgufTokenizer tokenizer = file.load(dir);
+
+        assertThat(tokenizer.encode("a[X]b")).containsExactly(1, 2, 4, 1, 3);
+        // an added piece (type 4) is not control: the look still decides
+        assertThat(tokenizer.encode("a[Y]b")).containsExactly(1, 2, 7, 10, 8, 3);
+        assertThat(tokenizer.encode("a</s>b")).containsExactly(1, 2, 11, 12, 13, 14, 3);
     }
 }

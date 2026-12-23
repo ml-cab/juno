@@ -34,7 +34,7 @@ public final class LoraCliOptions {
 	public int maxIters = 50;
 	public int maxItersQa = 50;
 	public float lossTargetText = 1.8f;
-	public float lossTargetQa = 1.2f;
+	public float lossTargetQa = 0.5f;
 	public float earlyStop = 0.25f;
 	public String targets = "qv";
 	public int gradientAccumulation = 1;

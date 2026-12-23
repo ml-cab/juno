@@ -3,8 +3,8 @@
 
 **Gradient accumulation.** Gradients are summed over `--lora-gradient-accumulation` chunks,
 divided by total prediction tokens, then clipped globally by L2 norm before the optimizer step.
-Reported loss is token-weighted across all chunks in the accumulation group, not the last
-chunk's mean.
+The reported loss is the mean over every scored token of a pass, across all its accumulation
+groups. It is the value compared with the loss targets and the overfit guard below.
 
 **Truncated BPTT.** The backward window is `--lora-chunk-tokens` (default **32** for
 reproducibility with historical runs; recommend **128** for `/train-file`). Gradients do not
@@ -40,11 +40,11 @@ units as complete variants. Validation runs once per full pass. Best A/B weights
 snapshotted and restored on exit; the optimizer is reset after restoration. Stop triggers:
 target loss reached, patience exhausted, overfit guard, or max-iters cap.
 
-**Loss targets.** Training stops automatically when loss drops below the configured target:
+**Loss targets.** Training stops automatically when the mean loss of a pass is at or below the configured target:
 
 | Flag | Default | Applies to |
 |------|---------|-----------|
-| `--lora-loss-target-qa F` | `1.2` | `/train-qa`, `/train-file-qa` |
+| `--lora-loss-target-qa F` | `0.5` | `/train-qa`, `/train-file-qa` |
 | `--lora-loss-target-text F` | `1.8` | `/train`, `/train-file` |
 | `--lora-early-stop F` | `0.25` | all (overfit guard; set 0 to disable) |
 | `--lora-max-iters N` | `50` | all (hard cap per command) |
@@ -184,7 +184,7 @@ Training completions include the template turn-end token (`</s>`, `<|end|>`, `<|
 If a loaded checkpoint is already at the target, updates are skipped; run `/reset` before
 training a new fact on a stuck adapter.
 
-Loss guidance:
+Loss guidance (the default QA target, `0.5`, is where recall becomes reliable):
 - Below ~0.5: reliable recall
 - 0.5 to ~1.5: answer may be inconsistent
 - Above ~1.5: model likely not learning the fact yet
