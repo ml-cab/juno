@@ -1,6 +1,6 @@
 ## Status 
 
-**Session 174** - TinyLlama, Phi-2 and moondream2 files are tokenized as the models were trained; long prompts encode in milliseconds
+**Session 175** - TinyLlama, Phi-2 and moondream2 files are tokenized as the models were trained; long prompts encode in milliseconds
 
 - Corrected: a SentencePiece file whose merge scores are all zero merged the leftmost pair first, so it fed the model
   tokens it was not trained on. Most public TinyLlama 1.1B Chat GGUFs are such files. Juno now ranks their merges by
@@ -38,6 +38,16 @@
   prompts' ids: one LoRA training phrase changed with the correction. `PreTokenizerParityLiveTest` looks in the model
   directory, where it runs; it was skipped before. `LoraTrainingLoopTest` holds a pass's loss and its stop to the mean
   of the pass.
+
+---
+
+**Session 174** - `./juno test` names the backend its checks ran on
+
+- Corrected: checks 9, 10 and 12 of `./juno test` printed `backend=cpu` on a ROCm GPU, because the label only told
+  CUDA from everything else. It now names the backend the check ran on: `cuda`, `rocm` or `cpu` (#91).
+- Corrected: on ROCm, check 9 said its 2048-token leg was "not run on the CPU backend". That leg runs on CUDA only,
+  and the line now says so (chapter 3.7).
+- Tests: `ModelLiveRunnerIT` asserts the label against the backend in use; passes on ROCm.
 
 ---
 
