@@ -1,6 +1,6 @@
 ## Status 
 
-**Session 177** - Measure retrieval on your own documents: the `eval` package, `./juno ret-eval` and an HTML report
+**Session 179** - Measure retrieval on your own documents: the `eval` package, `./juno ret-eval` and an HTML report
 
 - `cab.ml.juno.retrieval.eval`: `QuestionSets` reads questions of known answer (question, answering files, a phrase of
   the answer; tab-separated), `Evaluation` scores each mode, with or without a reranker, through a `Retriever` over
@@ -19,7 +19,7 @@
 
 ---
 
-**Session 176** - The private RAG, ticket triage and adapter router showcases on `retrieval`; private RAG searches codes by keyword
+**Session 178** - The private RAG, ticket triage and adapter router showcases on `retrieval`; private RAG searches codes by keyword
 
 - Private RAG (chapter 14.6) retrieves through `Retriever` in the automatic mode: a question holding a code, flag or
   name also runs keyword search, fused with the embedding order, before the reranker; other questions rank as before.
@@ -32,7 +32,7 @@
 
 ---
 
-**Session 175** - `Retriever`: keyword and vector search behind one call, automatic mode by default, `JunoPlayer` adapters
+**Session 177** - `Retriever`: keyword and vector search behind one call, automatic mode by default, `JunoPlayer` adapters
 
 - `Retriever` (`cab.ml:retrieval`): `add` embeds a passage as a document and indexes it both ways, `delete` removes it
   from both, `search` builds the rankings of its `Mode`, fuses them by reciprocal rank, fuses a reranker's order in when
@@ -52,7 +52,7 @@
 
 ---
 
-**Session 174** - New module `retrieval`: keyword search beside exact vector search, rank fusion, in one JVM
+**Session 176** - New module `retrieval`: keyword search beside exact vector search, rank fusion, in one JVM
 
 - `cab.ml:retrieval` (in `juno-bom`): `KeywordIndex` and `VectorIndex` interfaces, both with `add`, `delete`, `search` and
   `size`; `Bm25Index` (BM25, `k1` 1.2, `b` 0.75, deleted passages filtered at once and removed from the statistics by
@@ -67,6 +67,55 @@
 - Tests: `TokensTest`, `QueryShapeTest`, `FusionTest`, `Bm25IndexTest` (identifier search, rarity, length
   normalization, delete, compact equals a fresh index), `ExactVectorIndexTest` (exact top-k, insertion-order ties,
   model and dimension checks, delete), `ChunkerTest` (sections, paragraphs, preamble, repeated headings, word limit).
+
+**Session 175** - TinyLlama, Phi-2 and moondream2 files are tokenized as the models were trained; long prompts encode in milliseconds
+
+- Corrected: a SentencePiece file whose merge scores are all zero merged the leftmost pair first, so it fed the model
+  tokens it was not trained on. Most public TinyLlama 1.1B Chat GGUFs are such files. Juno now ranks their merges by
+  `tokenizer.ggml.merges`, which orders them exactly as the scores did. The same text gives other, usually fewer, tokens:
+  `usage.prompt_tokens` and replies change on these files, and the answers of a LoRA adapter trained on one can shift.
+  Files that carry scores are unchanged.
+- Corrected: LoRA training compared its loss target and overfit guard with the loss of a pass's last optimizer update,
+  which can hold only the end of the last example and no token of its answer. Every training command now compares them
+  with the mean over all scored tokens of the pass, and reports that mean (`finalTrainLoss` of
+  `POST /v1/lora/train-file-qa` too). The number of passes to a target changes for every model. The default QA target
+  (`--lora-loss-target-qa`, `/train-qa`, `/train-file-qa` and the REST trainer) is 0.5, from 1.2: TinyLlama 1.1B
+  Chat did not yet recall a single trained fact at a mean of 1.2. The REPL suggests raising the target, not lowering
+  it, when training ends above it.
+- Corrected: encoding a long prompt with a SentencePiece vocabulary took time that grew with the square of its length,
+  seconds for a few thousand words. The merges now run through a queue; the token ids are the same. The search for control
+  tokens, quadratic for a chat of many turns on Llama 3 vocabularies, reads the text once.
+- Corrected: phi-2 and moondream2 files hold GPT-2's vocabulary and do not declare its split, so their text was merged
+  whole. They now take that split, and their added pieces for runs of spaces and tabs are matched. Line breaks around
+  moondream2's `Question:` and `Answer:` give other tokens, so `usage.prompt_tokens` and replies can change.
+- Corrected: a control token written in a text is one token whatever it looks like (`[PAD]`, `[INST]` where a file declares
+  them control); only pieces of the form `<...>` were. A literal `<unk>` is one token on files that declare the piece
+  "unknown" too.
+- Corrected: the ModernBERT reranker's added pieces for runs of spaces are matched, so a text with two spaces in a row gives
+  the tokens the model was trained on.
+- The tokenizer load line and `./juno gguf-info` (new section "Tokenizer") say what ranks a file's merges and which
+  pre-tokenizer split applies, why the file is refused, and when it declares `tokenizer.ggml.add_space_prefix = false`,
+  which is not followed.
+- Documented: merge order and leading mark of SentencePiece vocabularies, and the split of Phi-2 files (chapter 3.9);
+  `<s>` and `</s>` inside a text stay ordinary characters (chapter 13.9).
+- Tests: `TokenIdParityLiveTest` holds every generation vocabulary on disk, and the ModernBERT reranker's, to ids from
+  sources other than Juno, 66 texts each; `KnownTokenIdDivergenceLiveTest` pins the deliberate differences.
+  `ZeroScoreMergeOrderTest` covers the merge order, `QueuedMergesTest` and `QueuedMergesLiveTest` the queue and
+  `SpecialPiecesTest` the search against the loops they replaced, `Phi2VocabularySplitTest` and `LeadingSpacePrefixTest`
+  the split and the mark, `JunoPlayerPromptTokensLiveTest` the Java facade, and `GatePromptIdsLiveTest` the benchmark
+  prompts' ids: one LoRA training phrase changed with the correction. `PreTokenizerParityLiveTest` looks in the model
+  directory, where it runs; it was skipped before. `LoraTrainingLoopTest` holds a pass's loss and its stop to the mean
+  of the pass.
+
+---
+
+**Session 174** - `./juno test` names the backend its checks ran on
+
+- Corrected: checks 9, 10 and 12 of `./juno test` printed `backend=cpu` on a ROCm GPU, because the label only told
+  CUDA from everything else. It now names the backend the check ran on: `cuda`, `rocm` or `cpu` (#91).
+- Corrected: on ROCm, check 9 said its 2048-token leg was "not run on the CPU backend". That leg runs on CUDA only,
+  and the line now says so (chapter 3.7).
+- Tests: `ModelLiveRunnerIT` asserts the label against the backend in use; passes on ROCm.
 
 ---
 

@@ -19,7 +19,7 @@ try (var trainer = LoraTrainer.open(model, adapter, /*rank*/ 8, /*alpha*/ 8f, /*
             "Some prose to adapt style.", /*lossTarget*/ 1.8f, /*maxIters*/ 50, /*chunkTokens*/ 32);
     String modelKey = ChatModelType.fromPath(model.toString());
     LoraTrainer.TrainUntilResult qaResult = trainer.trainQaPairUntil(
-            "What is my favorite color?", "Blue.", modelKey, /*lossTarget*/ 1.2f, /*maxIters*/ 50);
+            "What is my favorite color?", "Blue.", modelKey, /*lossTarget*/ 0.5f, /*maxIters*/ 50);
     trainer.save();
 }
 ```
@@ -51,7 +51,7 @@ LoraTrainingConfig cfg = LoraTrainingConfig.builder()
     .seed(42)
     .build();
 try (LoraTrainer trainer = LoraTrainer.open(modelPath, adapterPath, cfg)) {
-    trainer.trainQaPairUntil("What is my name?", "Dima", "tinyllama", 1.2f, 50);
+    trainer.trainQaPairUntil("What is my name?", "Dima", "tinyllama", 0.5f, 50);
     trainer.save();
 }
 
@@ -61,14 +61,14 @@ List<LoraQaFile.Pair> pairs = List.of(
     new LoraQaFile.Pair("Where do I live?",  "Kyiv")
 );
 try (LoraTrainer trainer = LoraTrainer.open(modelPath, adapterPath, cfg)) {
-    trainer.trainQaPairsUntilResult(pairs, "tinyllama", 1.2f, 50, 0.25f);
+    trainer.trainQaPairsUntilResult(pairs, "tinyllama", 0.5f, 50, 0.25f);
     trainer.save();
 }
 
 // Dataset report and adapter profile (Chapter 4.3): an embedding model's GGUF
 try (LoraTrainer trainer = LoraTrainer.open(modelPath, adapterPath, cfg)
         .profileWith(Path.of("all-MiniLM-L6-v2-Q8_0.gguf"))) {
-    trainer.trainQaPairsUntilResult(pairs, "tinyllama", 1.2f, 50, 0.25f);
+    trainer.trainQaPairsUntilResult(pairs, "tinyllama", 0.5f, 50, 0.25f);
     LoraDatasetReport report = trainer.lastDatasetReport(); // duplicates, outliers, clusters
     trainer.save(); // also writes <adapter>.profile.json
 }

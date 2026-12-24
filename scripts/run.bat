@@ -728,7 +728,7 @@ if "%LORA_LR%"==""    set "LORA_LR=0.0001"
 if "%LORA_MAX_ITERS%"=="" if "%LORA_STEPS%"=="" ( set "LORA_MAX_ITERS=50" ) else ( set "LORA_MAX_ITERS=%LORA_STEPS%" )
 if "%LORA_MAX_ITERS_QA%"=="" if "%LORA_STEPS_QA%"=="" ( set "LORA_MAX_ITERS_QA=50" ) else ( set "LORA_MAX_ITERS_QA=%LORA_STEPS_QA%" )
 if "%LORA_LOSS_TARGET_TEXT%"=="" set "LORA_LOSS_TARGET_TEXT=1.8"
-if "%LORA_LOSS_TARGET_QA%"=="" set "LORA_LOSS_TARGET_QA=1.2"
+if "%LORA_LOSS_TARGET_QA%"=="" set "LORA_LOSS_TARGET_QA=0.5"
 if "%LORA_EARLY_STOP%"=="" set "LORA_EARLY_STOP=0.25"
 if "%LORA_TARGETS%"=="" set "LORA_TARGETS=qv"
 if "%LORA_GRADIENT_ACCUMULATION%"=="" set "LORA_GRADIENT_ACCUMULATION=1"
@@ -864,7 +864,7 @@ echo     --lora-alpha F          Scaling alpha  (default = rank)
 echo     --lora-lr F             Adam learning rate  (default: 1e-4)
 echo     --lora-max-iters N      Max training passes per /train  (default: 50)
 echo     --lora-loss-target-text F  Stop /train when loss ^<= F  (default: 1.8)
-echo     --lora-loss-target-qa F    Stop /train-qa when loss ^<= F  (default: 1.2)
+echo     --lora-loss-target-qa F    Stop /train-qa when loss ^<= F  (default: 0.5)
 echo     --lora-steps N          Alias for --lora-max-iters
 echo     --lora-steps-qa N       Max passes for /train-qa  (default: 50)
 echo     --lora-early-stop F     Overfit guard  (default: 0.25)

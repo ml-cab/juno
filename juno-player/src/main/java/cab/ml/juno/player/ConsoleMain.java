@@ -297,7 +297,7 @@ public final class ConsoleMain {
 	private static int loraMaxIters = 50;
 	private static int loraMaxItersQa = 50;
 	private static float loraLossTargetText = 1.8f;
-	private static float loraLossTargetQa = 1.2f;
+	private static float loraLossTargetQa = 0.5f;
 	private static float loraEarlyStop = 0.25f; // stop training when loss drops below this
 	private static String loraTargets = "qv";
 	private static int loraGradientAccumulation = 1;
@@ -1158,7 +1158,7 @@ public final class ConsoleMain {
 				break;
 			case "--lora-loss-target-qa":
 				if (i + 1 < args.length)
-					loraLossTargetQa = parseFloat(args[++i], 1.2f);
+					loraLossTargetQa = parseFloat(args[++i], 0.5f);
 				break;
 			case "--lora-steps":
 				if (i + 1 < args.length)
@@ -1460,7 +1460,7 @@ public final class ConsoleMain {
 		System.out.println("  --lora-lr F                Adam learning rate (default: 1e-4)");
 		System.out.println("  --lora-max-iters N         Max training passes per /train (default: 50)");
 		System.out.println("  --lora-loss-target-text F  Stop /train when loss <= F (default: 1.8)");
-		System.out.println("  --lora-loss-target-qa F    Stop /train-qa when loss <= F (default: 1.2)");
+		System.out.println("  --lora-loss-target-qa F    Stop /train-qa when loss <= F (default: 0.5)");
 		System.out.println();
 		System.out.println("  LoRA REPL commands:");
 		System.out.println("    /train <text>            Fine-tune on inline text");
@@ -1476,7 +1476,7 @@ public final class ConsoleMain {
 		System.out.println("  LoRA training controls:");
 		System.out.println("  --lora-max-iters N         Max training passes (default: 50)");
 		System.out.println("  --lora-loss-target-text F  /train loss target (default: 1.8)");
-		System.out.println("  --lora-loss-target-qa F    /train-qa loss target (default: 1.2)");
+		System.out.println("  --lora-loss-target-qa F    /train-qa loss target (default: 0.5)");
 		System.out.println("  --lora-steps N             Alias for --lora-max-iters (/train cap)");
 		System.out.println("  --lora-steps-qa N        Max passes for /train-qa (default: 50)");
 		System.out.println("  --lora-early-stop F      Overfit guard: stop when loss < F (default: 0.25).");
@@ -2300,11 +2300,12 @@ public final class ConsoleMain {
 			System.out.printf("  %s  The model will generate garbage until you /reset adapters.%s%n%n", Color.RED,
 					Color.RESET);
 		} else if (Float.isFinite(lastLoss) && lastLoss < 0.5f
-				&& result.stopReason() != LoraTrainingLoop.StopReason.LOW_LOSS_GUARD) {
+				&& result.stopReason() != LoraTrainingLoop.StopReason.LOW_LOSS_GUARD
+				&& result.stopReason() != LoraTrainingLoop.StopReason.TARGET_REACHED) {
 			System.out.printf("  %sloss < 0.5 — consider stopping here. More passes risk overfitting.%s%n%n",
 					Color.YELLOW, Color.RESET);
 		} else if (result.stopReason() == LoraTrainingLoop.StopReason.MAX_ITERATIONS) {
-			System.out.printf("  %sloss=%.4f still above target=%.2f — raise --lora-max-iters or lower target.%s%n%n",
+			System.out.printf("  %sloss=%.4f still above target=%.2f — raise --lora-max-iters or the target.%s%n%n",
 					Color.YELLOW, lastLoss, lossTarget, Color.RESET);
 		} else {
 			System.out.println();

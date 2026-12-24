@@ -56,8 +56,8 @@ returned; see [Chapter 5.2](#ch-5-2).
 
 ## Inspecting a file (`gguf-info`)
 
-`gguf-info` prints every metadata key and value (alphabetical) and every tensor's name, shape and
-quantization type (declaration order) as plain text. It reads no tensor data, so it is fast on
+`gguf-info` prints every metadata key and value (alphabetical), how the vocabulary is cut and merged
+(below), and every tensor's name, shape and quantization type (declaration order) as plain text. It reads no tensor data, so it is fast on
 large files. A tensor type Juno cannot decode is printed as `UNKNOWN (unsupported by this reader)`
 with its GGUF type number.
 
@@ -87,12 +87,40 @@ visibly.
 |---|---|
 | `qwen2` | Applies that split: one piece per digit. Qwen2.5, Qwen3 and Qwen3-Coder files declare it |
 | `llama-bpe` | Applies that split: digits grouped up to three. Llama 3 family files declare it |
-| `default`, or no key | No split; text is merged one segment at a time. The load line says so |
+| `modern-bert` | Applies GPT-2's split: digit runs stay whole, a run starts with at most one space. The vocabulary's added pieces for runs of spaces are cut out first. The ModernBERT reranker declares it |
+| `default`, or no key, on a `phi2` file | Applies GPT-2's split, since a Phi-2 file holds GPT-2's vocabulary and does not say so. Its added pieces for runs of spaces and of tabs are cut out first. Phi-2 and moondream2 are such files |
+| `default`, or no key, on any other file | No split; text is merged one segment at a time. The load line says so |
 | anything else | **Refused at load**, with an error naming the declared value and listing the implemented ones |
 
 The refusal is deliberate: tokenizing under a split that was never checked produces token
 sequences the model was not trained on. A SentencePiece vocabulary carries no pre-tokenizer split
 (its word boundaries come from the `▁` prefix), so the key is not consulted for one.
+
+## Special pieces in a text
+
+A piece that the file declares a control token (`tokenizer.ggml.token_type` 3) is one token wherever it is written in a
+text, as the model's own tokenizer does it: `<|eot_id|>`, `<image>`, `[PAD]`. So is an unknown or an added piece of the form
+`<...>`. `<s>`, `</s>`, `<start_of_turn>` and `<end_of_turn>` are the exception ([Chapter 13.9](#ch-13-9)).
+
+## Merge order of a SentencePiece vocabulary
+
+A SentencePiece vocabulary (`tokenizer.ggml.model = llama`) merges the pair whose joined piece has the
+highest score in `tokenizer.ggml.scores`. Some converted files, the common TinyLlama 1.1B Chat GGUFs
+among them, carry a zero for every score and keep the order only in `tokenizer.ggml.merges`. Juno then
+ranks by that list, which gives the same tokens as the scores the model was trained with.
+
+| In the file | What Juno does |
+|---|---|
+| any score that is not zero | Ranks merges by score; a merges list is ignored |
+| every score zero, and a merges list | Ranks merges by the list |
+| every score zero, no merges list | Merges the leftmost pair first. The tokens can differ from the ones the model was trained on; prefer another conversion of the model |
+
+The load line and `gguf-info` say which of the three applies to a file.
+
+A SentencePiece text always starts with the word-boundary mark `▁`, and a text that starts with a space
+with one more. `tokenizer.ggml.add_space_prefix = false` is not followed: files that declare it, Mistral 7B
+v0.1 among them, are conversions of models whose own tokenizer adds the mark. The load line and
+`gguf-info` say so for such a file.
 
 ## See also
 

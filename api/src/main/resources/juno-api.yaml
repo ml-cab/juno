@@ -2091,7 +2091,7 @@ components:
         finalTrainLoss:
           type: number
           format: float
-          description: Token-weighted mean loss of the last completed update
+          description: Mean loss over every scored token of the last pass, the value compared with the loss target
         passCount:
           type: integer
           description: Passes over the units

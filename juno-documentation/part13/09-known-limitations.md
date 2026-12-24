@@ -22,6 +22,11 @@ applies; nothing here is silently ignored. Chapters that describe the feature li
 - **Phi-3.5-mini** and other Phi-3 files with long/short RoPE factors are limited to their
   original training context (4,096 tokens on Phi-3.5-mini).
 - **Unimplemented pre-tokenizer splits** are refused at load ([Chapter 3.9](#ch-3-9)).
+- **`<s>` and `</s>` written inside a text** are tokenized as ordinary characters, not as the control
+  tokens they name, where a model's own tokenizer would cut them out. This includes the `</s>` that the
+  TinyLlama and Mistral chat templates put after a turn; LoRA training relies on it.
+- **`tokenizer.ggml.add_space_prefix = false`** is not followed on a SentencePiece file: a text starts
+  with the word-boundary mark, as the models were trained ([Chapter 3.9](#ch-3-9)).
 - **Phi-3-mini-4k conversions without a sliding-window key** get no window; output degrades past
   2,047 tokens ([Chapter 13.3](#ch-13-3)).
 
