@@ -63,6 +63,7 @@ if /i "%~1"=="merge"   ( shift & goto :merge )
 if /i "%~1"=="quantize" ( shift & goto :quantize )
 if /i "%~1"=="lora-import" ( shift & goto :lora_import )
 if /i "%~1"=="gguf-info" ( shift & goto :gguf_info )
+if /i "%~1"=="ret-eval"  ( shift & goto :ret_eval )
 if /i "%~1"=="health"    ( shift & goto :health )
 goto :cluster
 
@@ -1309,6 +1310,25 @@ goto :eof
 goto :eof
 
 rem ============================================================================
+rem  ret-eval -- score retrieval modes on your documents (RetrievalEvalMain parses its own flags)
+rem ============================================================================
+:ret_eval
+set "RETRIEVAL_JAR=%DIR%\retrieval\target\retrieval-%JUNO_VERSION%.jar"
+call :require_jar "%JUNO_PLAYER_JAR%" "juno-player"
+if errorlevel 1 exit /b 1
+call :require_jar "%RETRIEVAL_JAR%" "retrieval"
+if errorlevel 1 exit /b 1
+set "RET_ARGS="
+:ret_eval_args
+if "%~1"=="" goto :ret_eval_run
+set RET_ARGS=%RET_ARGS% "%~1"
+shift
+goto :ret_eval_args
+:ret_eval_run
+"%JAVA%" %JVM_BASE% -cp "%JUNO_PLAYER_JAR%;%RETRIEVAL_JAR%" cab.ml.juno.retrieval.eval.RetrievalEvalMain %RET_ARGS%
+exit /b %errorlevel%
+
+rem ============================================================================
 rem  health -- standalone health-monitor HTTP server (no model required)
 rem ============================================================================
 rem Accepts node health probes via POST /health/probe and serves a cluster
@@ -1398,6 +1418,7 @@ echo   run.bat merge   --model-path PATH    bake a .lora adapter into a new GGUF
 echo   run.bat quantize --model-path PATH --type TYPE   quantized copy of an F32/F16/BF16 GGUF
 echo   run.bat lora-import --gguf FILE --out x.lora   convert a GGUF LoRA adapter to .lora v2
 echo   run.bat gguf-info --model-path PATH  dump a GGUF's full metadata and tensor layout
+echo   run.bat ret-eval --docs DIR --questions FILE  score retrieval modes, write report.html
 echo   run.bat health                       standalone health-monitor HTTP server
 echo.
 echo   Backend flags (cluster/local/lora):

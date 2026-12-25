@@ -1,5 +1,73 @@
 ## Status 
 
+**Session 179** - Measure retrieval on your own documents: the `eval` package, `./juno ret-eval` and an HTML report
+
+- `cab.ml.juno.retrieval.eval`: `QuestionSets` reads questions of known answer (question, answering files, a phrase of
+  the answer; tab-separated), `Evaluation` scores each mode, with or without a reranker, through a `Retriever` over
+  indexes built once, `Report` gives top-1, top-5, mean reciprocal rank and every rank, and `HtmlReport` writes one
+  self-contained file (no script, no external resource). `Fitting` and `fitWhileIndexing` split passages a model
+  refuses, each part embedded once.
+- `./juno ret-eval --docs DIR --questions FILE` (and `juno.bat ret-eval`): the same from the console, with `--model`,
+  `--reranker`, `--modes`, `--candidates`, `--words`, `--out` and `--validate` (the questions checked, no model loaded);
+  exit codes 0, 1 and 2. Files under folders starting with `_` or `.` (`_build`, `.git`) are not read, and the counts
+  of files read and skipped are printed. Chapters 3.1, 5.7 and 13.9; release notes.
+- Tests: `QuestionSetsTest`, `FittingTest`, `EvaluationTest` (hand-computed ranks, arms, fitting while indexing),
+  `HtmlReportTest` (well-formed, escaped, nothing fetched), `RetrievalEvalMainTest` (flags, refusals, skipped folders);
+  `RetrievalLiveTest` with `mvn test -pl retrieval -Plive` on the store models (prefixes, unit length, the automatic
+  mode, a reranker refusal naming the passage). The same text embedded twice can differ in the last bits (the encoder
+  sums in parallel): the live test compares vectors by cosine.
+
+---
+
+**Session 178** - The private RAG, ticket triage and adapter router showcases on `retrieval`; private RAG searches codes by keyword
+
+- Private RAG (chapter 14.6) retrieves through `Retriever` in the automatic mode: a question holding a code, flag or
+  name also runs keyword search, fused with the embedding order, before the reranker; other questions rank as before.
+  Its passages come from `retrieval`'s `Chunker`, and its own chunker, vector index and fusion are gone.
+- Ticket triage computes its centroids and cosines with `Vectors`, and the adapter router embeds through
+  `retrieval`'s `Embedder`; both behave as before.
+- Tests: private RAG's handbook bar is unchanged (answering section in the top 5 for all 14 questions, first for at
+  least 12); a new check over the handbook plus an IT page finds the section for three questions that hinge on a
+  code (top 5 for all, first for at least 2).
+
+---
+
+**Session 177** - `Retriever`: keyword and vector search behind one call, automatic mode by default, `JunoPlayer` adapters
+
+- `Retriever` (`cab.ml:retrieval`): `add` embeds a passage as a document and indexes it both ways, `delete` removes it
+  from both, `search` builds the rankings of its `Mode`, fuses them by reciprocal rank, fuses a reranker's order in when
+  one is set, and returns the best hits. `RetrieverOptions`: candidates 20, hits 5, fusion constant 60, `Mode.AUTO`.
+- `Mode`: `VECTOR`, `KEYWORD`, `HYBRID`, and `AUTO`, the default: keyword search joins only for a query that holds an
+  identifier, so plain prose gets exactly the vector result.
+- `Embedder` (`embedQuery`, `embedDocument`, `embedRaw`) and `Reranker` interfaces; `PlayerEmbedder.of(SupportedModel,
+  JunoPlayer)` adds the store entry's query and document prefixes, `withPrefixes` and `raw` for other cases;
+  `PlayerReranker` over a reranker model. `Vectors` (`dot`, `unit`, `requireSameModel`); `Indexes`, the one place the
+  in-memory indexes are chosen.
+- A passage the embedding model refuses, or a query and passage pair over a reranker's input, is refused naming the
+  passage id; nothing of a refused passage is indexed, and no text is cut.
+- `cab.ml:retrieval:tests`: `KeywordIndexContract` and `VectorIndexContract`, the contract every index implementation
+  passes. Documentation: chapter 5.7 (Retrieval); 1.3, 2.6 and 13.9 updated.
+- Tests: `RetrieverTest` (modes, prefixes by role, AUTO against VECTOR and HYBRID, rerank and keep, delete, refusal,
+  options), `VectorsTest`, `PlayerEmbedderTest`, the two contracts on `Bm25Index` and `ExactVectorIndex`.
+
+---
+
+**Session 176** - New module `retrieval`: keyword search beside exact vector search, rank fusion, in one JVM
+
+- `cab.ml:retrieval` (in `juno-bom`): `KeywordIndex` and `VectorIndex` interfaces, both with `add`, `delete`, `search` and
+  `size`; `Bm25Index` (BM25, `k1` 1.2, `b` 0.75, deleted passages filtered at once and removed from the statistics by
+  `compact()`); `ExactVectorIndex` (dot product over every vector, best `k` kept in a bounded heap, refuses a query of
+  another embedding model or dimension); `Fusion.rrf` (reciprocal rank fusion); `QueryShape.hasIdentifier`, which tells
+  a query holding a flag, path, error code or class name from plain prose; `Chunker`.
+- `Tokens` keeps an identifier whole beside its parts (`ERR_4021` gives `err`, `4021` and `err_4021`), so a keyword
+  search finds exact flags, fields and codes that an embedding model treats as noise.
+- `Chunker`, taken from the private RAG showcase, now keeps the text before a file's first `##` section (under the
+  file's `#` title), gives repeated section headings distinct ids (`_2`, `_3`), and takes a word limit
+  (`chunks(file, text, maxWords)`): 200 words can exceed a 512-token embedding model on text dense with identifiers.
+- Tests: `TokensTest`, `QueryShapeTest`, `FusionTest`, `Bm25IndexTest` (identifier search, rarity, length
+  normalization, delete, compact equals a fresh index), `ExactVectorIndexTest` (exact top-k, insertion-order ties,
+  model and dimension checks, delete), `ChunkerTest` (sections, paragraphs, preamble, repeated headings, word limit).
+
 **Session 175** - TinyLlama, Phi-2 and moondream2 files are tokenized as the models were trained; long prompts encode in milliseconds
 
 - Corrected: a SentencePiece file whose merge scores are all zero merged the leftmost pair first, so it fed the model

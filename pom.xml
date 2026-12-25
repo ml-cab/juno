@@ -52,6 +52,8 @@
 		<module>metrics</module>
 		<!-- executables -->
 		<module>juno-player</module>
+		<!-- retrieval: keyword and vector search, fusion, rerank (in-process) -->
+		<module>retrieval</module>
 		<module>juno-master</module>
 		<module>juno-node</module>
 	</modules>
@@ -162,6 +164,11 @@
 			<dependency>
 				<groupId>cab.ml</groupId>
 				<artifactId>juno-player</artifactId>
+				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>cab.ml</groupId>
+				<artifactId>retrieval</artifactId>
 				<version>${project.version}</version>
 			</dependency>
 			<dependency>
