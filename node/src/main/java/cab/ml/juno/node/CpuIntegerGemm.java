@@ -133,7 +133,7 @@ final class CpuIntegerGemm {
 		final Activations act = held.inUse ? new Activations() : held;
 		act.inUse = true;
 		try {
-			act.quantize(X, cols);
+			act.quantize(X, cols, wide);
 			final int type = A.type();
 			final MemorySegment raw = A.data();
 			final int rows = rowEnd - rowStart;
@@ -178,12 +178,18 @@ final class CpuIntegerGemm {
 		/** Per 32 and per 16 values: the scale times the sum of the quantized values, for the offset term. */
 		float[] dsum32 = new float[0];
 		float[] dsum16 = new float[0];
+		/** For the 256-bit tile: per 64 values, the two scales in {@link CpuIntegerGemm256}'s paired order, four times each. */
+		float[] pairD = new float[0];
 		int cols;
 		/** The row count rounded up to a multiple of four; rows past the real ones are all zero. */
 		int padded;
 		boolean inUse;
 
-		void quantize(float[][] X, int cols) {
+		/**
+		 * Quantizes the rows; {@code wide} leaves {@link #q} in {@link CpuIntegerGemm256#pair}'s order and fills
+		 * {@link #pairD}, both for the 256-bit tile alone.
+		 */
+		void quantize(float[][] X, int cols, boolean wide) {
 			int batch = X.length;
 			int rows = (batch + 3) & ~3;
 			int n = rows * cols;
@@ -195,6 +201,8 @@ final class CpuIntegerGemm {
 				dsum32 = new float[n / 32];
 				dsum16 = new float[n / 16];
 			}
+			if (wide && pairD.length < n / 8)
+				pairD = new float[n / 8];
 			this.cols = cols;
 			this.padded = rows;
 			if (rows > batch) {
@@ -207,6 +215,8 @@ final class CpuIntegerGemm {
 				java.util.Arrays.fill(dsum32, from >> 5, n >> 5, 0f);
 				java.util.Arrays.fill(sum16, from >> 4, n >> 4, 0);
 				java.util.Arrays.fill(dsum16, from >> 4, n >> 4, 0f);
+				if (wide)
+					java.util.Arrays.fill(pairD, from >> 3, n >> 3, 0f);
 			}
 			final short[] qq = q;
 			final float[] dd = d;
@@ -245,6 +255,16 @@ final class CpuIntegerGemm {
 					ds16[2 * blk + 1] = scale * hi;
 				}
 			});
+			if (wide)
+				pairRows(batch, cols);
+		}
+
+		/** A pass of its own over the quantized rows, for the 256-bit tile: {@link CpuIntegerGemm256#pairActivations}. */
+		private void pairRows(int batch, int cols) {
+			final MemorySegment bytes = MemorySegment.ofArray(q);
+			final float[] dd = d;
+			final float[] pd = pairD;
+			CpuThreads.forEach(batch, b -> CpuIntegerGemm256.pairActivations(bytes, dd, pd, b * cols, cols));
 		}
 	}
 
@@ -253,12 +273,18 @@ final class CpuIntegerGemm {
 	/** Per-task scratch: one 256-column block of a tile's weights, its scales, and the tile's sums. */
 	static final class TileScratch {
 		final short[] w = new short[TILE_ROWS * 256];
+		/** {@link #w} as bytes, for {@link CpuIntegerGemm256#pair}. */
+		final MemorySegment wBytes = MemorySegment.ofArray(w);
 		/** Per row and sub-block: the factor on the integer dot (times the activation scale). */
 		final float[] scale = new float[TILE_ROWS * 16];
 		/** Per row and sub-block: the factor on the activation sum (minimum or offset term). */
 		final float[] offset = new float[TILE_ROWS * 16];
+		/** For the 256-bit tile: {@link #scale} in its paired order, four times each. */
+		final float[] pairScale = new float[TILE_ROWS * 64];
+		/** For the 256-bit tile: the offset term of two activation rows, eight lanes per output. */
+		final float[] offsetTerms = new float[TILE_ROWS * 16];
 		float[] acc = new float[0];
-		/** The four-row forms' lane sums for one row, four floats per activation row, read as scalars. */
+		/** The four-row forms' lane sums for one row, four floats (eight at 256 bits, two rows) per activation row, read as scalars. */
 		final float[] lanes = new float[16];
 	}
 

@@ -1,5 +1,24 @@
 ## Status 
 
+**Session 180** - The CPU integer kernels run at the CPU's own width: 256-bit by default on AVX2 and wider
+
+- Juno checks the CPU once at startup and runs the widest integer kernels it supports: 256-bit lanes where the CPU has 256-bit
+  integer instructions, 128-bit lanes on any other, the float-activation kernels in a JVM without `jdk.incubator.vector`.
+  Generation and prefill use the same width. `-Djuno.cpu.integerWidth=128` or `256` forces it; the startup line names the
+  width. 128-bit was the default on every CPU before (chapters 3.2, 13.7).
+- The 256-bit prefill kernel is reworked: it widened and scaled its sums as often per weight as the 128-bit kernel, on vectors
+  twice as wide, and was the slower of the two on CPUs with efficiency cores. Each vector now holds two groups of weights.
+- Corrected: in some JVMs the 256-bit prefill kernel allocated on every call. Its methods are now small enough for the JIT compiler
+  to keep every vector in a register.
+- Corrected: in some JVMs the 256-bit Q4_K generation kernel allocated on every token, which cut generation to about a third of its
+  speed. The generation kernels of both widths no longer call a method on a vector carried around a loop; results are unchanged.
+- A prompt of a few tokens prefills more slowly at 256 bits than at 128 (chapters 13.7, 13.9).
+- On a CPU with AVX2 or wider a greedy reply can differ from the previous version's: the wider kernels add in another order.
+- Tests: `CpuIntegerWidthTest` covers the choice; `CpuKernelVectorEscapeTest` measures allocation at each width in a JVM of its
+  own and holds the prefill and generation kernels to the rule for vectors carried around a loop.
+
+---
+
 **Session 179** - Measure retrieval on your own documents: the `eval` package, `./juno ret-eval` and an HTML report
 
 - `cab.ml.juno.retrieval.eval`: `QuestionSets` reads questions of known answer (question, answering files, a phrase of

@@ -38,6 +38,8 @@ License: [Apache 2.0](https://github.com/ml-cab/juno/blob/main/LICENSE)
 
 **Long prompts encode in milliseconds.** On SentencePiece models (TinyLlama, Phi-3, Mistral, LLaVA) the time to tokenize a prompt grew with the square of its length and reached seconds for a few thousand words, before the first token was computed. It no longer does, and the tokens are the same.
 
+**CPU kernels at the CPU's own width.** On a CPU with 256-bit integer instructions (AVX2 or wider) the integer kernels for Q4_K, Q5_K, Q6_K and Q8_0 weights now run 256-bit lanes by default, with a prefill kernel reworked for that width; other CPUs keep the 128-bit kernels. `-Djuno.cpu.integerWidth=128` restores the earlier choice. See [Chapter 13.7](#ch-13-7).
+
 **The model store.** Entries carry a `capability` (`chat`, `vision`, `embedding`, `rerank`); embedding entries list their pooling, their `dimensions` sizes and the query/document prefixes the model expects; an entry may name a `companion` file that the store downloads, verifies and deletes with the model. See [Chapter 3.11](#ch-3-11).
 
 ## Behaviour changes when upgrading from 0.1.2
@@ -49,6 +51,7 @@ License: [Apache 2.0](https://github.com/ml-cab/juno/blob/main/LICENSE)
 - **TinyLlama files whose merge scores are all zero are tokenized as the model was trained.** Most public TinyLlama 1.1B Chat GGUFs are such files. Juno now merges by the file's merges list ([Chapter 3.9](#ch-3-9)), so the same text gives other, usually fewer, tokens: `usage.prompt_tokens` and replies change. A LoRA adapter trained on such a file with an earlier version still loads, but its answers can shift, because part of what it learned was tied to the old tokens; train it again if recall matters.
 - **LoRA training stops on the mean loss of a pass**: the loss targets, the overfit guard and the reported loss (`finalTrainLoss` too) are the mean over every scored token of a pass, where 0.1.2 took the pass's last optimizer update, which could hold no token of the answer ([Chapter 4.3](#ch-4-3)). The number of passes to a target changes. **The default QA target (`--lora-loss-target-qa`) is `0.5`, from `1.2`**: TinyLlama 1.1B Chat did not yet recall a single trained fact at a mean of `1.2`.
 - **moondream2 and Phi-2 files are tokenized with GPT-2's split**, which their vocabulary was trained with and the files do not declare ([Chapter 3.9](#ch-3-9)). Line breaks, and runs of spaces and tabs, give other tokens, so moondream2's prompt, its `usage.prompt_tokens` and its answers can change.
+- **Greedy replies can change on a CPU with AVX2 or wider**: the 256-bit kernels sum in a different order, so results differ in the last bits ([Chapter 13.7](#ch-13-7)).
 - **A control token written in a text is one token whatever it looks like**, where the file declares it one ([Chapter 3.9](#ch-3-9)); only pieces of the form `<...>` were. A literal `<unk>` is one token on files that declare the piece "unknown", too.
 - **A file whose rotary settings or layers are known to be defective is corrected or refused at load**, never served as it is: see `--ggufRopeFix` and the companion file above.
 

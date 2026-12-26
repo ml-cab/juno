@@ -31,6 +31,8 @@ Juno is a pure-Java distributed LLM inference/fine-tuning engine. Requires JDK 2
 
 **Cookbook showcases.** Three new modules in `juno-cookbook` show these features end to end, on Juno alone, as an outside Java team would build them: `private-rag` (questions over a folder of documents: an embedding model retrieves, a reranker reorders, a chat model answers with citations), `ticket-triage` (support tickets routed to queues by their nearest labelled examples, with a generative vote from `n` and `logit_bias` as a cross-check), and `adapter-router` (a Spring Boot front-end that sends each request to the LoRA adapter whose profile is nearest, between processes or per request). See documentation Part 14.
 
+**CPU kernels at the CPU's own width.** On a CPU with 256-bit integer instructions (AVX2 or wider) the integer kernels for Q4_K, Q5_K, Q6_K and Q8_0 weights now run 256-bit lanes by default, with a prefill kernel reworked for that width; other CPUs keep the 128-bit kernels. `-Djuno.cpu.integerWidth=128` restores the earlier choice. See [CPU Tuning](https://ml.cab/juno-documentation/cpu-tuning/).
+
 **The model store.** Entries carry a `capability` (`chat`, `vision`, `embedding`, `rerank`); embedding entries list their pooling, their `dimensions` sizes and the query/document prefixes the model expects; an entry may name a `companion` file that the store downloads, verifies and deletes with the model. See documentation chapter 3.11.
 
 ### Behaviour changes when upgrading from 0.1.2
@@ -39,6 +41,7 @@ Juno is a pure-Java distributed LLM inference/fine-tuning engine. Requires JDK 2
 - **`tokenizer.ggml.model = bert` vocabularies are no longer read as SentencePiece**: they load only as embedding models or rerankers.
 - **`logit_bias` is applied** where 0.1.2 accepted and ignored it, and **`n` above 1 is served** where 0.1.2 answered 400.
 - **A reranker file is no longer loaded as a chat model**: `./juno cluster`, `lora` and `merge` refuse it, naming the file.
+- **Greedy replies can change on a CPU with AVX2 or wider**: the 256-bit kernels sum in a different order, so results differ in the last bits ([CPU Tuning](https://ml.cab/juno-documentation/cpu-tuning/)).
 - **A file whose rotary settings or layers are known to be defective is corrected or refused at load**, never served as it is: see `--ggufRopeFix` and the companion file above.
 
 ### Known limitations

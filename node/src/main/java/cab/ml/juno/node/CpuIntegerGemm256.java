@@ -30,15 +30,19 @@ import jdk.incubator.vector.VectorSpecies;
  * {@link CpuIntegerGemm}'s.
  *
  * <p>The unpack extracts 32 packed bytes per vector where the 128-bit form takes
- * 16, and writes the same 16-bit weights and factors. The tile multiplies a
- * 16-weight sub-block as one sixteen-lane vector (two products per lane for
- * Q4_K and Q5_K's 32-weight sub-blocks, one for Q6_K and Q8_0), scales its exact
- * integer sum in eight float lanes, takes the offset term eight sub-blocks at a
- * time, and sums each output across lanes in a fixed order. Against the 128-bit
- * tile this changes float rounding only. As in {@link CpuIntegerGemm}, the batch is
- * padded to a multiple of four rows, each sub-block width's four-row form is a
- * method of its own, and every lane operation is written in place, so no vector
- * crosses a call.
+ * 16, and writes the same 16-bit weights and factors. {@link #pair} then reorders
+ * weights and activations alike, so that a vector holds eight values of one
+ * sub-block and eight of another. The tile adds as many products per lane before
+ * widening as the 128-bit form does (four for Q4_K and Q5_K, two for Q6_K and
+ * Q8_0) and widens and scales two sub-blocks at once: half the widenings per
+ * weight. A sixteen-lane vector of one sub-block would widen as often as the
+ * 128-bit form, on vectors twice as wide, which a core with 128-bit execution
+ * units runs slower than the 128-bit tile. Against that tile only float rounding
+ * changes. Each pass takes two activation rows, not four, and the offset term
+ * is a method of its own: C2 stops inlining lane operations past a node count
+ * per method, and the ones it leaves out, the last of the method, allocate on
+ * every call. No vector crosses a call, and a vector carried around a loop is
+ * only ever an argument.
  */
 final class CpuIntegerGemm256 {
 
@@ -47,6 +51,57 @@ final class CpuIntegerGemm256 {
 	private static final VectorSpecies<Float> F = FloatVector.SPECIES_256;
 
 	private CpuIntegerGemm256() {
+	}
+
+	/**
+	 * Reorders {@code n} 16-bit values (a multiple of 64) in place so that each sixteen-lane vector holds eight values
+	 * of the first 32 of its 64 in the low half and the eight 32 places on in the high half. Weights and activations
+	 * take the same order, so every product is unchanged. Plain 64-bit moves: as Vector API loads and stores this
+	 * boxed its vectors in some JVMs, on every call.
+	 */
+	static void pair(MemorySegment a, int from, int n) {
+		for (long o = 2L * from, end = 2L * (from + n); o < end; o += 128) {
+			long a1 = a.get(WeightBytes.LE64, o + 16), b1 = a.get(WeightBytes.LE64, o + 24);
+			long a2 = a.get(WeightBytes.LE64, o + 32), b2 = a.get(WeightBytes.LE64, o + 40);
+			long a3 = a.get(WeightBytes.LE64, o + 48), b3 = a.get(WeightBytes.LE64, o + 56);
+			long a4 = a.get(WeightBytes.LE64, o + 64), b4 = a.get(WeightBytes.LE64, o + 72);
+			long a5 = a.get(WeightBytes.LE64, o + 80), b5 = a.get(WeightBytes.LE64, o + 88);
+			long a6 = a.get(WeightBytes.LE64, o + 96), b6 = a.get(WeightBytes.LE64, o + 104);
+			a.set(WeightBytes.LE64, o + 16, a4);
+			a.set(WeightBytes.LE64, o + 24, b4);
+			a.set(WeightBytes.LE64, o + 32, a1);
+			a.set(WeightBytes.LE64, o + 40, b1);
+			a.set(WeightBytes.LE64, o + 48, a5);
+			a.set(WeightBytes.LE64, o + 56, b5);
+			a.set(WeightBytes.LE64, o + 64, a2);
+			a.set(WeightBytes.LE64, o + 72, b2);
+			a.set(WeightBytes.LE64, o + 80, a6);
+			a.set(WeightBytes.LE64, o + 88, b6);
+			a.set(WeightBytes.LE64, o + 96, a3);
+			a.set(WeightBytes.LE64, o + 104, b3);
+		}
+	}
+
+	/** One activation row put in {@link #pair}'s order, with its scales in that order, four times each. */
+	static void pairActivations(MemorySegment q, float[] d, float[] pairD, int from, int cols) {
+		pair(q, from, cols);
+		for (int i = 0; i < cols >> 3; i++)
+			pairD[(from >> 3) + i] = d[(from >> 5) + (i >> 2)];
+	}
+
+	/** One row's sub-block scales in {@link #pair}'s order, four times each: one float per int lane of the tile. */
+	private static void pairScales(float[] sc, int so, boolean sub16, float[] ps, int po) {
+		if (sub16)
+			for (int g = 0; g < 8; g++) {
+				int j = (g >> 1) * 4 + (g & 1);
+				for (int l = 0; l < 4; l++) {
+					ps[po + g * 8 + l] = sc[so + j];
+					ps[po + g * 8 + 4 + l] = sc[so + j + 2];
+				}
+			}
+		else
+			for (int i = 0; i < 32; i++)
+				ps[po + i] = sc[so + (i >> 2)];
 	}
 
 	static void tile(CpuIntegerGemm.TileScratch ts, int type, MemorySegment raw, CpuIntegerGemm.Activations act, int batch,
@@ -61,19 +116,29 @@ final class CpuIntegerGemm256 {
 		boolean sub16 = type == 14 || type == 8;
 		float[] xds = sub16 ? act.dsum16 : act.dsum32;
 		short[] xq = act.q;
-		float[] xd = act.d;
+		float[] pd = act.pairD;
 		short[] w = ts.w;
 		float[] sc = ts.scale;
+		float[] ps = ts.pairScale;
 		float[] off = ts.offset;
+		float[] ot = ts.offsetTerms;
+		float[] lanes = ts.lanes;
 		for (int kb = 0; kb < blocks; kb++) {
-			for (int r = 0; r < nr; r++)
+			for (int r = 0; r < nr; r++) {
 				unpack(type, raw, r0 + r, kb, cols, w, r * 256, sc, off, r * 16);
+				pairScales(sc, r * 16, sub16, ps, r * 64);
+			}
+			pair(ts.wBytes, 0, nr * 256);
 			if (sub16)
-				for (int b = 0; b < pb; b += 4)
-					fourRows16(w, sc, off, xq, xd, xds, acc, nr, pb, b, b * cols + kb * 256, cols);
+				for (int b = 0; b < pb; b += 2) {
+					offsetTerms16(off, xds, ot, nr, (b * cols + kb * 256) >> 4, cols >> 4);
+					twoRows16(w, ps, ot, xq, pd, acc, nr, pb, b, b * cols + kb * 256, cols, lanes);
+				}
 			else
-				for (int b = 0; b < pb; b += 4)
-					fourRows32(w, sc, off, xq, xd, xds, acc, nr, pb, b, b * cols + kb * 256, cols);
+				for (int b = 0; b < pb; b += 2) {
+					offsetTerms32(off, xds, ot, nr, (b * cols + kb * 256) >> 5, cols >> 5);
+					twoRows32(w, ps, ot, xq, pd, acc, nr, pb, b, b * cols + kb * 256, cols, lanes);
+				}
 		}
 		for (int r = 0; r < nr; r++) {
 			int yr = r0 + r - rowStart;
@@ -82,118 +147,112 @@ final class CpuIntegerGemm256 {
 		}
 	}
 
-	/** {@link CpuIntegerGemm}'s four-row form at 256 bits, 16-wide sub-blocks. */
-	private static void fourRows16(short[] w, float[] sc, float[] off, short[] xq, float[] xd, float[] xds,
-			float[] acc, int nr, int batch, int b, int xo0, int cols) {
-		int xo1 = xo0 + 1 * cols;
-		int xo2 = xo0 + 2 * cols;
-		int xo3 = xo0 + 3 * cols;
-		int xd0 = xo0 >> 5;
-		int xs0 = xo0 >> 4;
-		int xd1 = xo1 >> 5;
-		int xs1 = xo1 >> 4;
-		int xd2 = xo2 >> 5;
-		int xs2 = xo2 >> 4;
-		int xd3 = xo3 >> 5;
-		int xs3 = xo3 >> 4;
+	/**
+	 * The offset term of two activation rows (their sums {@code rowStride} apart from {@code xs}) against every weight
+	 * row: eight lanes per output, which the two-row form adds to its sums. Apart from it, because C2 stops inlining
+	 * lane operations past a node count per method, and the ones it leaves out allocate.
+	 */
+	private static void offsetTerms32(float[] off, float[] xds, float[] ot, int nr, int xs, int rowStride) {
 		for (int r = 0; r < nr; r++) {
-			int wo = r * 256;
-			int so = r * 16;
-			FloatVector f0 = FloatVector.zero(F);
-			FloatVector f1 = FloatVector.zero(F);
-			FloatVector f2 = FloatVector.zero(F);
-			FloatVector f3 = FloatVector.zero(F);
-			for (int j = 0; j < 16; j++) {
-				int e = j * 16;
-				ShortVector w0 = ShortVector.fromArray(S, w, wo + e);
-				IntVector v0 = w0.mul(ShortVector.fromArray(S, xq, xo0 + e)).reinterpretAsInts();
-				f0 = f0.add(((FloatVector) v0.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
-						.add(v0.lanewise(VectorOperators.ASHR, 16)).convertShape(VectorOperators.I2F, F, 0))
-						.mul(sc[so + j] * xd[xd0 + (j >> 1)]));
-				IntVector v1 = w0.mul(ShortVector.fromArray(S, xq, xo1 + e)).reinterpretAsInts();
-				f1 = f1.add(((FloatVector) v1.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
-						.add(v1.lanewise(VectorOperators.ASHR, 16)).convertShape(VectorOperators.I2F, F, 0))
-						.mul(sc[so + j] * xd[xd1 + (j >> 1)]));
-				IntVector v2 = w0.mul(ShortVector.fromArray(S, xq, xo2 + e)).reinterpretAsInts();
-				f2 = f2.add(((FloatVector) v2.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
-						.add(v2.lanewise(VectorOperators.ASHR, 16)).convertShape(VectorOperators.I2F, F, 0))
-						.mul(sc[so + j] * xd[xd2 + (j >> 1)]));
-				IntVector v3 = w0.mul(ShortVector.fromArray(S, xq, xo3 + e)).reinterpretAsInts();
-				f3 = f3.add(((FloatVector) v3.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
-						.add(v3.lanewise(VectorOperators.ASHR, 16)).convertShape(VectorOperators.I2F, F, 0))
-						.mul(sc[so + j] * xd[xd3 + (j >> 1)]));
-			}
-			for (int j = 0; j < 16; j += 8) {
-				FloatVector o = FloatVector.fromArray(F, off, so + j);
-				f0 = f0.sub(o.mul(FloatVector.fromArray(F, xds, xs0 + j)));
-				f1 = f1.sub(o.mul(FloatVector.fromArray(F, xds, xs1 + j)));
-				f2 = f2.sub(o.mul(FloatVector.fromArray(F, xds, xs2 + j)));
-				f3 = f3.sub(o.mul(FloatVector.fromArray(F, xds, xs3 + j)));
-			}
-			acc[r * batch + b + 0] += (((f0.lane(0) + f0.lane(1)) + (f0.lane(2) + f0.lane(3))) + ((f0.lane(4) + f0.lane(5)) + (f0.lane(6) + f0.lane(7))));
-			acc[r * batch + b + 1] += (((f1.lane(0) + f1.lane(1)) + (f1.lane(2) + f1.lane(3))) + ((f1.lane(4) + f1.lane(5)) + (f1.lane(6) + f1.lane(7))));
-			acc[r * batch + b + 2] += (((f2.lane(0) + f2.lane(1)) + (f2.lane(2) + f2.lane(3))) + ((f2.lane(4) + f2.lane(5)) + (f2.lane(6) + f2.lane(7))));
-			acc[r * batch + b + 3] += (((f3.lane(0) + f3.lane(1)) + (f3.lane(2) + f3.lane(3))) + ((f3.lane(4) + f3.lane(5)) + (f3.lane(6) + f3.lane(7))));
+			FloatVector o = FloatVector.fromArray(F, off, r * 16).neg();
+			for (int n = 0; n < 2; n++)
+				o.mul(FloatVector.fromArray(F, xds, xs + n * rowStride)).intoArray(ot, r * 16 + n * 8);
 		}
 	}
 
-	/** {@link CpuIntegerGemm}'s four-row form at 256 bits, 32-wide sub-blocks. */
-	private static void fourRows32(short[] w, float[] sc, float[] off, short[] xq, float[] xd, float[] xds,
-			float[] acc, int nr, int batch, int b, int xo0, int cols) {
+	/** {@link #offsetTerms32} for the formats of sixteen sub-blocks per block. */
+	private static void offsetTerms16(float[] off, float[] xds, float[] ot, int nr, int xs, int rowStride) {
+		for (int r = 0; r < nr; r++) {
+			FloatVector o0 = FloatVector.fromArray(F, off, r * 16).neg();
+			FloatVector o8 = FloatVector.fromArray(F, off, r * 16 + 8).neg();
+			for (int n = 0; n < 2; n++)
+				o0.mul(FloatVector.fromArray(F, xds, xs + n * rowStride))
+						.add(o8.mul(FloatVector.fromArray(F, xds, xs + n * rowStride + 8))).intoArray(ot, r * 16 + n * 8);
+		}
+	}
+
+	/**
+	 * Activation rows {@code b} and {@code b + 1} against every row of the unpacked block, 16-weight sub-blocks: each vector holds eight weights of two
+	 * sub-blocks, so one widening and one scaling serve 32 weights.
+	 */
+	private static void twoRows16(short[] w, float[] ps, float[] ot, short[] xq, float[] pd,
+			float[] acc, int nr, int batch, int b, int xo0, int cols, float[] lanes) {
 		int xo1 = xo0 + 1 * cols;
-		int xo2 = xo0 + 2 * cols;
-		int xo3 = xo0 + 3 * cols;
-		int xd0 = xo0 >> 5;
-		int xs0 = xd0;
-		int xd1 = xo1 >> 5;
-		int xs1 = xd1;
-		int xd2 = xo2 >> 5;
-		int xs2 = xd2;
-		int xd3 = xo3 >> 5;
-		int xs3 = xd3;
+		int xp0 = xo0 >> 3;
+		int xp1 = xo1 >> 3;
 		for (int r = 0; r < nr; r++) {
 			int wo = r * 256;
-			int so = r * 16;
+			int to = r * 16;
+			int po = r * 64;
 			FloatVector f0 = FloatVector.zero(F);
 			FloatVector f1 = FloatVector.zero(F);
-			FloatVector f2 = FloatVector.zero(F);
-			FloatVector f3 = FloatVector.zero(F);
-			for (int j = 0; j < 8; j++) {
-				int e = j * 32;
-				ShortVector w0 = ShortVector.fromArray(S, w, wo + e);
+			for (int g = 0; g < 8; g++) {
+				int e = g * 32;
+				int p = (g >> 1) * 8;
+				ShortVector w0 = ShortVector.fromArray(S, w, wo + e + 0);
 				ShortVector w16 = ShortVector.fromArray(S, w, wo + e + 16);
+				FloatVector s = FloatVector.fromArray(F, ps, po + g * 8);
 				IntVector v0 = w0.mul(ShortVector.fromArray(S, xq, xo0 + e))
 						.add(w16.mul(ShortVector.fromArray(S, xq, xo0 + e + 16))).reinterpretAsInts();
-				f0 = f0.add(((FloatVector) v0.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
+				f0 = ((FloatVector) v0.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
 						.add(v0.lanewise(VectorOperators.ASHR, 16)).convertShape(VectorOperators.I2F, F, 0))
-						.mul(sc[so + j] * xd[xd0 + j]));
+						.mul(s.mul(FloatVector.fromArray(F, pd, xp0 + p))).add(f0);
 				IntVector v1 = w0.mul(ShortVector.fromArray(S, xq, xo1 + e))
 						.add(w16.mul(ShortVector.fromArray(S, xq, xo1 + e + 16))).reinterpretAsInts();
-				f1 = f1.add(((FloatVector) v1.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
+				f1 = ((FloatVector) v1.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
 						.add(v1.lanewise(VectorOperators.ASHR, 16)).convertShape(VectorOperators.I2F, F, 0))
-						.mul(sc[so + j] * xd[xd1 + j]));
-				IntVector v2 = w0.mul(ShortVector.fromArray(S, xq, xo2 + e))
-						.add(w16.mul(ShortVector.fromArray(S, xq, xo2 + e + 16))).reinterpretAsInts();
-				f2 = f2.add(((FloatVector) v2.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
-						.add(v2.lanewise(VectorOperators.ASHR, 16)).convertShape(VectorOperators.I2F, F, 0))
-						.mul(sc[so + j] * xd[xd2 + j]));
-				IntVector v3 = w0.mul(ShortVector.fromArray(S, xq, xo3 + e))
-						.add(w16.mul(ShortVector.fromArray(S, xq, xo3 + e + 16))).reinterpretAsInts();
-				f3 = f3.add(((FloatVector) v3.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
-						.add(v3.lanewise(VectorOperators.ASHR, 16)).convertShape(VectorOperators.I2F, F, 0))
-						.mul(sc[so + j] * xd[xd3 + j]));
+						.mul(s.mul(FloatVector.fromArray(F, pd, xp1 + p))).add(f1);
 			}
-			for (int j = 0; j < 8; j += 8) {
-				FloatVector o = FloatVector.fromArray(F, off, so + j);
-				f0 = f0.sub(o.mul(FloatVector.fromArray(F, xds, xs0 + j)));
-				f1 = f1.sub(o.mul(FloatVector.fromArray(F, xds, xs1 + j)));
-				f2 = f2.sub(o.mul(FloatVector.fromArray(F, xds, xs2 + j)));
-				f3 = f3.sub(o.mul(FloatVector.fromArray(F, xds, xs3 + j)));
+			FloatVector.fromArray(F, ot, to + 0).add(f0).intoArray(lanes, 0);
+			FloatVector.fromArray(F, ot, to + 8).add(f1).intoArray(lanes, 8);
+			acc[r * batch + b + 0] += ((lanes[0] + lanes[1]) + (lanes[2] + lanes[3]))
+					+ ((lanes[4] + lanes[5]) + (lanes[6] + lanes[7]));
+			acc[r * batch + b + 1] += ((lanes[8] + lanes[9]) + (lanes[10] + lanes[11]))
+					+ ((lanes[12] + lanes[13]) + (lanes[14] + lanes[15]));
+		}
+	}
+
+	/** The same for 32-weight sub-blocks: one widening and one scaling serve 64 weights. */
+	private static void twoRows32(short[] w, float[] ps, float[] ot, short[] xq, float[] pd,
+			float[] acc, int nr, int batch, int b, int xo0, int cols, float[] lanes) {
+		int xo1 = xo0 + 1 * cols;
+		int xp0 = xo0 >> 3;
+		int xp1 = xo1 >> 3;
+		for (int r = 0; r < nr; r++) {
+			int wo = r * 256;
+			int to = r * 16;
+			int po = r * 64;
+			FloatVector f0 = FloatVector.zero(F);
+			FloatVector f1 = FloatVector.zero(F);
+			for (int g = 0; g < 4; g++) {
+				int e = g * 64;
+				int p = g * 8;
+				ShortVector w0 = ShortVector.fromArray(S, w, wo + e + 0);
+				ShortVector w16 = ShortVector.fromArray(S, w, wo + e + 16);
+				ShortVector w32 = ShortVector.fromArray(S, w, wo + e + 32);
+				ShortVector w48 = ShortVector.fromArray(S, w, wo + e + 48);
+				FloatVector s = FloatVector.fromArray(F, ps, po + p);
+				IntVector v0 = w0.mul(ShortVector.fromArray(S, xq, xo0 + e))
+						.add(w16.mul(ShortVector.fromArray(S, xq, xo0 + e + 16)))
+						.add(w32.mul(ShortVector.fromArray(S, xq, xo0 + e + 32)))
+						.add(w48.mul(ShortVector.fromArray(S, xq, xo0 + e + 48))).reinterpretAsInts();
+				f0 = ((FloatVector) v0.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
+						.add(v0.lanewise(VectorOperators.ASHR, 16)).convertShape(VectorOperators.I2F, F, 0))
+						.mul(s.mul(FloatVector.fromArray(F, pd, xp0 + p))).add(f0);
+				IntVector v1 = w0.mul(ShortVector.fromArray(S, xq, xo1 + e))
+						.add(w16.mul(ShortVector.fromArray(S, xq, xo1 + e + 16)))
+						.add(w32.mul(ShortVector.fromArray(S, xq, xo1 + e + 32)))
+						.add(w48.mul(ShortVector.fromArray(S, xq, xo1 + e + 48))).reinterpretAsInts();
+				f1 = ((FloatVector) v1.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
+						.add(v1.lanewise(VectorOperators.ASHR, 16)).convertShape(VectorOperators.I2F, F, 0))
+						.mul(s.mul(FloatVector.fromArray(F, pd, xp1 + p))).add(f1);
 			}
-			acc[r * batch + b + 0] += (((f0.lane(0) + f0.lane(1)) + (f0.lane(2) + f0.lane(3))) + ((f0.lane(4) + f0.lane(5)) + (f0.lane(6) + f0.lane(7))));
-			acc[r * batch + b + 1] += (((f1.lane(0) + f1.lane(1)) + (f1.lane(2) + f1.lane(3))) + ((f1.lane(4) + f1.lane(5)) + (f1.lane(6) + f1.lane(7))));
-			acc[r * batch + b + 2] += (((f2.lane(0) + f2.lane(1)) + (f2.lane(2) + f2.lane(3))) + ((f2.lane(4) + f2.lane(5)) + (f2.lane(6) + f2.lane(7))));
-			acc[r * batch + b + 3] += (((f3.lane(0) + f3.lane(1)) + (f3.lane(2) + f3.lane(3))) + ((f3.lane(4) + f3.lane(5)) + (f3.lane(6) + f3.lane(7))));
+			FloatVector.fromArray(F, ot, to + 0).add(f0).intoArray(lanes, 0);
+			FloatVector.fromArray(F, ot, to + 8).add(f1).intoArray(lanes, 8);
+			acc[r * batch + b + 0] += ((lanes[0] + lanes[1]) + (lanes[2] + lanes[3]))
+					+ ((lanes[4] + lanes[5]) + (lanes[6] + lanes[7]));
+			acc[r * batch + b + 1] += ((lanes[8] + lanes[9]) + (lanes[10] + lanes[11]))
+					+ ((lanes[12] + lanes[13]) + (lanes[14] + lanes[15]));
 		}
 	}
 

@@ -10,8 +10,8 @@ applies; nothing here is silently ignored. Chapters that describe the feature li
   the CPU ([Chapter 6.3](#ch-6-3)). macOS runs on the CPU.
 - **ROCm runs the weight matmuls only.** Attention, packed K-quant weights and the device-resident
   regions are CUDA-only; on ROCm attention runs on the CPU ([Chapter 13.6](#ch-13-6)).
-- **256-bit CPU kernels are opt-in** until measured on CPUs that support them
-  ([Chapter 13.7](#ch-13-7)).
+- **Very short prompts prefill more slowly on 256-bit CPU kernels**, the default with AVX2 or wider, than on
+  the 128-bit ones ([Chapter 13.7](#ch-13-7)).
 
 ## Models
 

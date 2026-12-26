@@ -30,7 +30,7 @@ changes what runs where. Each of these is a line to look for before reporting a 
 | Line (shortened) | Meaning |
 |---|---|
 | `heap=... derived from model size` | The launcher chose the heap; pass `--heap` to override |
-| `CPU quantized matmul: ...` / `CPU integer kernels: 128-bit lanes (host preferred 256-bit)` | Which CPU kernels run and at what width ([Chapter 13.7](#ch-13-7)) |
+| `CPU quantized matmul: ...` / `CPU integer kernels: 256-bit lanes (host preferred 256-bit)` | Which CPU kernels run and at what width ([Chapter 13.7](#ch-13-7)) |
 | `stopping GPU upload at global layer N to keep ... MiB free for the forward pass` | `--gpu-layers auto` placed the remaining layers on the CPU |
 | `out of device memory growing the attention KV mirror - attention continues on the CPU` | A conversation outgrew the device's room; consider a lower `--gpu-layers` |
 | `out of device memory in a resident-weight matmul` / `in the prefill-window device region` | That piece of work ran on the host instead |
