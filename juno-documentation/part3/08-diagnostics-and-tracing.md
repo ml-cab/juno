@@ -30,7 +30,7 @@ changes what runs where. Each of these is a line to look for before reporting a 
 | Line (shortened) | Meaning |
 |---|---|
 | `heap=... derived from model size` | The launcher chose the heap; pass `--heap` to override |
-| `CPU quantized matmul: ...` / `CPU integer kernels: 128-bit lanes (host preferred 256-bit)` | Which CPU kernels run and at what width ([Chapter 13.7](#ch-13-7)) |
+| `CPU quantized matmul: ...` / `CPU integer kernels: 256-bit lanes (host preferred 256-bit)` | Which CPU kernels run and at what width ([Chapter 13.7](#ch-13-7)) |
 | `weights expanded to FP16 on the CUDA device, 2.0 bytes per weight: ...` | The named formats have no packed kernel (or the backend has none), so they take more memory on the GPU than in the file ([Chapter 2.4](#ch-2-4)) |
 | `weight upload budget ... MiB for N of M layers` | What the weights will take on the GPU, stated before the upload starts |
 | `stopping GPU upload at global layer N to keep ... MiB free for the forward pass` | `--gpu-layers auto` placed the remaining layers on the CPU |

@@ -16,6 +16,7 @@
 package cab.ml.juno.node;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -40,17 +41,17 @@ import java.lang.classfile.instruction.LocalVariable;
 import java.lang.classfile.instruction.OperatorInstruction;
 import java.lang.classfile.instruction.StoreInstruction;
 import java.lang.classfile.instruction.TypeCheckInstruction;
-import java.lang.management.ManagementFactory;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Random;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -85,28 +86,26 @@ class CpuKernelVectorEscapeTest {
 		assertThat(escapes).as("methods through which a vector would cross a call").isEmpty();
 	}
 
-	@ParameterizedTest(name = "type {0}, B={1}")
-	@CsvSource({ "12, 1", "12, 5", "12, 7", "14, 1", "14, 5", "14, 7", "13, 3", "8, 6" })
-	void matmulWithRemainderRowsAllocatesNothingPerRow(int type, int batch) {
-		int rows = 256, cols = 1024;
-		Random rnd = new Random(7L * type + batch);
-		GgufReader.QuantizedTensor w = CpuIntegerKernelsTest.synthetic(type, rows, cols, rnd);
-		float[][] x = new float[batch][cols];
-		for (float[] r : x)
-			for (int i = 0; i < cols; i++)
-				r[i] = (float) rnd.nextGaussian();
-		float[][] y = new float[batch][rows];
-		for (int i = 0; i < 400; i++) // compile the tile before measuring
-			CpuIntegerGemm.sgemmInto(w, x, y, 0, rows, cols);
-		com.sun.management.ThreadMXBean mx = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
-		int calls = 50;
-		long before = allThreads(mx);
-		for (int i = 0; i < calls; i++)
-			CpuIntegerGemm.sgemmInto(w, x, y, 0, rows, cols);
-		long perCall = (allThreads(mx) - before) / calls;
-		// One boxed vector per sub-block of one row is already 256 rows x 4 blocks x 8 sub-blocks x 16 bytes = 128 KB
-		// per call; task bookkeeping is a few hundred bytes per task.
-		assertThat(perCall).as("bytes allocated per call, all threads").isLessThan(16 * 1024);
+	/**
+	 * The matmul with remainder rows allocates nothing per row, at each lane width this host runs in one instruction.
+	 * Each width is measured in a child JVM of its own ({@link CpuKernelVectorEscapeChecks}): a process runs one width
+	 * for its whole life, and a test that calls the other width's kernels in this JVM leaves profiles with which C2
+	 * boxes the vectors here.
+	 */
+	@ParameterizedTest(name = "{0}-bit lanes")
+	@ValueSource(ints = { 128, 256 })
+	void matmulWithRemainderRowsAllocatesNothingPerRow(int width) throws IOException, InterruptedException {
+		assumeTrue(width <= CpuIntegerWidth.preferredBits(), "no " + width + "-bit integer instructions on this host");
+		List<String> cmd = List.of(ProcessHandle.current().info().command().orElse("java"), "--add-modules",
+				"jdk.incubator.vector", "-D" + CpuIntegerWidth.PROPERTY + "=" + width, "-cp",
+				System.getProperty("java.class.path"), ChildJvmChecks.class.getName(),
+				CpuKernelVectorEscapeChecks.class.getName());
+		Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+		p.getOutputStream().close();
+		String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+		assertThat(p.waitFor(600, TimeUnit.SECONDS)).as("child JVM finished").isTrue();
+		assertThat(p.exitValue()).as("child JVM exit code; output:%n%s", out).isZero();
+		assertThat(out).as("the child's reading").contains("checks passed: 8");
 	}
 
 	/**
@@ -140,6 +139,35 @@ class CpuKernelVectorEscapeTest {
 		assertThat(vectorLocals(bytes)).as("vector locals in GqaVectorHead's local variable tables (needs javac -g)")
 				.isPositive();
 		assertThat(carriedReceivers(bytes)).as("Vector API calls on a loop-carried vector in GqaVectorHead").isEmpty();
+	}
+
+	/** The same rule for the 256-bit form of the batched matmul. */
+	@Test
+	void wideBatchedMatmulCallsNothingOnALoopCarriedVector() throws IOException {
+		byte[] bytes;
+		try (InputStream in = CpuIntegerGemm256.class.getResourceAsStream("CpuIntegerGemm256.class")) {
+			bytes = in.readAllBytes();
+		}
+		assertThat(vectorLocals(bytes)).as("vector locals in CpuIntegerGemm256's local variable tables (needs javac -g)")
+				.isPositive();
+		assertThat(carriedReceivers(bytes)).as("Vector API calls on a loop-carried vector in CpuIntegerGemm256").isEmpty();
+	}
+
+	/**
+	 * The same rule for the one-row decode kernels at both widths. The 256-bit Q4_K row called {@code add} on its
+	 * accumulator: in one server JVM of several C2 boxed it, and generation allocated gigabytes per token at a third of
+	 * its speed, while every other process ran the same code without allocating.
+	 */
+	@ParameterizedTest
+	@ValueSource(classes = { CpuIntegerKernels.class, CpuIntegerKernels256.class })
+	void decodeKernelsCallNothingOnALoopCarriedVector(Class<?> kernels) throws IOException {
+		byte[] bytes;
+		try (InputStream in = kernels.getResourceAsStream(kernels.getSimpleName() + ".class")) {
+			bytes = in.readAllBytes();
+		}
+		assertThat(vectorLocals(bytes)).as("vector locals in the local variable tables (needs javac -g)").isPositive();
+		assertThat(carriedReceivers(bytes)).as("Vector API calls on a loop-carried vector in " + kernels.getSimpleName())
+				.isEmpty();
 	}
 
 	/** Vector-typed entries in the class's local variable tables; zero when it was compiled without them. */
@@ -246,13 +274,5 @@ class CpuKernelVectorEscapeTest {
 
 	private static boolean isVector(Class<?> c) {
 		return c.getName().startsWith("jdk.incubator.vector.");
-	}
-
-	private static long allThreads(com.sun.management.ThreadMXBean mx) {
-		long total = 0;
-		for (long b : mx.getThreadAllocatedBytes(mx.getAllThreadIds()))
-			if (b > 0)
-				total += b;
-		return total;
 	}
 }

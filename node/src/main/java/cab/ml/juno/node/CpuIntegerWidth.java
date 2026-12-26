@@ -20,9 +20,10 @@ import jdk.incubator.vector.ByteVector;
 /**
  * The lane width of the CPU integer kernels, chosen once per JVM.
  *
- * <p>By default ({@code auto}) it is 128 bits on every host: the 256-bit
- * kernels are correct everywhere but not yet measured on a host with 256-bit
- * integer instructions (AVX2), so they run only on request.
+ * <p>By default ({@code auto}) it is the widest the host runs in one instruction:
+ * 256 bits where the JVM prefers integer vectors of 256 bits or more (AVX2 and
+ * later), 128 bits everywhere else. The choice holds for generation and prefill
+ * alike, so one process never mixes the two widths.
  * {@code -Djuno.cpu.integerWidth=128|256|auto} forces it; any other value fails
  * at first use with the property named. The host's preferred integer width
  * ({@code ByteVector.SPECIES_PREFERRED}) is reported beside the choice. The 128-bit kernels
@@ -54,15 +55,15 @@ final class CpuIntegerWidth {
 
 	/**
 	 * The width for a forced setting ({@code null}, blank or {@code auto} for
-	 * none) on a host preferring {@code preferredBits}. {@code auto} is 128 at any
-	 * preferred width until the 256-bit kernels are measured on such a host.
+	 * none) on a host preferring {@code preferredBits}: {@code auto} is 256 from a
+	 * preferred width of 256 up, and 128 below it.
 	 *
 	 * @throws IllegalArgumentException for a setting other than auto, 128 or 256
 	 */
 	static int select(String forced, int preferredBits) {
 		String f = forced == null ? "" : forced.trim();
 		if (f.isEmpty() || f.equalsIgnoreCase("auto"))
-			return 128;
+			return preferredBits >= 256 ? 256 : 128;
 		return switch (f) {
 		case "128" -> 128;
 		case "256" -> 256;
