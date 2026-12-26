@@ -36,6 +36,10 @@ License: [Apache 2.0](https://github.com/ml-cab/juno/blob/main/LICENSE)
 
 **Cookbook showcases.** Three new modules in `juno-cookbook` show these features end to end, on Juno alone, as an outside Java team would build them: `private-rag` (questions over a folder of documents: an embedding model retrieves, a reranker reorders, a chat model answers with citations), `ticket-triage` (support tickets routed to queues by their nearest labelled examples, with a generative vote from `n` and `logit_bias` as a cross-check), and `adapter-router` (a Spring Boot front-end that sends each request to the LoRA adapter whose profile is nearest, between processes or per request). See [Part 14](#ch-14-1).
 
+**An abandoned stream stops.** When a streaming client closes its connection, the server ends that generation within a token or two instead of computing the rest of the reply for nobody; other requests continue. See [Chapter 5.3](#ch-5-3).
+
+**A damaged model file is refused by name.** A GGUF file that is cut short, or states a length or count it cannot hold, is refused with one line saying where (`model.gguf is damaged or incomplete: ...`) instead of an out-of-memory or buffer error.
+
 **Long prompts encode in milliseconds.** On SentencePiece models (TinyLlama, Phi-3, Mistral, LLaVA) the time to tokenize a prompt grew with the square of its length and reached seconds for a few thousand words, before the first token was computed. It no longer does, and the tokens are the same.
 
 **The model store.** Entries carry a `capability` (`chat`, `vision`, `embedding`, `rerank`); embedding entries list their pooling, their `dimensions` sizes and the query/document prefixes the model expects; an entry may name a `companion` file that the store downloads, verifies and deletes with the model. See [Chapter 3.11](#ch-3-11).

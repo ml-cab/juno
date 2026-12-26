@@ -129,17 +129,19 @@ public final class RequestScheduler {
 
 	/**
 	 * Submit a request for async execution. Returns immediately. Tokens delivered
-	 * via consumer; future completes on generation finish.
+	 * via consumer; future completes on generation finish. Cancelling the future, or a consumer that reports
+	 * {@link TokenConsumer#cancelled()}, ends the generation at its next token.
 	 *
 	 * @throws QueueFullException if queue has reached maxQueueDepth
 	 */
-	public CompletableFuture<GenerationResult> submit(InferenceRequest request, TokenConsumer consumer) {
+	public CompletableFuture<GenerationResult> submit(InferenceRequest request, TokenConsumer tokenConsumer) {
 		if (inflight.size() >= maxQueueDepth) {
 			throw new QueueFullException("Request queue full (" + maxQueueDepth + "). Retry later.",
 					estimateRetryAfterSeconds());
 		}
 
 		CompletableFuture<GenerationResult> future = new CompletableFuture<>();
+		TokenConsumer consumer = new CancellableConsumer(tokenConsumer, future);
 		// Register to inflight BEFORE queue.offer() — no lost-wakeup risk
 		InflightEntry entry = new InflightEntry(request, consumer, future);
 		if (request.sessionId() != null) {

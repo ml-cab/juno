@@ -141,6 +141,7 @@ public final class OpenAiAdapter {
 		case EOS_TOKEN, STOP_TOKEN -> "stop";
 		case MAX_TOKENS -> "length";
 		case ERROR -> "error";
+		case CANCELLED -> "cancelled";
 		};
 	}
 

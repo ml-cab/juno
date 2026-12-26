@@ -24,6 +24,16 @@ Error responses from the OpenAI-compatible API follow the OpenAI error envelope:
 | 429 | `rate_limit_exceeded` | Scheduler queue full; `Retry-After` header is set |
 | 500 | `internal_error` | Unexpected inference error |
 
+## When a streaming client disconnects
+
+Closing the connection of a streaming request (`/v1/chat/completions` with `stream: true`, `/v1/inference/stream`,
+the streaming `/v1/vision/chat`) ends its generation. The server notices when it next writes to the closed connection,
+usually within a token or two; other requests in the same batch continue. With `n` above 1, all choices end together. A
+session keeps its prompt, so the conversation can continue.
+
+A request that writes nothing while it works is not noticed and runs to its end: a blocking request, and a streaming
+request with `tools`, whose reply is sent once it is complete. A prompt being processed is finished first.
+
 ## Session endpoints
 
 `/v1/sessions/{id}/save`, `/restore` and `DELETE /v1/sessions/{id}` answer errors in the native

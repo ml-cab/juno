@@ -1,5 +1,23 @@
 ## Status 
 
+**Session 180** - Generation stops when a streaming client disconnects; a damaged GGUF file is refused in one line
+
+- Closing the connection of a streaming request (`/v1/chat/completions`, `/v1/inference/stream`, `/v1/vision/chat`) ends
+  its generation, usually within a token or two, on the static and the continuous schedule. Only that request ends; with
+  `n` above 1 all its choices do. A session keeps its prompt for the next turn. Cancelling the future returned by
+  `RequestScheduler.submit` does the same. Blocking requests, and streaming requests with `tools`, write nothing until
+  the reply is complete and still run to their end. Chapter 5.3.
+- `GgufReader` checks every length, count and size in a model file against the file before reserving memory. A damaged
+  or incomplete file is refused by name, with the position, where it used to fail with an out-of-memory or buffer
+  error; `./juno`, `merge` and `gguf-info` print one `ERROR:` line and exit with status 1.
+- Corrected: the stream writers caught an exception that a servlet writer never throws, so a closed connection went
+  unnoticed. All event streams now go through `SseWriter`.
+- Tests: `GenerationCancelTest` (single, static batch, continuous, a session's prompt, requests cancelled while waiting
+  or in prefill), `StreamDisconnectTest` (three routes over HTTP), `GgufReaderDamagedFileTest` (lengths, counts,
+  dimensions, a header cut at every byte, missing weights).
+
+---
+
 **Session 179** - Measure retrieval on your own documents: the `eval` package, `./juno ret-eval` and an HTML report
 
 - `cab.ml.juno.retrieval.eval`: `QuestionSets` reads questions of known answer (question, answering files, a phrase of

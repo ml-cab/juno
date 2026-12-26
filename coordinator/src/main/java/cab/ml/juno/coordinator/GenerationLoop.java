@@ -400,6 +400,10 @@ public final class GenerationLoop {
 						generated[i].add(nextToken);
 						historyBufs[i].append(nextToken);
 						allTokens[i] = GenerationLoop.appendToken(allTokens[i], nextToken);
+						if (generated[i].size() < maxTokens[i] && entries.get(i).consumer().cancelled()) {
+							reasons[i] = GenerationResult.StopReason.CANCELLED;
+							active[i] = false;
+						}
 					}
 				}
 			}
@@ -408,15 +412,8 @@ public final class GenerationLoop {
 		// ── Build results + cleanup ───────────────────────────────────────────
 		List<GenerationResult> results = new ArrayList<>(n);
 		for (int i = 0; i < n; i++) {
-			EosOutputFilter.Outcome flushedEos = eosFilters[i].finish(streams[i].flush());
-			StopSequenceFilter.Outcome flushedStop = stopFilters[i].finish(flushedEos.emit());
-			if (!flushedStop.emit().isEmpty()) {
-				entries.get(i).consumer().onToken(flushedStop.emit(), -1, generated[i].size());
-			}
-			if (flushedEos.stop())
-				reasons[i] = GenerationResult.StopReason.EOS_TOKEN;
-			else if (flushedStop.stop())
-				reasons[i] = GenerationResult.StopReason.STOP_TOKEN;
+			reasons[i] = flushHeldText(reasons[i], streams[i], eosFilters[i], stopFilters[i],
+					entries.get(i).consumer(), generated[i].size());
 
 			// No cachePrefix call: the KV released just below is the only KV this request
 			// ever owned, so any trie entry registered for it would dangle immediately and
@@ -655,6 +652,12 @@ public final class GenerationLoop {
 
 			if (stop)
 				break;
+			// Asked only after a decode step: that step writes the last prompt position, which the session's
+			// cached prompt below claims to hold.
+			if (step < maxTokens && consumer.cancelled()) {
+				stopReason = GenerationResult.StopReason.CANCELLED;
+				break;
+			}
 		}
 		log.info("Decode: loop EXITED kvKey=" + kvKey + " tokensGenerated=" + generatedIds.size() + " stopReason="
 				+ stopReason);
@@ -700,14 +703,7 @@ public final class GenerationLoop {
 			loraSelections.clear(kvKey);
 		}
 
-		EosOutputFilter.Outcome flushedEos = eosFilter.finish(stream.flush());
-		StopSequenceFilter.Outcome flushedStop = stopFilter.finish(flushedEos.emit());
-		if (!flushedStop.emit().isEmpty())
-			consumer.onToken(flushedStop.emit(), -1, generatedIds.size());
-		if (flushedEos.stop())
-			stopReason = GenerationResult.StopReason.EOS_TOKEN;
-		else if (flushedStop.stop())
-			stopReason = GenerationResult.StopReason.STOP_TOKEN;
+		stopReason = flushHeldText(stopReason, stream, eosFilter, stopFilter, consumer, generatedIds.size());
 
 		GenerationResult result = new GenerationResult(kvKey, stopFilter.text(), generatedIds, promptIds.length,
 				generatedIds.size(), stopReason, Instant.now(), Duration.between(start, Instant.now()));
@@ -715,6 +711,23 @@ public final class GenerationLoop {
 				+ generatedIds.size() + " totalDurationMs=" + result.latency().toMillis() + " textLength="
 				+ result.text().length());
 		return result;
+	}
+
+	/**
+	 * Sends the text the filters still hold at the end of a request, unless it was cancelled, and returns why the
+	 * request ended: the held text can turn out to be an end marker or a stop string.
+	 */
+	static GenerationResult.StopReason flushHeldText(GenerationResult.StopReason reason,
+			Tokenizer.StreamContext stream, EosOutputFilter eosFilter, StopSequenceFilter stopFilter,
+			TokenConsumer consumer, int generated) {
+		if (reason == GenerationResult.StopReason.CANCELLED)
+			return reason;
+		EosOutputFilter.Outcome eos = eosFilter.finish(stream.flush());
+		StopSequenceFilter.Outcome stop = stopFilter.finish(eos.emit());
+		if (!stop.emit().isEmpty())
+			consumer.onToken(stop.emit(), -1, generated);
+		return eos.stop() ? GenerationResult.StopReason.EOS_TOKEN
+				: stop.stop() ? GenerationResult.StopReason.STOP_TOKEN : reason;
 	}
 
 	/**

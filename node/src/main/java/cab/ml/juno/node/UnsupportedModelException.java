@@ -18,7 +18,8 @@ package cab.ml.juno.node;
 import java.io.IOException;
 
 /**
- * A model file Juno refuses to load because it declares something no verified handler implements.
+ * A model file Juno refuses to load because it declares something no verified handler implements, or because it is
+ * damaged or incomplete (a length, count or size the file cannot hold).
  * Distinct from an I/O failure so a launcher can report it as a refused file, in one line, rather
  * than as a crash.
  */

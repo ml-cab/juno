@@ -912,7 +912,7 @@ public final class InferenceApiServer {
 		ctx.json(toResponse(result, request.modelId()));
 	}
 
-	private void handleStreamingInference(Context ctx) {
+	private void handleStreamingInference(Context ctx) throws java.io.IOException {
 		// Parse request body before switching to SSE mode
 		ApiInferenceRequest body = parseBody(ctx);
 		if (body == null)
@@ -926,21 +926,8 @@ public final class InferenceApiServer {
 		if (request == null)
 			return;
 
-		// Set SSE headers manually — Javalin's sse() API doesn't support
-		// POST bodies, so we drive SSE by hand on a regular POST route.
-		ctx.res().setContentType("text/event-stream");
-		ctx.res().setCharacterEncoding("UTF-8");
-		ctx.res().setHeader("Cache-Control", "no-cache");
-		ctx.res().setHeader("X-Accel-Buffering", "no");
-
-		SseTokenConsumer consumer = new SseTokenConsumer(request.requestId(), data -> {
-			try {
-				ctx.res().getWriter().write("data: " + data + "\n\n");
-				ctx.res().getWriter().flush();
-			} catch (Exception e) {
-				log.fine("SSE write failed (client disconnected?): " + e.getMessage());
-			}
-		});
+		// Javalin's sse() API doesn't support POST bodies, so we drive SSE by hand on a regular POST route.
+		SseTokenConsumer consumer = new SseTokenConsumer(request.requestId(), SseWriter.open(ctx));
 
 		try {
 			long start = System.currentTimeMillis();
@@ -949,7 +936,6 @@ public final class InferenceApiServer {
 				latencyReporter.recordLatency(System.currentTimeMillis() - start);
 			String finishReason = toFinishReason(result.stopReason());
 			consumer.sendComplete(finishReason);
-			ctx.res().getWriter().flush();
 		} catch (Exception e) {
 			consumer.sendComplete("error");
 			log.warning("SSE generation error for " + request.requestId() + ": " + e.getMessage());
@@ -1148,6 +1134,7 @@ public final class InferenceApiServer {
 		case EOS_TOKEN, STOP_TOKEN -> "stop";
 		case MAX_TOKENS -> "length";
 		case ERROR -> "error";
+		case CANCELLED -> "cancelled";
 		};
 	}
 

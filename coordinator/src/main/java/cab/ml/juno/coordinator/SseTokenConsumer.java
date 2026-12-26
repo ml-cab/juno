@@ -38,6 +38,11 @@ public final class SseTokenConsumer implements TokenConsumer {
 	@FunctionalInterface
 	public interface SseEmitter {
 		void emit(String data);
+
+		/** Whether the receiver has gone, so that generating for it can stop. */
+		default boolean disconnected() {
+			return false;
+		}
 	}
 
 	private final String requestId;
@@ -55,6 +60,11 @@ public final class SseTokenConsumer implements TokenConsumer {
 	@Override
 	public void onToken(String piece, int tokenId, int position) {
 		emitter.emit(buildEvent(piece, tokenId, false, null));
+	}
+
+	@Override
+	public boolean cancelled() {
+		return emitter.disconnected();
 	}
 
 	/**

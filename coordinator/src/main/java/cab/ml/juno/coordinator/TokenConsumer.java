@@ -74,6 +74,15 @@ public interface TokenConsumer {
 		return false;
 	}
 
+	/**
+	 * Whether nobody waits for this request any more (its client has disconnected, say). Generation asks after each
+	 * token, on every schedule, and ends the request with {@link GenerationResult.StopReason#CANCELLED}. Called on
+	 * the generating thread, so it must be cheap and must not block.
+	 */
+	default boolean cancelled() {
+		return false;
+	}
+
 	/** No-op consumer — useful for non-streaming (batch) generation. */
 	static TokenConsumer discard() {
 		return DISCARD;

@@ -249,18 +249,9 @@ public final class OpenAiChatHandler {
 			boolean disclosureEnabled) {
 		String completionId = OpenAiAdapter.chatCompletionId(request.requestId());
 		long created = request.receivedAt().getEpochSecond();
-		ctx.res().setContentType("text/event-stream");
-		ctx.res().setCharacterEncoding("UTF-8");
-		ctx.res().setHeader("Cache-Control", "no-cache");
-		ctx.res().setHeader("X-Accel-Buffering", "no");
-
-		final java.io.PrintWriter writer;
-		try {
-			writer = ctx.res().getWriter();
-		} catch (IOException e) {
-			openAiError(ctx, 500, "internal_error", "internal_error", "Could not open response writer", null);
+		final SseWriter sse = openStream(ctx);
+		if (sse == null)
 			return;
-		}
 
 		try {
 			TokenConsumer consumer = new TokenConsumer() {
@@ -271,13 +262,18 @@ public final class OpenAiChatHandler {
 					if (disclosureEnabled) {
 						firstChunk.put(AiDisclosure.FIELD_NAME, AiDisclosure.DISCLOSURE_TEXT);
 					}
-					writeChunkQuietly(writer, firstChunk);
+					writeChunkQuietly(sse, firstChunk);
 				}
 
 				@Override
 				public void onToken(String piece, int tokenId, int position) {
-					writeChunkQuietly(writer, chunkRoot(completionId, created, modelId,
+					writeChunkQuietly(sse, chunkRoot(completionId, created, modelId,
 							List.of(chunkChoice(0, Map.of("content", piece != null ? piece : ""), null))));
+				}
+
+				@Override
+				public boolean cancelled() {
+					return sse.disconnected();
 				}
 			};
 
@@ -285,10 +281,9 @@ public final class OpenAiChatHandler {
 			GenerationResult result = scheduler.submit(request, consumer).join();
 			latencyCallback.accept(System.currentTimeMillis() - start);
 
-			writeSseChunk(writer, chunkRoot(completionId, created, modelId, List.of(
+			writeSseChunk(sse, chunkRoot(completionId, created, modelId, List.of(
 					chunkChoice(0, Map.of("content", ""), OpenAiAdapter.toOpenAiFinishReason(result.stopReason())))));
-			writer.write("data: [DONE]\n\n");
-			writer.flush();
+			sse.emit("[DONE]");
 		} catch (SessionBusyException e) {
 			sessionBusy(ctx, e, true);
 		} catch (RequestScheduler.QueueFullException e) {
@@ -302,18 +297,9 @@ public final class OpenAiChatHandler {
 			boolean disclosureEnabled, OpenAiTools.ParsedRequest toolsReq) {
 		String completionId = OpenAiAdapter.chatCompletionId(request.requestId());
 		long created = request.receivedAt().getEpochSecond();
-		ctx.res().setContentType("text/event-stream");
-		ctx.res().setCharacterEncoding("UTF-8");
-		ctx.res().setHeader("Cache-Control", "no-cache");
-		ctx.res().setHeader("X-Accel-Buffering", "no");
-
-		final java.io.PrintWriter writer;
-		try {
-			writer = ctx.res().getWriter();
-		} catch (IOException e) {
-			openAiError(ctx, 500, "internal_error", "internal_error", "Could not open response writer", null);
+		final SseWriter sse = openStream(ctx);
+		if (sse == null)
 			return;
-		}
 
 		try {
 			long start = System.currentTimeMillis();
@@ -325,7 +311,7 @@ public final class OpenAiChatHandler {
 			if (disclosureEnabled) {
 				first.put(AiDisclosure.FIELD_NAME, AiDisclosure.DISCLOSURE_TEXT);
 			}
-			writeSseChunk(writer, first);
+			writeSseChunk(sse, first);
 
 			List<Map<String, Object>> toolCalls = parseToolCalls(result, toolsReq);
 			String finish = OpenAiTools.finishReason(result.stopReason(), !toolCalls.isEmpty());
@@ -338,15 +324,14 @@ public final class OpenAiChatHandler {
 				}
 				Map<String, Object> delta = new LinkedHashMap<>();
 				delta.put("tool_calls", indexed);
-				writeSseChunk(writer, chunkRoot(completionId, created, modelId, List.of(chunkChoice(0, delta, finish))));
+				writeSseChunk(sse, chunkRoot(completionId, created, modelId, List.of(chunkChoice(0, delta, finish))));
 			} else {
-				writeSseChunk(writer, chunkRoot(completionId, created, modelId,
+				writeSseChunk(sse, chunkRoot(completionId, created, modelId,
 						List.of(chunkChoice(0, Map.of("content", result.text() != null ? result.text() : ""), null))));
-				writeSseChunk(writer, chunkRoot(completionId, created, modelId,
+				writeSseChunk(sse, chunkRoot(completionId, created, modelId,
 						List.of(chunkChoice(0, Map.of("content", ""), finish))));
 			}
-			writer.write("data: [DONE]\n\n");
-			writer.flush();
+			sse.emit("[DONE]");
 		} catch (SessionBusyException e) {
 			sessionBusy(ctx, e, true);
 		} catch (RequestScheduler.QueueFullException e) {
@@ -451,21 +436,14 @@ public final class OpenAiChatHandler {
 			futures.get(i).whenComplete((r, e) -> events.add(new ChoiceEvent(index, null, r, e)));
 		}
 
-		ctx.res().setContentType("text/event-stream");
-		ctx.res().setCharacterEncoding("UTF-8");
-		ctx.res().setHeader("Cache-Control", "no-cache");
-		ctx.res().setHeader("X-Accel-Buffering", "no");
-		final java.io.PrintWriter writer;
-		try {
-			writer = ctx.res().getWriter();
-		} catch (IOException e) {
+		final SseWriter sse = openStream(ctx);
+		if (sse == null) {
 			ChoiceFanOut.cancelAll(futures);
-			openAiError(ctx, 500, "internal_error", "internal_error", "Could not open response writer", null);
 			return;
 		}
 
 		boolean sequential = fieldOptions.choicesStream() == SamplingFieldOptions.ChoicesStream.SEQUENTIAL;
-		var chunks = new ChoiceChunks(writer, completionId, created, modelId, disclosureEnabled);
+		var chunks = new ChoiceChunks(sse, completionId, created, modelId, disclosureEnabled);
 		try {
 			if (!sequential) {
 				for (int i = 0; i < n; i++)
@@ -479,6 +457,10 @@ public final class OpenAiChatHandler {
 			int current = 0;
 			int ended = 0;
 			while (ended < n) {
+				if (sse.disconnected()) {
+					ChoiceFanOut.cancelAll(futures);
+					return;
+				}
 				ChoiceEvent ev = events.take();
 				if (ev.error() != null) {
 					ChoiceFanOut.cancelAll(futures);
@@ -512,8 +494,7 @@ public final class OpenAiChatHandler {
 				}
 			}
 			latencyCallback.accept(System.currentTimeMillis() - start);
-			writer.write("data: [DONE]\n\n");
-			writer.flush();
+			sse.emit("[DONE]");
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 			ChoiceFanOut.cancelAll(futures);
@@ -525,14 +506,14 @@ public final class OpenAiChatHandler {
 
 	/** Writes the chunks of several choices; the first chunk carries the disclosure. */
 	private static final class ChoiceChunks {
-		private final java.io.PrintWriter writer;
+		private final SseWriter sse;
 		private final String id;
 		private final long created;
 		private final String modelId;
 		private boolean disclosurePending;
 
-		ChoiceChunks(java.io.PrintWriter writer, String id, long created, String modelId, boolean disclosure) {
-			this.writer = writer;
+		ChoiceChunks(SseWriter sse, String id, long created, String modelId, boolean disclosure) {
+			this.sse = sse;
 			this.id = id;
 			this.created = created;
 			this.modelId = modelId;
@@ -556,7 +537,7 @@ public final class OpenAiChatHandler {
 				root.put(AiDisclosure.FIELD_NAME, AiDisclosure.DISCLOSURE_TEXT);
 				disclosurePending = false;
 			}
-			writeSseChunk(writer, root);
+			writeSseChunk(sse, root);
 		}
 	}
 
@@ -579,13 +560,9 @@ public final class OpenAiChatHandler {
 			return;
 		}
 		latencyCallback.accept(System.currentTimeMillis() - start);
-		ctx.res().setContentType("text/event-stream");
-		ctx.res().setCharacterEncoding("UTF-8");
-		ctx.res().setHeader("Cache-Control", "no-cache");
-		ctx.res().setHeader("X-Accel-Buffering", "no");
 		try {
-			java.io.PrintWriter writer = ctx.res().getWriter();
-			var chunks = new ChoiceChunks(writer, OpenAiAdapter.chatCompletionId(request.requestId()),
+			SseWriter sse = SseWriter.open(ctx);
+			var chunks = new ChoiceChunks(sse, OpenAiAdapter.chatCompletionId(request.requestId()),
 					request.receivedAt().getEpochSecond(), modelId, disclosureEnabled);
 			for (int i = 0; i < results.size(); i++) {
 				GenerationResult result = results.get(i);
@@ -607,16 +584,25 @@ public final class OpenAiChatHandler {
 					chunks.chunk(i, Map.of("content", ""), finish);
 				}
 			}
-			writer.write("data: [DONE]\n\n");
-			writer.flush();
+			sse.emit("[DONE]");
 		} catch (IOException e) {
 			log.warning("OpenAI streaming error: " + e.getMessage());
 		}
 	}
 
-	private static void writeChunkQuietly(java.io.Writer writer, Map<String, Object> chunk) {
+	/** The response as an event stream, or null once a 500 has been answered. */
+	private static SseWriter openStream(Context ctx) {
 		try {
-			writeSseChunk(writer, chunk);
+			return SseWriter.open(ctx);
+		} catch (IOException e) {
+			openAiError(ctx, 500, "internal_error", "internal_error", "Could not open response writer", null);
+			return null;
+		}
+	}
+
+	private static void writeChunkQuietly(SseWriter sse, Map<String, Object> chunk) {
+		try {
+			writeSseChunk(sse, chunk);
 		} catch (IOException e) {
 			log.fine("SSE write failed: " + e.getMessage());
 		}
@@ -641,11 +627,8 @@ public final class OpenAiChatHandler {
 		return c;
 	}
 
-	private static void writeSseChunk(java.io.Writer writer, Map<String, Object> chunk) throws IOException {
-		writer.write("data: ");
-		writer.write(JSON.writeValueAsString(chunk));
-		writer.write("\n\n");
-		writer.flush();
+	private static void writeSseChunk(SseWriter sse, Map<String, Object> chunk) throws IOException {
+		sse.emit(JSON.writeValueAsString(chunk));
 	}
 
 	public void handleListModels(Context ctx) {

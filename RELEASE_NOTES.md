@@ -33,6 +33,10 @@ Juno is a pure-Java distributed LLM inference/fine-tuning engine. Requires JDK 2
 
 **The model store.** Entries carry a `capability` (`chat`, `vision`, `embedding`, `rerank`); embedding entries list their pooling, their `dimensions` sizes and the query/document prefixes the model expects; an entry may name a `companion` file that the store downloads, verifies and deletes with the model. See documentation chapter 3.11.
 
+**An abandoned stream stops.** When a streaming client closes its connection, the server ends that generation within a token or two instead of computing the rest of the reply for nobody; other requests continue. See chapter 5.3.
+
+**A damaged model file is refused by name.** A GGUF file that is cut short, or states a length or count it cannot hold, is refused with one line saying where (`model.gguf is damaged or incomplete: ...`) instead of an out-of-memory or buffer error.
+
 ### Behaviour changes when upgrading from 0.1.2
 
 - **`/v1/embeddings` vectors are unit length by default**, for chat models too (0.1.2 returned the raw pooled vector). Send `"x_juno_normalize": false` for the raw vector.
