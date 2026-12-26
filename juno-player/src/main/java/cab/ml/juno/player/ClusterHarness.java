@@ -525,23 +525,7 @@ public final class ClusterHarness implements AutoCloseable {
 		if (loraServe != null && !loraServe.isBlank())
 			cmd.add("-D" + cab.ml.juno.node.LoraMmqPolicy.SERVE_PROPERTY + "=" + loraServe);
 
-		// KV cache element types — ConsoleMain sets these as system properties on the
-		// coordinator; forked nodes are separate JVMs and must receive -D explicitly
-		// (env inheritance alone is not enough when the user passed CLI flags).
-		forwardSysProp(cmd, cab.ml.juno.kvcache.CacheTypeOptions.ENV_K);
-		forwardSysProp(cmd, cab.ml.juno.kvcache.CacheTypeOptions.ENV_V);
-		forwardSysProp(cmd, cab.ml.juno.kvcache.ServeScheduleOptions.ENV);
-		forwardSysProp(cmd, cab.ml.juno.kvcache.KvPageSizeOptions.ENV);
-		forwardSysProp(cmd, cab.ml.juno.node.GpuResidencyOptions.ENV_PROPERTY);
-		forwardSysProp(cmd, cab.ml.juno.node.PrefillRegionOptions.ENV_PROPERTY);
-		forwardSysProp(cmd, cab.ml.juno.node.BatchDecodeRegionOptions.ENV_PROPERTY);
-		// Session saves: each node writes its own layers under the coordinator's --session-dir (node-pinned files).
-		forwardSysProp(cmd, cab.ml.juno.kvcache.SessionDirOptions.ENV);
-		// --mmap-weights: each node maps (or reads) its own layer range of the model file.
-		forwardSysProp(cmd, cab.ml.juno.node.WeightMapping.PROPERTY);
-		// NodeMain's backend switch (default true: the GPU wherever one is usable), so a caller can keep the
-		// forked nodes on the CPU.
-		forwardSysProp(cmd, "JUNO_USE_GPU");
+		cmd.addAll(nodeSettings());
 
 		// Health reporter: each node JVM pushes its own heap stats to the sidecar.
 		if (healthUrl != null) {
@@ -698,6 +682,35 @@ public final class ClusterHarness implements AutoCloseable {
 		} catch (IOException e) {
 			// already closed: the node is exiting
 		}
+	}
+
+	/**
+	 * The launch's settings a forked node needs, as {@code -Dkey=value}: each one the console stored as a system
+	 * property and node code reads. The environment is inherited, a flag is not.
+	 */
+	static java.util.List<String> nodeSettings() {
+		java.util.List<String> cmd = new java.util.ArrayList<>();
+		// KV cache element types — ConsoleMain sets these as system properties on the
+		// coordinator; forked nodes are separate JVMs and must receive -D explicitly
+		// (env inheritance alone is not enough when the user passed CLI flags).
+		forwardSysProp(cmd, cab.ml.juno.kvcache.CacheTypeOptions.ENV_K);
+		forwardSysProp(cmd, cab.ml.juno.kvcache.CacheTypeOptions.ENV_V);
+		forwardSysProp(cmd, cab.ml.juno.kvcache.ServeScheduleOptions.ENV);
+		forwardSysProp(cmd, cab.ml.juno.kvcache.KvPageSizeOptions.ENV);
+		forwardSysProp(cmd, cab.ml.juno.node.GpuLayerOffload.ENV_PROPERTY);
+		forwardSysProp(cmd, cab.ml.juno.node.MmqOptions.ENV_PROPERTY);
+		forwardSysProp(cmd, cab.ml.juno.node.GpuAttentionOptions.ENV_PROPERTY);
+		forwardSysProp(cmd, cab.ml.juno.node.GpuResidencyOptions.ENV_PROPERTY);
+		forwardSysProp(cmd, cab.ml.juno.node.PrefillRegionOptions.ENV_PROPERTY);
+		forwardSysProp(cmd, cab.ml.juno.node.BatchDecodeRegionOptions.ENV_PROPERTY);
+		// Session saves: each node writes its own layers under the coordinator's --session-dir (node-pinned files).
+		forwardSysProp(cmd, cab.ml.juno.kvcache.SessionDirOptions.ENV);
+		// --mmap-weights: each node maps (or reads) its own layer range of the model file.
+		forwardSysProp(cmd, cab.ml.juno.node.WeightMapping.PROPERTY);
+		// NodeMain's backend switch (default true: the GPU wherever one is usable), so a caller can keep the
+		// forked nodes on the CPU.
+		forwardSysProp(cmd, "JUNO_USE_GPU");
+		return cmd;
 	}
 
 	/** Append {@code -Dkey=value} when the coordinator JVM has a non-blank property. */

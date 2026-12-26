@@ -59,9 +59,9 @@ public final class LoraTrainNotices {
 
 	/** {@code --mmq} preferred during {@code juno lora} train — frozen path stays FP. */
 	public static final String MMQ_TRAIN_IGNORED =
-			"LoRA training ignores --mmq (fused Q4_K). Frozen weights stay FP16/FP32.\n"
-					+ "  Use --lora-play for playback fused Q4_K. Training needs a transpose "
-					+ "path that packed Q4 does not provide.";
+			"LoRA training ignores --mmq: frozen weights stay FP16/FP32, never packed.\n"
+					+ "  --lora-play keeps them packed. Training also needs the transposed product, "
+					+ "which no packed kernel computes.";
 
 	/** {@code --gpu-attention} preferred during {@code juno lora} train/play — attention stays scalar CPU. */
 	public static final String GPU_ATTENTION_IGNORED =

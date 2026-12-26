@@ -65,7 +65,7 @@ import cab.ml.juno.kvcache.SessionKvTensor;
  * keeping the live float footprint at ≈1 kB instead of ≈65 MB per tensor.
  *
  * <p>When constructed with {@link CudaMatVec}, fused QKV and fused gate+up weights
- * are uploaded either as packed Q4_K ({@code --mmq on/auto}) — one physical matrix
+ * are uploaded either packed ({@code --mmq on/auto}) — one physical matrix
  * per fused tensor, GEMV then host-slice — or dequantised and split into FP16
  * {@link DeviceHalfMatrix} slices. Non-fused projections use the same Q4 / FP16
  * choice via {@link MatVec#sgemv}, matching {@link LlamaTransformerHandler} on GPU.
@@ -132,9 +132,11 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 	private DeviceHalfMatrix[] ffnUpDev = null;
 	private DeviceHalfMatrix[] wDownDev = null;
 	private DeviceHalfMatrix outputProjDev = null;
+	/** The output projection in its file format, when a packed kernel multiplies it; {@link #outputProjDev} otherwise. */
+	private DeviceQ4KMatrix outputProjQ4Dev = null;
 
 	/**
-	 * Packed Q4_K residency when {@code --mmq} prefers fused GEMV. Fused QKV /
+	 * Packed residency when {@code --mmq} prefers it. Fused QKV /
 	 * gate_up stay one physical matrix; forward runs one GEMV then host-slices
 	 * the output into Q/K/V or gate/up.
 	 */
@@ -281,14 +283,15 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 			logLayerMemory(i, H, kvDim, I, attnQkv[li], wo[li], ffnGateUp[li], wDown[li]);
 		}
 
+		// Before the upload: its stop rule reserves the KV mirror at the size this chooses.
+		this.gpuAttention = GpuAttentionMirror.open(backend, "Phi-3", L, kvDim, cfg.numHeads(), cfg.headDim(),
+				cfg.gqaRatio());
 		if (backend instanceof GpuMatVec cuda) {
-			gpuLayersResolved = uploadGpuWeights(cuda, L, H, kvDim, I);
+			gpuLayersResolved = uploadGpuWeights(cuda, r, L, H, kvDim, I);
 		} else {
 			gpuLayersResolved = 0;
 		}
 		// CpuMatVec: device fields stay null (defaults above).
-		this.gpuAttention = GpuAttentionMirror.open(backend, "Phi-3", L, kvDim, cfg.numHeads(), cfg.headDim(),
-				cfg.gqaRatio());
 		this.prefillRegion = openPrefillRegion(backend, L);
 		this.residentQkv = GpuResidencyOptions.fromEnv().requested() ? openResidentQkv(backend, L) : null;
 		this.residentBatch = ResidentBatchDecode.open("Phi-3", this.residentQkv);
@@ -297,12 +300,12 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 				+ (hasOutputProj ? "with output projection" : "no output projection"));
 	}
 
-	private int uploadGpuWeights(GpuMatVec cuda, int L, int H, int kvDim, int I) {
+	private int uploadGpuWeights(GpuMatVec cuda, GgufReader r, int L, int H, int kvDim, int I) throws IOException {
 		GpuLayerOffload policy = GpuLayerOffload.fromEnv();
 		int totalLayers = cfg.numLayers();
 		boolean tryMmq = MmqOptions.fromEnv().preferMmq() && cuda.supportsQ4KMmq();
 		if (tryMmq)
-			log.info("Fused packed-weight MMQ enabled (mmq=" + MmqOptions.fromEnv().policyLabel() + ")");
+			log.info(MmqOptions.ENABLED_NOTICE + " (mmq=" + MmqOptions.fromEnv().policyLabel() + ")");
 		log.info("Uploading Phi-3 projection weights to GPU (FP16"
 				+ (tryMmq ? ", packed when the type has a fused kernel" : "")
 				+ ", gpu-layers=" + policy.policyLabel(totalLayers) + ")…");
@@ -318,17 +321,30 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 		DeviceQ4KMatrix[] gateUpQ4 = tryMmq ? new DeviceQ4KMatrix[L] : null;
 		DeviceQ4KMatrix[] downQ4 = tryMmq ? new DeviceQ4KMatrix[L] : null;
 		DeviceHalfMatrix outD = null;
+		DeviceQ4KMatrix outQ4 = null;
+		// The file's bytes, uploaded as they are when a packed kernel multiplies them; the CPU uses the float copy.
+		GgufReader.QuantizedTensor outputQuant = hasOutputProj && tryMmq ? Q4KResidentUpload.outputProjection(r) : null;
 		int resolvedGlobal = 0;
 		try {
+			UploadStopRule stop = UploadStopRule.of("Phi-3", cuda, policy, prefillRegionShape(), true, tryMmq, L,
+					gpuAttention != null ? gpuAttention.formats() : null);
+			if (policy.mode() != GpuLayerOffload.Mode.NONE)
+				ExpandedWeightsNotice.announce("Phi-3", r, cuda.gpuContext().backendLabel(),
+						ExpandedWeightsNotice.Packing.of(cuda), Short.BYTES, true);
+			WeightUploadPlan plan = WeightUploadPlan.of(r, startLayer, endLayer, hasOutputProj, tryMmq, Short.BYTES);
+			stop.budget(plan, policy, startLayer, L, totalLayers);
 			for (int li = 0; li < L; li++) {
 				int global = startLayer + li;
 				if (!policy.isAuto() && !policy.residentForGlobalLayer(global, totalLayers))
 					continue;
+				if (!stop.admitsLayer(global, plan.layerBytes(li)))
+					break;
 				try {
 					uploadPhi3Layer(cuda, li, H, kvDim, I, tryMmq,
 							qD, kD, vD, woD, gD, uD, dD,
 							qkvQ4, woQ4, gateUpQ4, downQ4);
 					resolvedGlobal = Math.max(resolvedGlobal, global + 1);
+					stop.layerUploaded();
 				} catch (IllegalStateException ex) {
 					if (!phi3HandleLayerOom(policy, ex, global))
 						throw ex;
@@ -338,10 +354,13 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 			boolean allLayersGpu = policy.isAuto()
 					? resolvedGlobal >= totalLayers
 					: policy.residentOutputProjection(totalLayers);
-			if (hasOutputProj && allLayersGpu) {
+			if (hasOutputProj && allLayersGpu && stop.admitsOutputProjection(plan.outputBytes())) {
 				try {
 					int actualVocab = outputProj.length / H;
-					outD = cuda.uploadHalf(outputProj, actualVocab, H);
+					if (Q4KResidentUpload.preferPacked(tryMmq, outputQuant, H))
+						outQ4 = cuda.uploadKQuant(outputQuant.bytes(), actualVocab, H, outputQuant.type());
+					else
+						outD = cuda.uploadHalf(outputProj, actualVocab, H);
 				} catch (IllegalStateException ex) {
 					if (!GpuLayerOffload.isVramOom(ex))
 						throw ex;
@@ -360,6 +379,7 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 			this.ffnGateUpQ4Dev = gateUpQ4;
 			this.wDownQ4Dev = downQ4;
 			this.outputProjDev = outD;
+			this.outputProjQ4Dev = outQ4;
 			if (policy.isAuto())
 				policy = policy.withAutoResolved(resolvedGlobal);
 			log.info("Phi-3 GPU weight upload complete (resolved gpu-layers="
@@ -380,6 +400,7 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 			Q4KResidentUpload.closeArray(downQ4);
 			if (outD != null)
 				outD.close();
+			Q4KResidentUpload.closeQuietly(outQ4);
 			if (policy.mode() == GpuLayerOffload.Mode.ALL && GpuLayerOffload.isVramOom(ex)) {
 				log.warning("Phi-3: not enough GPU VRAM for resident weights (" + ex.getMessage()
 						+ "). Using CPU quantised matmul.");
@@ -452,12 +473,14 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 					PrefillWindowRegion.Matrix.of(ffnGateUpQ4Dev, null, li),
 					PrefillWindowRegion.Matrix.of(null, ffnGateDev, li), PrefillWindowRegion.Matrix.of(null, ffnUpDev, li),
 					PrefillWindowRegion.Matrix.of(wDownQ4Dev, wDownDev, li), attnNorm[li], ffnNorm[li]);
-		PrefillWindowRegion.Shape shape = new PrefillWindowRegion.Shape(cfg.hiddenDim(), cfg.hiddenDim(), cfg.kvDim(),
-				cfg.intermediateSize(), cfg.numHeads(), cfg.numKvHeads(), cfg.headDim(), cfg.gqaRatio(),
-				cfg.rmsNormEps());
-		PrefillWindowRegion region = PrefillWindowRegion.create("Phi-3", backend, shape, layers, ropeCfg,
+		PrefillWindowRegion region = PrefillWindowRegion.create("Phi-3", backend, prefillRegionShape(), layers, ropeCfg,
 				gpuAttention != null);
 		return region == null ? null : region.withWindows(layerWindows);
+	}
+
+	private PrefillWindowRegion.Shape prefillRegionShape() {
+		return new PrefillWindowRegion.Shape(cfg.hiddenDim(), cfg.hiddenDim(), cfg.kvDim(), cfg.intermediateSize(),
+				cfg.numHeads(), cfg.numKvHeads(), cfg.headDim(), cfg.gqaRatio(), cfg.rmsNormEps());
 	}
 
 	@Override
@@ -469,6 +492,12 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 	public long prefillWindowDeviceBytes(int rows) {
 		PrefillWindowRegion region = prefillRegion;
 		return region == null ? 0L : region.windowDeviceBytes(rows);
+	}
+
+	@Override
+	public long kvMirrorReserveDeviceBytes() {
+		GpuAttentionMirror g = gpuAttention;
+		return g == null ? 0L : g.reserveBytes(this::layerOnDevice);
 	}
 
 	@Override
@@ -500,6 +529,8 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 		if (outputProjDev != null && !outputProjDev.isClosed())
 			outputProjDev.close();
 		outputProjDev = null;
+		Q4KResidentUpload.closeQuietly(outputProjQ4Dev);
+		outputProjQ4Dev = null;
 		GpuAttentionMirror g = gpuAttention;
 		gpuAttention = null;
 		if (g != null)
@@ -551,7 +582,7 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 		}
 		if (attnQkvQ4Dev == null) {
 			GpuResidencyOptions.announceUnsupported(log, "this model's fused Q/K/V projections",
-					"are not K-quant MMQ matrices on the device (needs a K-quant file and --mmq on or auto)");
+					"are not packed on the device (needs a file in a packed format and --mmq on or auto)");
 			return null;
 		}
 		int H = cfg.hiddenDim();
@@ -980,14 +1011,21 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 		return x;
 	}
 
+	/** The LM head of a decode step, one row per request; packed, each row is bit for bit its single-request logits. */
 	private float[][] outputProjectionBatch(float[][] x) {
 		int N = x.length;
 		int H = cfg.hiddenDim();
 		float[][] xNorm = new float[N][];
 		for (int b = 0; b < N; b++)
 			xNorm[b] = LlamaTransformerHandler.rmsNorm(x[b], outputNorm, cfg.rmsNormEps());
-		if (outputProjDev != null)
-			return backend.sgemm(outputProjDev, xNorm);
+		try {
+			if (outputProjQ4Dev != null)
+				return backend.sgemmDecode(outputProjQ4Dev, xNorm);
+			if (outputProjDev != null)
+				return backend.sgemm(outputProjDev, xNorm);
+		} catch (IllegalStateException ex) {
+			matVecFallback.absorb(ex);
+		}
 		int actualVocab = outputProj.length / H;
 		float[][] logits = new float[N][];
 		for (int b = 0; b < N; b++)
@@ -1305,18 +1343,25 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 				cfg.kvDim(), window);
 	}
 
-	/** Fused QKV: one Q4 GEMM into the workspace's fused rows + host slice, else three FP16/CPU row-range GEMMs. */
+	/**
+	 * Fused QKV: one Q4 GEMM into the workspace's fused rows + host slice, else three FP16/CPU row-range GEMMs;
+	 * on the CPU when the device runs out of memory.
+	 */
 	private void sgemmQkvInto(int li, float[][] X, float[][] Q, float[][] K, float[][] V, int H, int kvDim,
 			BatchWorkspace ws, boolean decodeBatch) {
 		if (attnQkvQ4Dev != null && attnQkvQ4Dev[li] != null) {
-			float[][] qkv = ws.fused(X.length, H + 2 * kvDim);
-			backend.sgemmInto(attnQkvQ4Dev[li], X, qkv);
-			for (int b = 0; b < X.length; b++) {
-				System.arraycopy(qkv[b], 0, Q[b], 0, H);
-				System.arraycopy(qkv[b], H, K[b], 0, kvDim);
-				System.arraycopy(qkv[b], H + kvDim, V[b], 0, kvDim);
+			try {
+				float[][] qkv = ws.fused(X.length, H + 2 * kvDim);
+				backend.sgemmInto(attnQkvQ4Dev[li], X, qkv);
+				for (int b = 0; b < X.length; b++) {
+					System.arraycopy(qkv[b], 0, Q[b], 0, H);
+					System.arraycopy(qkv[b], H, K[b], 0, kvDim);
+					System.arraycopy(qkv[b], H + kvDim, V[b], 0, kvDim);
+				}
+				return;
+			} catch (IllegalStateException ex) {
+				matVecFallback.absorb(ex);
 			}
-			return;
 		}
 		sgemmFusedInto(attnQkv[li], attnQDev != null ? attnQDev[li] : null, X, Q, 0, H, H, decodeBatch);
 		sgemmFusedInto(attnQkv[li], attnKDev != null ? attnKDev[li] : null, X, K, H, H + kvDim, H, decodeBatch);
@@ -1324,17 +1369,24 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 				decodeBatch);
 	}
 
-	/** Fused gate_up: one Q4 GEMM into the workspace's fused rows + host slice, else two FP16/CPU row-range GEMMs. */
+	/**
+	 * Fused gate_up: one Q4 GEMM into the workspace's fused rows + host slice, else two FP16/CPU row-range GEMMs;
+	 * on the CPU when the device runs out of memory.
+	 */
 	private void sgemmGateUpInto(int li, float[][] X, float[][] gate, float[][] up, int I, int H, BatchWorkspace ws,
 			boolean decodeBatch) {
 		if (ffnGateUpQ4Dev != null && ffnGateUpQ4Dev[li] != null) {
-			float[][] gu = ws.fused(X.length, 2 * I);
-			backend.sgemmInto(ffnGateUpQ4Dev[li], X, gu);
-			for (int b = 0; b < X.length; b++) {
-				System.arraycopy(gu[b], 0, gate[b], 0, I);
-				System.arraycopy(gu[b], I, up[b], 0, I);
+			try {
+				float[][] gu = ws.fused(X.length, 2 * I);
+				backend.sgemmInto(ffnGateUpQ4Dev[li], X, gu);
+				for (int b = 0; b < X.length; b++) {
+					System.arraycopy(gu[b], 0, gate[b], 0, I);
+					System.arraycopy(gu[b], I, up[b], 0, I);
+				}
+				return;
+			} catch (IllegalStateException ex) {
+				matVecFallback.absorb(ex);
 			}
-			return;
 		}
 		sgemmFusedInto(ffnGateUp[li], ffnGateDev != null ? ffnGateDev[li] : null, X, gate, 0, I, H, decodeBatch);
 		sgemmFusedInto(ffnGateUp[li], ffnUpDev != null ? ffnUpDev[li] : null, X, up, I, 2 * I, H, decodeBatch);
@@ -1343,8 +1395,12 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 	private void sgemmProjInto(GgufReader.QuantizedTensor quant, DeviceQ4KMatrix[] q4, DeviceHalfMatrix[] half,
 			int li, float[][] X, float[][] Y, int rows, int cols, boolean decodeBatch) {
 		if (q4 != null && q4[li] != null) {
-			backend.sgemmInto(q4[li], X, Y);
-			return;
+			try {
+				backend.sgemmInto(q4[li], X, Y);
+				return;
+			} catch (IllegalStateException ex) {
+				matVecFallback.absorb(ex);
+			}
 		}
 		sgemmFusedInto(quant, half != null ? half[li] : null, X, Y, 0, rows, cols, decodeBatch);
 	}
@@ -1358,8 +1414,12 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 	private void sgemmFusedInto(GgufReader.QuantizedTensor quant, DeviceHalfMatrix half,
 			float[][] X, float[][] Y, int rowStart, int rowEnd, int cols, boolean decodeBatch) {
 		if (half != null) {
-			backend.sgemmInto(half, X, Y);
-			return;
+			try {
+				backend.sgemmInto(half, X, Y);
+				return;
+			} catch (IllegalStateException ex) {
+				matVecFallback.absorb(ex);
+			}
 		}
 		if (decodeBatch && CpuKernelSelection.integerMatVec(quant.type())) {
 			CpuIntegerDecodeBatch.matmulInto(quant, X, Y, rowStart, rowEnd, cols);
@@ -1748,9 +1808,9 @@ public final class Phi3TransformerHandler implements ForwardPassHandler {
 
 	private float[] outputProjection(float[] x) {
 		float[] xNorm = LlamaTransformerHandler.rmsNorm(x, outputNorm, cfg.rmsNormEps());
-		if (outputProjDev != null) {
+		if (outputProjQ4Dev != null || outputProjDev != null) {
 			try {
-				return backend.sgemv(outputProjDev, xNorm);
+				return outputProjQ4Dev != null ? backend.sgemv(outputProjQ4Dev, xNorm) : backend.sgemv(outputProjDev, xNorm);
 			} catch (IllegalStateException ex) {
 				matVecFallback.absorb(ex);
 			}

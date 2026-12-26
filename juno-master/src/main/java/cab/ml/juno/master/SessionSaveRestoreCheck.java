@@ -21,6 +21,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -31,7 +32,9 @@ import cab.ml.juno.coordinator.RequestPriority;
 import cab.ml.juno.coordinator.RequestScheduler;
 import cab.ml.juno.coordinator.SessionStore;
 import cab.ml.juno.kvcache.SessionDirOptions;
+import cab.ml.juno.node.GpuLayerOffload;
 import cab.ml.juno.node.LlamaConfig;
+import cab.ml.juno.node.SharedDeviceLayers;
 import cab.ml.juno.player.ClusterHarness;
 import cab.ml.juno.sampler.Sampler;
 import cab.ml.juno.sampler.SamplingParams;
@@ -44,6 +47,11 @@ import cab.ml.juno.tokenizer.GgufTokenizer;
  * the coordinator the manifest), its second turn uninterrupted; the cluster stops; a new cluster (new node processes, the
  * same directory) restores the session and runs the same second turn, which must equal the uninterrupted one token for
  * token and start from the restored KV (a prefix hit). Greedy.
+ *
+ * <p>The three nodes share this machine's GPU. Where they would overfill it, both clusters get the same layer count, one
+ * at which every node fits ({@link SharedDeviceLayers}), and the check's line gives it: otherwise the two clusters can
+ * place layers or attention differently, and an almost even choice between two words then differs with the session
+ * restored correctly.
  */
 final class SessionSaveRestoreCheck {
 
@@ -52,6 +60,8 @@ final class SessionSaveRestoreCheck {
 	private static final List<ChatMessage> TURN1 = List.of(
 			ChatMessage.system("You are a helpful assistant. Answer in one short sentence."),
 			ChatMessage.user("Name three colors of the rainbow."));
+
+	private static final int NODES = 3;
 
 	private SessionSaveRestoreCheck() {
 	}
@@ -62,9 +72,9 @@ final class SessionSaveRestoreCheck {
 		System.setProperty(SessionDirOptions.ENV, dir.toString()); // ClusterHarness forwards it to every node
 		try {
 			String pipeline = mode(modelPath, tokenizer, dir.resolve("pipeline"),
-					d -> ClusterHarness.threeNodes(modelPath, cfg.numLayers()), "pipeline");
+					d -> ClusterHarness.threeNodes(modelPath, cfg.numLayers()), "pipeline", 1);
 			String tensor = mode(modelPath, tokenizer, dir.resolve("tensor"),
-					d -> ClusterHarness.tensorNodes(modelPath, cfg.numLayers(), cfg.numHeads()), "tensor");
+					d -> ClusterHarness.tensorNodes(modelPath, cfg.numLayers(), cfg.numHeads()), "tensor", NODES);
 			return pipeline + "; " + tensor;
 		} finally {
 			if (saved == null)
@@ -75,7 +85,27 @@ final class SessionSaveRestoreCheck {
 		}
 	}
 
+	/** One parallel mode, whose nodes hold {@code copies} copies of each layer between them. */
 	private static String mode(String modelPath, GgufTokenizer tokenizer, Path dir,
+			Function<Path, ClusterHarness> cluster, String label, int copies) throws IOException {
+		OptionalInt cap = "false".equalsIgnoreCase(System.getProperty(ModelLiveChecks.NODE_USE_GPU)) ? OptionalInt.empty()
+				: SharedDeviceLayers.cap(Path.of(modelPath), NODES, copies);
+		if (cap.isEmpty())
+			return restart(modelPath, tokenizer, dir, cluster, label);
+		String saved = System.getProperty(GpuLayerOffload.ENV_PROPERTY);
+		System.setProperty(GpuLayerOffload.ENV_PROPERTY, String.valueOf(cap.getAsInt())); // forwarded to every node
+		try {
+			return restart(modelPath, tokenizer, dir, cluster,
+					label + " (gpu-layers " + cap.getAsInt() + ", so three nodes fit on one GPU)");
+		} finally {
+			if (saved == null)
+				System.clearProperty(GpuLayerOffload.ENV_PROPERTY);
+			else
+				System.setProperty(GpuLayerOffload.ENV_PROPERTY, saved);
+		}
+	}
+
+	private static String restart(String modelPath, GgufTokenizer tokenizer, Path dir,
 			Function<Path, ClusterHarness> cluster, String label) throws IOException {
 		System.setProperty(SessionDirOptions.ENV, dir.toString());
 		Files.createDirectories(dir);

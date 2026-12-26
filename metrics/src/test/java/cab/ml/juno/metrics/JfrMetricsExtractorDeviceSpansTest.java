@@ -45,7 +45,7 @@ class JfrMetricsExtractorDeviceSpansTest {
 	private static final List<String> DIRECTIONS = List.of("H2D", "D2H", "D2D");
 	private static final List<String> PHASES = List.of("prefill", "decode", "other");
 	private static final List<String> FORMATS = List.of("F32", "F16", "Q8_0", "Q2_K", "Q3_K", "Q4_K", "Q5_K",
-			"Q6_K");
+			"Q6_K", "BF16");
 
 	@TempDir
 	Path tmp;

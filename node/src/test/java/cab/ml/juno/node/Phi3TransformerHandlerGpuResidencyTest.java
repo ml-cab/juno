@@ -154,9 +154,12 @@ class Phi3TransformerHandlerGpuResidencyTest {
 
 		// The op-at-a-time sites of a Phi-3 decode layer: the fused GEMVs, the KV append and attention.
 		for (String site : new String[] { "memcpy(K row H2D)", "memcpy(V row H2D)", "memcpy(gqa qBatch H2D)",
-				"memcpy(gqa kPtrs H2D)", "memcpy(gqa outBatch D2H)", "cudaMemcpyAsync(x H2D q4k)",
-				"cudaMemcpyAsync(y D2H q4k)", "materializeRows(resident activation)" })
+				"memcpy(gqa kPtrs H2D)", "memcpy(gqa outBatch D2H)",
+				"materializeRows(resident activation)" })
 			assertThat(decodeCopies(events, site)).as(site).isZero();
+		// The packed output projection is the one matmul left outside the region: once per token, never per layer.
+		assertThat(decodeCopies(events, "cudaMemcpyAsync(x H2D q4k)")).as("LM head input").isEqualTo(tokens);
+		assertThat(decodeCopies(events, "cudaMemcpyAsync(y D2H q4k)")).as("logits").isEqualTo(tokens);
 		assertThat(decodeCopies(events, "upload(decode region input)"))
 				.as("the residual row goes up once per token: each later layer reads it on the device").isEqualTo(tokens);
 		assertThat(decodeCopies(events, "materialize(decode region k, v, attention, layer output)"))

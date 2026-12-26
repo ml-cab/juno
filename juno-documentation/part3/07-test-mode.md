@@ -36,6 +36,10 @@ The checks run on the GPU when one is present and on the CPU otherwise. Checks 9
 backend they ran on (`backend=cuda`, `backend=rocm` or `backend=cpu`). Check 9 repeats its comparison with
 a 2048-token prompt on CUDA only; elsewhere its line ends with `2048-token leg runs on CUDA only`.
 
+The three nodes of check 11 share one GPU. Where they would not all fit, both clusters get the same
+`--gpu-layers` count, one at which they do, and the check's line gives it (`gpu-layers 28, so three nodes
+fit on one GPU`). A count set with `JUNO_GPU_LAYERS` is used as it is.
+
 They are the same checks the `ModelLiveRunnerIT` integration test runs, so `./juno test` and
 `mvn verify -Pintegration` agree.
 

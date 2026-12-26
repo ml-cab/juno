@@ -31,7 +31,10 @@ changes what runs where. Each of these is a line to look for before reporting a 
 |---|---|
 | `heap=... derived from model size` | The launcher chose the heap; pass `--heap` to override |
 | `CPU quantized matmul: ...` / `CPU integer kernels: 128-bit lanes (host preferred 256-bit)` | Which CPU kernels run and at what width ([Chapter 13.7](#ch-13-7)) |
+| `weights expanded to FP16 on the CUDA device, 2.0 bytes per weight: ...` | The named formats have no packed kernel (or the backend has none), so they take more memory on the GPU than in the file ([Chapter 2.4](#ch-2-4)) |
+| `weight upload budget ... MiB for N of M layers` | What the weights will take on the GPU, stated before the upload starts |
 | `stopping GPU upload at global layer N to keep ... MiB free for the forward pass` | `--gpu-layers auto` placed the remaining layers on the CPU |
+| `output projection stays on the CPU to keep ... MiB free for the forward pass` | Every layer fit under `--gpu-layers auto`, the output projection beside them did not |
 | `out of device memory growing the attention KV mirror - attention continues on the CPU` | A conversation outgrew the device's room; consider a lower `--gpu-layers` |
 | `out of device memory in a resident-weight matmul` / `in the prefill-window device region` | That piece of work ran on the host instead |
 | A warning naming `--gpu-attention`, `--gpu-residency`, `--mmq` or `--gpu-layers` | The flag does not reach this model or backend (Phi-2, Qwen3-MoE, ROCm, CPU) |

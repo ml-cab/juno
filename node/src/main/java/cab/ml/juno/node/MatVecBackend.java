@@ -46,7 +46,7 @@ public enum MatVecBackend {
     CUDA_RESIDENT_FP16("cuda-resident-fp16"),
     /** cuBLAS {@code cublasGemmEx} tiled GEMM with device-resident FP16 A, large (prefill) batches. */
     CUDA_RESIDENT_FP16_GEMM("cuda-resident-fp16-gemm"),
-    /** Fused Q4_K dequant+GEMV with device-resident packed weights. */
+    /** Fused dequant+GEMV (the {@link MmqLayout} formats) with device-resident packed weights. */
     CUDA_RESIDENT_Q4K("cuda-resident-q4k"),
     /** Device dequant-to-FP16-scratch + {@code cublasGemmEx} tiled GEMM, large (prefill) batches. */
     CUDA_RESIDENT_Q4K_GEMM("cuda-resident-q4k-gemm"),
