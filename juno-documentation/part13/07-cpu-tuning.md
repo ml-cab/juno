@@ -25,16 +25,28 @@ The startup log names the kernels in use (`CPU quantized matmul: ...`).
 
 ## Lane width
 
-The integer kernels run on 128-bit lanes by default, on every CPU. 256-bit kernels exist for CPUs
-with 256-bit integer instructions (AVX2 or wider) and are selected with
-`-Djuno.cpu.integerWidth=256`; they become the default once their throughput has been measured on
-such CPUs. `auto` (the default) selects 128 and `128` forces it; any other value stops startup
-with an error naming the property. The startup line reports the width chosen and the CPU's
-preferred width, for example `CPU integer kernels: 128-bit lanes (host preferred 256-bit)`.
-Forcing 256 on a CPU without 256-bit integer instructions gives the same results much more slowly.
+The integer kernels run on the CPU's integer vectors, up to 256 bits. `auto`, the default, checks once at
+startup and picks the first line that fits:
 
-If you have such a CPU, the hardware validation kit's `quick` suite compares both widths on your
-machine ([Chapter 8.3](#ch-8-3)).
+| JVM and CPU | Kernels |
+|---|---|
+| No `jdk.incubator.vector` module in the JVM | float-activation kernels |
+| 256-bit integer instructions (AVX2 or wider) | 256-bit lanes |
+| Any other CPU | 128-bit lanes |
+
+Generation and prefill use the same width. `-Djuno.cpu.integerWidth=128` or `256` forces it; any other
+value stops startup with an error naming the property. The startup line reports the width chosen and
+the CPU's preferred width, for example `CPU integer kernels: 256-bit lanes (host preferred 256-bit)`.
+Forcing 256 on a CPU without 256-bit integer instructions gives correct results much more slowly. The
+two widths add the same products in a different order, so they can differ in the last bits of a result,
+and a greedy reply can differ from one width to the other.
+
+The gain of 256-bit lanes is in generation. A prompt of a few tokens prefills more slowly than at 128 bits: the wider
+kernel prepares each block of weights once per pass, and few tokens share that work. The difference is a fraction of a
+second, and a reply of about a dozen tokens recovers it.
+
+On a CPU with 256-bit integer instructions, the hardware validation kit's `quick` suite compares both
+widths ([Chapter 8.3](#ch-8-3)).
 
 ## Text encoders
 

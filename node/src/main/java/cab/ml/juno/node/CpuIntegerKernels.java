@@ -266,13 +266,13 @@ final class CpuIntegerKernels {
 					ShortVector w = ByteVector.fromMemorySegment(B, raw, q + h, ByteOrder.LITTLE_ENDIAN).reinterpretAsShorts();
 					int xl = (x0 + h) >> 1;
 					int xh = (x0 + 32 + h) >> 1;
-					aLo = aLo.add(w.and((short) 0x0F).mul(ShortVector.fromArray(S, xe, xl)))
+					aLo = w.and((short) 0x0F).mul(ShortVector.fromArray(S, xe, xl)).add(aLo)
 							.add(w.lanewise(VectorOperators.LSHR, 8).and((short) 0x0F).mul(ShortVector.fromArray(S, xo, xl)));
-					aHi = aHi.add(w.lanewise(VectorOperators.LSHR, 4).and((short) 0x0F).mul(ShortVector.fromArray(S, xe, xh)))
+					aHi = w.lanewise(VectorOperators.LSHR, 4).and((short) 0x0F).mul(ShortVector.fromArray(S, xe, xh)).add(aHi)
 							.add(w.lanewise(VectorOperators.LSHR, 12).mul(ShortVector.fromArray(S, xo, xh)));
 				}
-				IntVector iLo = aLo.reinterpretAsInts();
-				IntVector iHi = aHi.reinterpretAsInts();
+				IntVector iLo = ShortVector.zero(S).add(aLo).reinterpretAsInts();
+				IntVector iHi = ShortVector.zero(S).add(aHi).reinterpretAsInts();
 				IntVector sLo = iLo.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
 						.add(iLo.lanewise(VectorOperators.ASHR, 16));
 				IntVector sHi = iHi.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
@@ -281,14 +281,16 @@ final class CpuIntegerKernels {
 				int sh = g * 16;
 				float fLo = xd[ab] * d * (float) ((int) (sc >>> sh) & 0xFF);
 				float fHi = xd[ab + 1] * d * (float) ((int) (sc >>> (sh + 8)) & 0xFF);
-				accV = accV.add(((FloatVector) sLo.convertShape(VectorOperators.I2F, F, 0)).mul(fLo))
-						.add(((FloatVector) sHi.convertShape(VectorOperators.I2F, F, 0)).mul(fHi));
+				// (accV + lo) + hi, with the carried accV only an argument (CpuKernelVectorEscapeTest)
+				accV = ((FloatVector) sHi.convertShape(VectorOperators.I2F, F, 0)).mul(fHi)
+						.add(((FloatVector) sLo.convertShape(VectorOperators.I2F, F, 0)).mul(fLo).add(accV));
 				minAcc += xd[ab] * ((int) (mn >>> sh) & 0xFF) * xs[ab]
 						+ xd[ab + 1] * ((int) (mn >>> (sh + 8)) & 0xFF) * xs[ab + 1];
 			}
 			minTot += dmin * minAcc;
 		}
-		return (accV.lane(0) + accV.lane(1)) + (accV.lane(2) + accV.lane(3)) - minTot;
+		FloatVector t = FloatVector.zero(F).add(accV);
+		return (t.lane(0) + t.lane(1)) + (t.lane(2) + t.lane(3)) - minTot;
 	}
 
 	// ── Q5_K: [d f16][dmin f16][scales 12][qh 32][qs 128] per 256 ────────────
@@ -328,20 +330,20 @@ final class CpuIntegerKernels {
 					ShortVector t1 = qh.lanewise(VectorOperators.LSHR, bit + 1);
 					ShortVector xl = ByteVector.fromArray(B, xq, x0 + h).reinterpretAsShorts();
 					ShortVector xh = ByteVector.fromArray(B, xq, x0 + 32 + h).reinterpretAsShorts();
-					aLo = aLo.add(w.and((short) 0x0F).or(t0.lanewise(VectorOperators.LSHL, 4).and((short) 0x10))
-							.mul(xl.lanewise(VectorOperators.LSHL, 8).lanewise(VectorOperators.ASHR, 8)))
+					aLo = w.and((short) 0x0F).or(t0.lanewise(VectorOperators.LSHL, 4).and((short) 0x10))
+							.mul(xl.lanewise(VectorOperators.LSHL, 8).lanewise(VectorOperators.ASHR, 8)).add(aLo)
 							.add(w.lanewise(VectorOperators.LSHR, 8).and((short) 0x0F)
 									.or(t0.lanewise(VectorOperators.LSHR, 4).and((short) 0x10))
 									.mul(xl.lanewise(VectorOperators.ASHR, 8)));
-					aHi = aHi.add(w.lanewise(VectorOperators.LSHR, 4).and((short) 0x0F)
+					aHi = w.lanewise(VectorOperators.LSHR, 4).and((short) 0x0F)
 							.or(t1.lanewise(VectorOperators.LSHL, 4).and((short) 0x10))
-							.mul(xh.lanewise(VectorOperators.LSHL, 8).lanewise(VectorOperators.ASHR, 8)))
+							.mul(xh.lanewise(VectorOperators.LSHL, 8).lanewise(VectorOperators.ASHR, 8)).add(aHi)
 							.add(w.lanewise(VectorOperators.LSHR, 12)
 									.or(t1.lanewise(VectorOperators.LSHR, 4).and((short) 0x10))
 									.mul(xh.lanewise(VectorOperators.ASHR, 8)));
 				}
-				IntVector iLo = aLo.reinterpretAsInts();
-				IntVector iHi = aHi.reinterpretAsInts();
+				IntVector iLo = ShortVector.zero(S).add(aLo).reinterpretAsInts();
+				IntVector iHi = ShortVector.zero(S).add(aHi).reinterpretAsInts();
 				int dotLo = iLo.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
 						.add(iLo.lanewise(VectorOperators.ASHR, 16)).reduceLanes(VectorOperators.ADD);
 				int dotHi = iHi.lanewise(VectorOperators.LSHL, 16).lanewise(VectorOperators.ASHR, 16)
