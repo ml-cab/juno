@@ -52,6 +52,32 @@ class LoraResidentWeightsTest {
 	}
 
 	@Test
+	@DisplayName("playback expands to FP16 at the default microbatch, training and an explicit --lora-microbatch 8 to FP32")
+	void expandedBytes_playbackIsFp16() {
+		String play = System.getProperty(LoraMmqPolicy.PLAY_PATH_PROPERTY), microbatch = System.getProperty(LoraMicrobatch.PROPERTY);
+		try {
+			System.clearProperty(LoraMicrobatch.PROPERTY);
+			System.clearProperty(LoraMmqPolicy.PLAY_PATH_PROPERTY);
+			assertThat(LoraResidentWeights.expandedBytes(true)).as("training").isEqualTo(4);
+			System.setProperty(LoraMmqPolicy.PLAY_PATH_PROPERTY, "adapter.lora");
+			assertThat(LoraResidentWeights.expandedBytes(true)).as("playback").isEqualTo(2);
+			assertThat(LoraResidentWeights.expandedBytes(false)).as("a backend without FP16 kernels").isEqualTo(4);
+			System.setProperty(LoraMicrobatch.PROPERTY, "8");
+			assertThat(LoraResidentWeights.expandedBytes(true)).as("--lora-microbatch 8").isEqualTo(4);
+		} finally {
+			restore(LoraMmqPolicy.PLAY_PATH_PROPERTY, play);
+			restore(LoraMicrobatch.PROPERTY, microbatch);
+		}
+	}
+
+	private static void restore(String key, String value) {
+		if (value == null)
+			System.clearProperty(key);
+		else
+			System.setProperty(key, value);
+	}
+
+	@Test
 	@DisplayName("closeArray is null-safe and closes non-null entries")
 	void closeArray_nullSafe() {
 		LoraResidentWeights.closeArray(null);

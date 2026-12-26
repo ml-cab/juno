@@ -239,6 +239,9 @@ cmd_cluster() {
   local pooling="${JUNO_POOLING:-}"
   local prefill_mode="${PREFILL_MODE:-}"
   local prefill_batch="${JUNO_PREFILL_BATCH:-}"
+  local gpu_layers="${JUNO_GPU_LAYERS:-}"
+  local mmq="${JUNO_MMQ:-}"
+  local gpu_attention="${JUNO_GPU_ATTENTION:-}"
   local gpu_residency="${JUNO_GPU_RESIDENCY:-}"
   local cache_type_k="${JUNO_CACHE_TYPE_K:-}"
   local cache_type_v="${JUNO_CACHE_TYPE_V:-}"
@@ -294,6 +297,9 @@ cmd_cluster() {
       --pooling)          pooling="$2";      shift 2 ;;
       --prefill)          prefill_mode="$2"; shift 2 ;;
       --prefill-batch)    prefill_batch="$2"; shift 2 ;;
+      --gpu-layers)       gpu_layers="$2";   shift 2 ;;
+      --mmq)              mmq="$2";          shift 2 ;;
+      --gpu-attention)    gpu_attention="$2"; shift 2 ;;
       --gpu-residency)    gpu_residency="$2"; shift 2 ;;
       --cache-type-k)     cache_type_k="$2"; shift 2 ;;
       --cache-type-v)     cache_type_v="$2"; shift 2 ;;
@@ -352,6 +358,14 @@ cmd_cluster() {
         echo "    --cache-type-k f16|f32|q8_0|q4_0 K cache type (default f16, IEEE half floats; f32 = float32 rows)"
         echo "    --cache-type-v f16|f32|q8_0|q4_0 V cache type (default f16)"
         echo "                               (4-bit cache: q8_0 keys, q4_0 values; q4_0 keys lose quality)"
+        echo "    --gpu-layers N|all|auto    GPU-resident transformer layers (default auto)"
+        echo "    --mmq on|off|auto          Keep Q2_K to Q6_K, Q8_0, Q4_0 and IQ4_NL weights packed on the GPU, for"
+        echo "                               decode and prefill (default: auto, on wherever CUDA is present; CUDA only;"
+        echo "                               env JUNO_MMQ). Other formats are expanded to FP16, 2 bytes per weight, and"
+        echo "                               startup says so. off expands every format: a debugging baseline. LoRA"
+        echo "                               training ignores it"
+        echo "    --gpu-attention on|off|auto  GPU-resident attention kernel (measured decode/prefill throughput"
+        echo "                               lever, not a peer-latency claim; default auto; CUDA only)"
         echo "    --gpu-residency on|off|auto  device-resident decode region: the whole layer on the GPU (with"
         echo "                               --gpu-attention on), one upload per token and one download per layer"
         echo "                               (default auto: on wherever CUDA is present)"
@@ -459,6 +473,12 @@ cmd_cluster() {
   [[ -n "$prefill_mode" ]] && prefill_mode_arg="--prefill $prefill_mode"
   local prefill_batch_arg=""
   [[ -n "$prefill_batch" ]] && prefill_batch_arg="--prefill-batch $prefill_batch"
+  local gpu_layers_arg=""
+  [[ -n "$gpu_layers" ]] && gpu_layers_arg="--gpu-layers $gpu_layers"
+  local mmq_arg=""
+  [[ -n "$mmq" ]] && mmq_arg="--mmq $mmq"
+  local gpu_attention_arg=""
+  [[ -n "$gpu_attention" ]] && gpu_attention_arg="--gpu-attention $gpu_attention"
   local gpu_residency_arg=""
   [[ -n "$gpu_residency" ]] && gpu_residency_arg="--gpu-residency $gpu_residency"
   local cache_type_k_arg=""
@@ -508,6 +528,9 @@ cmd_cluster() {
     ${pooling_arg} \
     ${prefill_mode_arg} \
     ${prefill_batch_arg} \
+    ${gpu_layers_arg} \
+    ${mmq_arg} \
+    ${gpu_attention_arg} \
     ${gpu_residency_arg} \
     ${cache_type_k_arg} \
     ${cache_type_v_arg} \
@@ -684,7 +707,11 @@ cmd_local() {
         echo "    --parallel N               static micro-batch size (default 1)"
         echo "    --batch-window-ms M        batch window when parallel>1 (default 50)"
         echo "    --gpu-layers N|all|auto    GPU-resident transformer layers (default auto)"
-        echo "    --mmq on|off|auto          packed quantized GPU weights (VRAM fit + measured CUDA decode win vs off; default auto)"
+        echo "    --mmq on|off|auto          Keep Q2_K to Q6_K, Q8_0, Q4_0 and IQ4_NL weights packed on the GPU, for"
+        echo "                               decode and prefill (default: auto, on wherever CUDA is present; CUDA only;"
+        echo "                               env JUNO_MMQ). Other formats are expanded to FP16, 2 bytes per weight, and"
+        echo "                               startup says so. off expands every format: a debugging baseline. LoRA"
+        echo "                               training ignores it"
         echo "    --gpu-attention on|off|auto  GPU-resident attention kernel (measured decode/prefill throughput"
         echo "                               lever, not a peer-latency claim; default auto; CUDA only)"
         echo "    --gpu-residency on|off|auto  device-resident decode region: the whole layer on the GPU (with"

@@ -15,6 +15,8 @@
  */
 package cab.ml.juno.node;
 
+import java.io.IOException;
+
 /**
  * Shared packed K-quant vs FP16-half upload for inference GPU residency.
  *
@@ -32,6 +34,11 @@ public final class Q4KResidentUpload {
 	/** True when packed upload should be preferred over FP16 for a matrix of {@code cols} columns. */
 	public static boolean preferPacked(boolean tryMmq, GgufReader.QuantizedTensor quant, int cols) {
 		return tryMmq && quant != null && DeviceQ4KMatrix.supports(quant.type(), cols);
+	}
+
+	/** The output projection in its file format: {@code output.weight}, or the token table when the two are tied. */
+	static GgufReader.QuantizedTensor outputProjection(GgufReader r) throws IOException {
+		return r.tensorRaw(r.hasTensor("output.weight") ? "output.weight" : "token_embd.weight");
 	}
 
 	/**

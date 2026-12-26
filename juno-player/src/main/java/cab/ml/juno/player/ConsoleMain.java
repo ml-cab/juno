@@ -157,22 +157,26 @@ public final class ConsoleMain {
 	 * that applies by default: an explicit --gpu-residency on where it will not run (LoRA training
 	 * or playback, the CPU backend, an architecture without the device region), and
 	 * GPU attention where it will not run (a handler that computes on the CPU, a
-	 * backend without the kernel, an explicit on with the CPU backend). Library
+	 * backend without the kernel, an explicit on with the CPU backend); and which weights
+	 * the GPU holds expanded, larger than in the file. Library
 	 * logging is off unless --verbose, so the handlers' own once-logged notices would
 	 * not reach the user.
 	 */
 	private static void printGpuPathNotices() {
+		boolean lora = loraMode || loraPlayback();
 		String architecture = null;
+		String expanded = null;
 		int headDim = 0;
 		if (modelPath != null && java.nio.file.Files.isRegularFile(java.nio.file.Path.of(modelPath))) {
 			try (cab.ml.juno.node.GgufReader r = cab.ml.juno.node.GgufReader.open(java.nio.file.Path.of(modelPath))) {
 				architecture = r.metaString("general.architecture");
 				headDim = cab.ml.juno.node.LlamaConfig.from(r).headDim();
+				expanded = cab.ml.juno.node.ExpandedWeightsNotice.consoleNotice(r, lora, !useGpu,
+						cab.ml.juno.node.GpuAttentionSupport.cudaBackendExpected());
 			} catch (Exception e) {
 				// the model load reports an unreadable file itself; a width it cannot read stays unknown
 			}
 		}
-		boolean lora = loraMode || loraPlayback();
 		String notice = cab.ml.juno.node.GpuResidencyOptions.consoleNotice(architecture, lora, !useGpu);
 		if (notice != null)
 			System.out.println(String.format("  %sWARNING: %s%s%n", Color.YELLOW, notice, Color.RESET));
@@ -185,6 +189,8 @@ public final class ConsoleMain {
 				cab.ml.juno.kvcache.CacheTypeOptions.fromEnv());
 		if (deviceKv != null)
 			System.out.println(String.format("  %sWARNING: %s%s%n", Color.YELLOW, deviceKv, Color.RESET));
+		if (expanded != null)
+			System.out.println(String.format("  %sWARNING: %s%s%n", Color.YELLOW, expanded, Color.RESET));
 	}
 
 	private static void configureLogging() {
@@ -1369,8 +1375,11 @@ public final class ConsoleMain {
 		System.out.println("                             env JUNO_THREADS; cluster nodes default to an even share");
 		System.out.println("  --gpu-layers N|all|auto    GPU-resident transformer layers (default: auto)");
 		System.out.println("                             env JUNO_GPU_LAYERS; auto fits until VRAM OOM");
-		System.out.println("  --mmq on|off|auto          Packed quantized GPU weights: Q2_K to Q6_K, Q8_0, Q4_0, IQ4_NL (VRAM fit + measured CUDA decode win vs off; prefill windows over 8 rows multiply the packed weights directly, off multiplies FP16 weights; default: auto; LoRA play when CUDA kernel loads; ignored for LoRA train)");
-		System.out.println("                             env JUNO_MMQ; keeps those types packed on device");
+		System.out.println("  --mmq on|off|auto          Keep " + MmqOptions.PACKED_FORMATS + " weights packed on the GPU, for");
+		System.out.println("                             decode and prefill (default: auto, on wherever CUDA is present; CUDA only;");
+		System.out.println("                             env JUNO_MMQ). Other formats are expanded to FP16, 2 bytes per weight, and");
+		System.out.println("                             startup says so. off expands every format: a debugging baseline. LoRA");
+		System.out.println("                             training ignores it");
 		System.out.println("  --gpu-attention on|off|auto  GPU-resident attention kernel (measured decode/prefill throughput");
 		System.out.println("                             lever, not a peer-latency claim; default: auto; CUDA only; env JUNO_GPU_ATTENTION).");
 		System.out.println("                             Llama-family, Mistral, Qwen2, Phi-3 and Qwen3; Phi-2 and Qwen3-MoE run on");
@@ -1380,7 +1389,7 @@ public final class ConsoleMain {
 		System.out.println("                             Q/K/V, RoPE, KV append and attention with --gpu-attention on, output");
 		System.out.println("                             projection and FFN): one upload per token and one download per layer");
 		System.out.println("                             instead of a round trip per operation (default: auto, on wherever CUDA is present;");
-		System.out.println("                             CUDA, K-quant MMQ weights, LLaMA family (Qwen2 included), Phi-3 and Qwen3, one request or a batch of");
+		System.out.println("                             CUDA, packed weights (--mmq), LLaMA family (Qwen2 included), Phi-3 and Qwen3, one request or a batch of");
 		System.out.println("                             them (--parallel, continuous schedule); elsewhere the existing path, said once only with an explicit on;");
 		System.out.println("                             off keeps the op-at-a-time path; env JUNO_GPU_RESIDENCY)");
 		System.out.println("  --cache-type-k f16|f32|q8_0|q4_0  K cache element type (default: f16, IEEE half floats)");
@@ -2795,7 +2804,7 @@ public final class ConsoleMain {
 			serveAdapters(handlers, playAdapters);
 		if (loraPlayback()) {
 			if (cab.ml.juno.node.LoraMmqPolicy.enabledForPlayback(sharedBackend))
-				print(Color.GREEN + "  - Fused packed-weight MMQ enabled (LoRA playback)" + Color.RESET);
+				print(Color.GREEN + "  - " + MmqOptions.ENABLED_NOTICE + " (LoRA playback)" + Color.RESET);
 			for (String notice : cab.ml.juno.node.LoraTrainNotices.drain())
 				print(Color.YELLOW + "  - " + notice + Color.RESET);
 		}

@@ -68,7 +68,7 @@ sealed interface GpuMatVec extends MatVec permits CudaMatVec, RocmMatVec {
     }
 
     /**
-     * Uploads packed K-quant bytes (Q4_K / Q5_K / Q6_K, see
+     * Uploads the packed bytes of a format with a packed kernel (see
      * {@link DeviceQ4KMatrix#supportsType}) as a device-resident matrix for fused
      * dequant+GEMV.
      *

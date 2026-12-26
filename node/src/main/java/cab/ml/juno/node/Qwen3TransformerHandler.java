@@ -75,8 +75,10 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 	private DeviceHalfMatrix[] ffnUpDev = null;
 	private DeviceHalfMatrix[] wDownDev = null;
 	private DeviceHalfMatrix outputProjDev = null;
+	/** The output projection in its file format, when a packed kernel multiplies it; {@link #outputProjDev} otherwise. */
+	private DeviceQ4KMatrix outputProjQ4Dev = null;
 
-	/** Packed Q4_K residency when {@code --mmq} prefers fused GEMV. */
+	/** Packed residency when {@code --mmq} prefers it. */
 	private DeviceQ4KMatrix[] attnQQ4Dev = null;
 	private DeviceQ4KMatrix[] attnKQ4Dev = null;
 	private DeviceQ4KMatrix[] attnVQ4Dev = null;
@@ -231,13 +233,14 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 			}
 		}
 
-		int resolved = 0;
-		if (backend instanceof GpuMatVec cuda) {
-			resolved = uploadGpuWeights(cuda, L, H, cfg.qDim(), kvDim, I);
-		}
-		this.gpuLayersResolved = resolved;
+		// Before the upload: its stop rule reserves the KV mirror at the size this chooses.
 		this.gpuAttention = GpuAttentionMirror.open(backend, "Qwen3", L, kvDim, cfg.numHeads(), cfg.headDim(),
 				cfg.gqaRatio());
+		int resolved = 0;
+		if (backend instanceof GpuMatVec cuda) {
+			resolved = uploadGpuWeights(cuda, r, L, H, cfg.qDim(), kvDim, I);
+		}
+		this.gpuLayersResolved = resolved;
 		this.prefillRegion = openPrefillRegion(backend, L);
 		this.residentQkv = GpuResidencyOptions.fromEnv().requested() ? openResidentQkv(backend, L) : null;
 		this.residentBatch = ResidentBatchDecode.open("Qwen3", this.residentQkv);
@@ -245,12 +248,13 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 		log.info("Qwen3 shard loaded — " + L + " layers");
 	}
 
-	private int uploadGpuWeights(GpuMatVec cuda, int L, int H, int qDim, int kvDim, int I) {
+	private int uploadGpuWeights(GpuMatVec cuda, GgufReader r, int L, int H, int qDim, int kvDim, int I)
+			throws IOException {
 		GpuLayerOffload policy = GpuLayerOffload.fromEnv();
 		int totalLayers = cfg.numLayers();
 		boolean tryMmq = MmqOptions.fromEnv().preferMmq() && cuda.supportsQ4KMmq();
 		if (tryMmq)
-			log.info("Fused packed-weight MMQ enabled (mmq=" + MmqOptions.fromEnv().policyLabel() + ")");
+			log.info(MmqOptions.ENABLED_NOTICE + " (mmq=" + MmqOptions.fromEnv().policyLabel() + ")");
 		log.info("Uploading Qwen3 projection weights to GPU (FP16"
 				+ (tryMmq ? ", packed when the type has a fused kernel" : "")
 				+ ", gpu-layers=" + policy.policyLabel(totalLayers) + ")…");
@@ -269,12 +273,24 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 		DeviceQ4KMatrix[] uQ4 = tryMmq ? new DeviceQ4KMatrix[L] : null;
 		DeviceQ4KMatrix[] dQ4 = tryMmq ? new DeviceQ4KMatrix[L] : null;
 		DeviceHalfMatrix outD = null;
+		DeviceQ4KMatrix outQ4 = null;
+		// The file's bytes, uploaded as they are when a packed kernel multiplies them; the CPU uses the float copy.
+		GgufReader.QuantizedTensor outputQuant = lmHead && tryMmq ? Q4KResidentUpload.outputProjection(r) : null;
 		int resolvedGlobal = 0;
 		try {
+			UploadStopRule stop = UploadStopRule.of("Qwen3", cuda, policy, prefillRegionShape(), false, tryMmq, L,
+					gpuAttention != null ? gpuAttention.formats() : null);
+			if (policy.mode() != GpuLayerOffload.Mode.NONE)
+				ExpandedWeightsNotice.announce("Qwen3", r, cuda.gpuContext().backendLabel(),
+						ExpandedWeightsNotice.Packing.of(cuda), Short.BYTES, lmHead || !hasOutputProj);
+			WeightUploadPlan plan = WeightUploadPlan.of(r, startLayer, endLayer, lmHead, tryMmq, Short.BYTES);
+			stop.budget(plan, policy, startLayer, L, totalLayers);
 			for (int li = 0; li < L; li++) {
 				int global = startLayer + li;
 				if (!policy.isAuto() && !policy.residentForGlobalLayer(global, totalLayers))
 					continue;
+				if (!stop.admitsLayer(global, plan.layerBytes(li)))
+					break;
 				try {
 					Q4KResidentUpload.uploadInto(cuda, attnQ[li], qDim, H, tryMmq, li, qD, qQ4);
 					Q4KResidentUpload.uploadInto(cuda, attnK[li], kvDim, H, tryMmq, li, kD, kQ4);
@@ -284,6 +300,7 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 					Q4KResidentUpload.uploadInto(cuda, ffnUp[li], I, H, tryMmq, li, uD, uQ4);
 					Q4KResidentUpload.uploadInto(cuda, wDown[li], H, I, tryMmq, li, dD, dQ4);
 					resolvedGlobal = Math.max(resolvedGlobal, global + 1);
+					stop.layerUploaded();
 				} catch (IllegalStateException ex) {
 					if (!qwen3HandleLayerOom(policy, ex, global))
 						throw ex;
@@ -293,10 +310,13 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 			boolean allLayersGpu = policy.isAuto()
 					? resolvedGlobal >= totalLayers
 					: policy.residentOutputProjection(totalLayers);
-			if (lmHead && allLayersGpu) {
+			if (lmHead && allLayersGpu && stop.admitsOutputProjection(plan.outputBytes())) {
 				try {
 					int actualVocab = outputProj.length / H;
-					outD = cuda.uploadHalf(outputProj, actualVocab, H);
+					if (Q4KResidentUpload.preferPacked(tryMmq, outputQuant, H))
+						outQ4 = cuda.uploadKQuant(outputQuant.bytes(), actualVocab, H, outputQuant.type());
+					else
+						outD = cuda.uploadHalf(outputProj, actualVocab, H);
 				} catch (IllegalStateException ex) {
 					if (!GpuLayerOffload.isVramOom(ex))
 						throw ex;
@@ -318,6 +338,7 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 			this.ffnUpQ4Dev = uQ4;
 			this.wDownQ4Dev = dQ4;
 			this.outputProjDev = outD;
+			this.outputProjQ4Dev = outQ4;
 			if (policy.isAuto())
 				policy = policy.withAutoResolved(resolvedGlobal);
 			log.info("Qwen3 GPU weight upload complete (resolved gpu-layers="
@@ -341,6 +362,7 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 			Q4KResidentUpload.closeArray(dQ4);
 			if (outD != null)
 				outD.close();
+			Q4KResidentUpload.closeQuietly(outQ4);
 			if (policy.mode() == GpuLayerOffload.Mode.ALL && GpuLayerOffload.isVramOom(ex)) {
 				log.warning("Qwen3 GPU upload failed — using CPU quantised matmul: " + ex.getMessage());
 				return 0;
@@ -393,13 +415,15 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 					PrefillWindowRegion.Matrix.of(wDownQ4Dev, wDownDev, li), attnNorm[li], ffnNorm[li], null, null, null);
 		for (int li = 0; li < L; li++)
 			layers[li] = PrefillWindowRegion.Layer.withHeadNorms(layers[li], qNorm[li], kNorm[li]);
-		PrefillWindowRegion.Shape shape = new PrefillWindowRegion.Shape(cfg.hiddenDim(), cfg.qDim(), cfg.kvDim(),
-				cfg.intermediateSize(), cfg.numHeads(), cfg.numKvHeads(), cfg.headDim(), cfg.gqaRatio(),
-				cfg.rmsNormEps());
 		Qwen3RopeConfig rope = cfg.rope();
-		PrefillWindowRegion region = PrefillWindowRegion.create("Qwen3", backend, shape, layers,
+		PrefillWindowRegion region = PrefillWindowRegion.create("Qwen3", backend, prefillRegionShape(), layers,
 				rope.yarn() ? null : rope.pairing(), rope.freqBase(), gpuAttention != null);
 		return region == null ? null : region.withWindows(layerWindows);
+	}
+
+	private PrefillWindowRegion.Shape prefillRegionShape() {
+		return new PrefillWindowRegion.Shape(cfg.hiddenDim(), cfg.qDim(), cfg.kvDim(), cfg.intermediateSize(),
+				cfg.numHeads(), cfg.numKvHeads(), cfg.headDim(), cfg.gqaRatio(), cfg.rmsNormEps());
 	}
 
 	@Override
@@ -411,6 +435,12 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 	public long prefillWindowDeviceBytes(int rows) {
 		PrefillWindowRegion region = prefillRegion;
 		return region == null ? 0L : region.windowDeviceBytes(rows);
+	}
+
+	@Override
+	public long kvMirrorReserveDeviceBytes() {
+		GpuAttentionMirror g = gpuAttention;
+		return g == null ? 0L : g.reserveBytes(this::layerOnDevice);
 	}
 
 	@Override
@@ -446,6 +476,8 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 		if (outputProjDev != null && !outputProjDev.isClosed())
 			outputProjDev.close();
 		outputProjDev = null;
+		Q4KResidentUpload.closeQuietly(outputProjQ4Dev);
+		outputProjQ4Dev = null;
 		GpuAttentionMirror g = gpuAttention;
 		gpuAttention = null;
 		if (g != null)
@@ -498,7 +530,7 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 		}
 		if (attnQQ4Dev == null || attnKQ4Dev == null || attnVQ4Dev == null) {
 			GpuResidencyOptions.announceUnsupported(log, "this model's Q/K/V projections",
-					"are not K-quant MMQ matrices on the device (needs a K-quant file and --mmq on or auto)");
+					"are not packed on the device (needs a file in a packed format and --mmq on or auto)");
 			return null;
 		}
 		CudaRope rope = CudaRope.tryCreate(cuda.gpuContext(), cfg.headDim(), cfg.rope().freqBase(),
@@ -1138,13 +1170,17 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 
 	private void sgemmLayerInto(GgufReader.QuantizedTensor quant, DeviceQ4KMatrix[] q4,
 			DeviceHalfMatrix[] half, int li, float[][] X, float[][] Y, int rows, int cols, boolean decodeBatch) {
-		if (q4 != null && q4[li] != null) {
-			backend.sgemmInto(q4[li], X, Y);
-			return;
-		}
-		if (half != null && half[li] != null) {
-			backend.sgemmInto(half[li], X, Y);
-			return;
+		try {
+			if (q4 != null && q4[li] != null) {
+				backend.sgemmInto(q4[li], X, Y);
+				return;
+			}
+			if (half != null && half[li] != null) {
+				backend.sgemmInto(half[li], X, Y);
+				return;
+			}
+		} catch (IllegalStateException ex) {
+			matVecFallback.absorb(ex); // on the CPU below
 		}
 		if (decodeBatch && CpuKernelSelection.integerMatVec(quant.type())) {
 			CpuIntegerDecodeBatch.matmulInto(quant, X, Y, 0, rows, cols);
@@ -1164,14 +1200,21 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 				cfg.kvDim(), window);
 	}
 
+	/** The LM head of a decode step, one row per request; packed, each row is bit for bit its single-request logits. */
 	private float[][] outputProjectionBatch(float[][] x) {
 		int N = x.length;
 		int H = cfg.hiddenDim();
 		float[][] xNorm = new float[N][];
 		for (int b = 0; b < N; b++)
 			xNorm[b] = LlamaTransformerHandler.rmsNorm(x[b], outputNorm, cfg.rmsNormEps());
-		if (outputProjDev != null)
-			return backend.sgemm(outputProjDev, xNorm);
+		try {
+			if (outputProjQ4Dev != null)
+				return backend.sgemmDecode(outputProjQ4Dev, xNorm);
+			if (outputProjDev != null)
+				return backend.sgemm(outputProjDev, xNorm);
+		} catch (IllegalStateException ex) {
+			matVecFallback.absorb(ex);
+		}
 		int actualVocab = outputProj.length / H;
 		float[][] logits = new float[N][];
 		for (int b = 0; b < N; b++)
@@ -1525,9 +1568,9 @@ public final class Qwen3TransformerHandler implements ForwardPassHandler {
 		if (!lmHead)
 			throw new IllegalStateException("This Qwen3 handler was loaded score-only (a reranker): it has no LM head");
 		float[] xNorm = LlamaTransformerHandler.rmsNorm(x, outputNorm, cfg.rmsNormEps());
-		if (outputProjDev != null) {
+		if (outputProjQ4Dev != null || outputProjDev != null) {
 			try {
-				return backend.sgemv(outputProjDev, xNorm);
+				return outputProjQ4Dev != null ? backend.sgemv(outputProjQ4Dev, xNorm) : backend.sgemv(outputProjDev, xNorm);
 			} catch (IllegalStateException ex) {
 				matVecFallback.absorb(ex);
 			}

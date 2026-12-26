@@ -31,7 +31,7 @@ independently of architecture routing:
 flowchart LR
     Handler["Transformer handler (any architecture)"] --> MV{"MatVec implementation"}
     MV -->|CPU| Cpu["CpuMatVec: 8-bit activation integer kernels on the --threads pool"]
-    MV -->|"NVIDIA GPU"| Cuda["CudaMatVec: packed K-quant kernels, cuBLAS FP16/FP32"]
+    MV -->|"NVIDIA GPU"| Cuda["CudaMatVec: packed-weight kernels, cuBLAS FP16/FP32"]
     MV -->|"AMD GPU"| Rocm["RocmMatVec: rocBLAS FP16/FP32"]
     Cuda --> Bindings["GpuBindings (vendor-neutral, Panama FFI)"]
     Rocm --> Bindings

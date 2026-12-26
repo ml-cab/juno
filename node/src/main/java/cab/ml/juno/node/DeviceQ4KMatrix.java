@@ -20,7 +20,7 @@ import java.lang.foreign.MemorySegment;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Row-major packed K-quant weight matrix resident on the GPU (Q4_K, Q5_K, Q6_K).
+ * Row-major packed weight matrix resident on the GPU, in one of the formats of {@link MmqLayout}.
  *
  * <p>Stores raw GGUF super-block bytes without host dequant, consumed by the fused
  * dequant+GEMV kernels in {@link Q4KMmqKernel}. Q4_K (144 B) and Q5_K (176 B)

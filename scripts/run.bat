@@ -165,6 +165,9 @@ set "JSON_SCHEMA_FILE_CLUSTER=%JUNO_JSON_SCHEMA_FILE%"
 set "EMBEDDINGS_CLUSTER=%JUNO_EMBEDDINGS%"
 set "POOLING_CLUSTER=%JUNO_POOLING%"
 set "PREFILL_MODE_CLUSTER=%PREFILL_MODE%"
+set "GPU_LAYERS_CLUSTER=%JUNO_GPU_LAYERS%"
+set "MMQ_CLUSTER=%JUNO_MMQ%"
+set "GPU_ATTENTION_CLUSTER=%JUNO_GPU_ATTENTION%"
 set "GPU_RESIDENCY_CLUSTER=%JUNO_GPU_RESIDENCY%"
 set "HEALTH_CLUSTER=false"
 set "HEALTH_PORT_CLUSTER=%HEALTH_PORT%"
@@ -205,6 +208,9 @@ if /i "%~1"=="--max-choices" ( set "MAX_CHOICES_CLUSTER=%~2" & shift & shift & g
 if /i "%~1"=="--choices-stream" ( set "CHOICES_STREAM_CLUSTER=%~2" & shift & shift & goto :cluster_parse )
 if /i "%~1"=="--prefill-batch" ( set "PREFILL_BATCH_CLUSTER=%~2" & shift & shift & goto :cluster_parse )
 if /i "%~1"=="--prefill"       ( set "PREFILL_MODE_CLUSTER=%~2" & shift & shift & goto :cluster_parse )
+if /i "%~1"=="--gpu-layers"    ( set "GPU_LAYERS_CLUSTER=%~2" & shift & shift & goto :cluster_parse )
+if /i "%~1"=="--mmq"           ( set "MMQ_CLUSTER=%~2" & shift & shift & goto :cluster_parse )
+if /i "%~1"=="--gpu-attention" ( set "GPU_ATTENTION_CLUSTER=%~2" & shift & shift & goto :cluster_parse )
 if /i "%~1"=="--gpu-residency" ( set "GPU_RESIDENCY_CLUSTER=%~2" & shift & shift & goto :cluster_parse )
 if /i "%~1"=="--health"        ( set "HEALTH_CLUSTER=true" & shift & goto :cluster_parse )
 if /i "%~1"=="--health-port"   ( set "HEALTH_PORT_CLUSTER=%~2" & shift & shift & goto :cluster_parse )
@@ -279,6 +285,13 @@ echo   --max-choices N            highest n per chat completion (default 16; 1 =
 echo   --choices-stream MODE      streaming order with n ^> 1: interleaved^|sequential (default interleaved)
 echo   --prefill-batch N          max prompt tokens per prefill window (default 32)
 echo   --prefill single^|batched  prefill strategy (default batched)
+echo   --gpu-layers N^|all^|auto    GPU-resident transformer layers (default auto)
+echo   --mmq on^|off^|auto          Keep Q2_K to Q6_K, Q8_0, Q4_0 and IQ4_NL weights packed on the GPU, for
+echo                              decode and prefill (default: auto, on wherever CUDA is present; CUDA only;
+echo                              env JUNO_MMQ). Other formats are expanded to FP16, 2 bytes per weight, and
+echo                              startup says so. off expands every format: a debugging baseline. LoRA
+echo                              training ignores it
+echo   --gpu-attention on^|off^|auto  GPU-resident attention kernel (default auto; CUDA only)
 echo   --gpu-residency on^|off^|auto  device-resident decode region
 echo                     (default auto: on wherever CUDA is present)
 echo   --context-shift off  accepted; any other value is refused: the cluster
@@ -383,6 +396,12 @@ if not "%HF%"=="" ( set "HF_ARG_CLUSTER=--hf %HF%" & echo [WARN] Resolving --hf 
 
 set "PREFILL_MODE_ARG_CLUSTER="
 if not "%PREFILL_MODE_CLUSTER%"=="" set "PREFILL_MODE_ARG_CLUSTER=--prefill %PREFILL_MODE_CLUSTER%"
+set "GPU_LAYERS_ARG_CLUSTER="
+if not "%GPU_LAYERS_CLUSTER%"=="" set "GPU_LAYERS_ARG_CLUSTER=--gpu-layers %GPU_LAYERS_CLUSTER%"
+set "MMQ_ARG_CLUSTER="
+if not "%MMQ_CLUSTER%"=="" set "MMQ_ARG_CLUSTER=--mmq %MMQ_CLUSTER%"
+set "GPU_ATTENTION_ARG_CLUSTER="
+if not "%GPU_ATTENTION_CLUSTER%"=="" set "GPU_ATTENTION_ARG_CLUSTER=--gpu-attention %GPU_ATTENTION_CLUSTER%"
 set "GPU_RESIDENCY_ARG_CLUSTER="
 if not "%GPU_RESIDENCY_CLUSTER%"=="" set "GPU_RESIDENCY_ARG_CLUSTER=--gpu-residency %GPU_RESIDENCY_CLUSTER%"
 set "HEALTH_FLAG_CLUSTER="
@@ -393,7 +412,7 @@ if /i "%HEALTH_CLUSTER%"=="true" (
 
 call :prepend_cuda_path
 
-"%JAVA%" %JVM_BASE% -Xms512m "-Xmx%HEAP%" "-Djuno.node.heap=%HEAP%" "-Djuno.byteOrder=%BYTE_ORDER%" -jar "%JUNO_PLAYER_JAR%" %MODEL_ARG_CLUSTER% %HF_ARG_CLUSTER% --pType "%PTYPE%" --dtype "%DTYPE%" --byteOrder "%BYTE_ORDER%" --max-tokens %MAX_TOKENS% --temperature %TEMPERATURE% --top-k %TOP_K% --top-p %TOP_P% %GPU_FLAG% %JFR_ARG_CLUSTER% %LORA_PLAY_ARG_CLUSTER% %LORA_SERVE_ARG_CLUSTER% %API_PORT_ARG_CLUSTER% %EMBEDDINGS_ARG_CLUSTER% %POOLING_ARG_CLUSTER% %PREFILL_MODE_ARG_CLUSTER% %CACHE_TYPE_K_ARG_CLUSTER% %CACHE_TYPE_V_ARG_CLUSTER% %SCHEDULE_ARG_CLUSTER% %KV_PAGE_SIZE_ARG_CLUSTER% %PREFIX_CACHE_TOKENS_ARG_CLUSTER% %SESSION_DIR_ARG_CLUSTER% %MAX_BIAS_ENTRIES_ARG_CLUSTER% %MAX_CHOICES_ARG_CLUSTER% %CHOICES_STREAM_ARG_CLUSTER% %PREFILL_BATCH_ARG_CLUSTER% %GPU_RESIDENCY_ARG_CLUSTER% %GRAMMAR_FILE_ARG_CLUSTER% %JSON_SCHEMA_FILE_ARG_CLUSTER% %HEALTH_FLAG_CLUSTER% %VERBOSE_FLAG%
+"%JAVA%" %JVM_BASE% -Xms512m "-Xmx%HEAP%" "-Djuno.node.heap=%HEAP%" "-Djuno.byteOrder=%BYTE_ORDER%" -jar "%JUNO_PLAYER_JAR%" %MODEL_ARG_CLUSTER% %HF_ARG_CLUSTER% --pType "%PTYPE%" --dtype "%DTYPE%" --byteOrder "%BYTE_ORDER%" --max-tokens %MAX_TOKENS% --temperature %TEMPERATURE% --top-k %TOP_K% --top-p %TOP_P% %GPU_FLAG% %JFR_ARG_CLUSTER% %LORA_PLAY_ARG_CLUSTER% %LORA_SERVE_ARG_CLUSTER% %API_PORT_ARG_CLUSTER% %EMBEDDINGS_ARG_CLUSTER% %POOLING_ARG_CLUSTER% %PREFILL_MODE_ARG_CLUSTER% %CACHE_TYPE_K_ARG_CLUSTER% %CACHE_TYPE_V_ARG_CLUSTER% %SCHEDULE_ARG_CLUSTER% %KV_PAGE_SIZE_ARG_CLUSTER% %PREFIX_CACHE_TOKENS_ARG_CLUSTER% %SESSION_DIR_ARG_CLUSTER% %MAX_BIAS_ENTRIES_ARG_CLUSTER% %MAX_CHOICES_ARG_CLUSTER% %CHOICES_STREAM_ARG_CLUSTER% %PREFILL_BATCH_ARG_CLUSTER% %GPU_LAYERS_ARG_CLUSTER% %MMQ_ARG_CLUSTER% %GPU_ATTENTION_ARG_CLUSTER% %GPU_RESIDENCY_ARG_CLUSTER% %GRAMMAR_FILE_ARG_CLUSTER% %JSON_SCHEMA_FILE_ARG_CLUSTER% %HEALTH_FLAG_CLUSTER% %VERBOSE_FLAG%
 goto :eof
 
 rem ============================================================================
@@ -548,7 +567,11 @@ echo   --threads N       CPU matmul threads per JVM (default: all processors; en
 echo   --mmap-weights M  auto^|on^|off: map the model file, read weights in place (default auto = on; env JUNO_MMAP_WEIGHTS)
 echo   --encoderGelu G   tanh^|exact: GELU of the BERT encoders (default tanh; env JUNO_ENCODER_GELU)
 echo   --ggufRopeFix B   true^|false: correct at load the rotary metadata of known defective files (default true; env JUNO_GGUF_ROPE_FIX)
-echo   --mmq on^|off^|auto packed Q4_K GPU weights (VRAM fit + measured CUDA decode win vs off; default auto)
+echo   --mmq on^|off^|auto          Keep Q2_K to Q6_K, Q8_0, Q4_0 and IQ4_NL weights packed on the GPU, for
+echo                              decode and prefill (default: auto, on wherever CUDA is present; CUDA only;
+echo                              env JUNO_MMQ). Other formats are expanded to FP16, 2 bytes per weight, and
+echo                              startup says so. off expands every format: a debugging baseline. LoRA
+echo                              training ignores it
 echo   --cache-type-k f16^|f32^|q8_0^|q4_0 K cache type (default f16, IEEE half floats; f32 = float32 rows)
 echo   --cache-type-v f16^|f32^|q8_0^|q4_0 V cache type (default f16)
 echo                              (4-bit cache: q8_0 keys, q4_0 values; q4_0 keys lose quality)

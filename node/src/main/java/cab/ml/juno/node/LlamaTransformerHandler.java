@@ -155,8 +155,8 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 	private DeviceFloatMatrix[] wDownDevFp32;
 	private DeviceFloatMatrix   outputProjDevFp32;
 
-	// Q4_K packed resident — used when --mmq is on/auto and the CUDA fused kernel loads.
-	// Prefer over FP16 for type-12 tensors; non-Q4_K projections stay on the FP16 path.
+	// Packed resident: a projection whose format and row length have a packed kernel (MmqLayout), with --mmq on or
+	// auto and the CUDA kernels loaded; the others take the FP16 slots.
 	private DeviceQ4KMatrix[] wqQ4Dev;
 	private DeviceQ4KMatrix[] wkQ4Dev;
 	private DeviceQ4KMatrix[] wvQ4Dev;
@@ -185,7 +185,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 	 * The device-resident decode region (norm, Q/K/V projection and RoPE, and with
 	 * GPU attention the KV append, attention and, where the layer's other weights are
 	 * on the device, the rest of the layer), non-null only with {@code --gpu-residency}
-	 * on a CUDA backend whose Q/K/V projections are K-quant MMQ matrices on the
+	 * on a CUDA backend whose Q/K/V projections are packed on the
 	 * device. Single-sequence decode only.
 	 */
 	private final ResidentQkvPath residentQkv;
@@ -422,9 +422,9 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 						: DeviceKvFormats.F16;
 		if (backend instanceof GpuMatVec cuda) {
 			if (cuda.supportsHalfResident()) {
-				resolvedLayers = uploadFp16Resident(cuda, L);
+				resolvedLayers = uploadFp16Resident(cuda, L, r);
 			} else {
-				resolvedLayers = uploadFp32Resident(cuda, L);
+				resolvedLayers = uploadFp32Resident(cuda, L, r);
 			}
 			if (GpuAttentionOptions.fromEnv().preferGpuAttention()) {
 				gqa = CudaGqaAttention.tryCreate(cuda.gpuContext());
@@ -516,7 +516,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		}
 		if (wqQ4Dev == null || wkQ4Dev == null || wvQ4Dev == null) {
 			GpuResidencyOptions.announceUnsupported(log, "this model's Q/K/V projections",
-					"are not K-quant MMQ matrices on the device (needs a K-quant file and --mmq on or auto)");
+					"are not packed on the device (needs a file in a packed format and --mmq on or auto)");
 			return null;
 		}
 		// The file's own pair layout (split-half on Qwen2) and its Q/K/V biases, as the host path applies them.
@@ -597,13 +597,12 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		return gqaGpu != null;
 	}
 
-	private int uploadFp16Resident(GpuMatVec cuda, int L) {
+	private int uploadFp16Resident(GpuMatVec cuda, int L, GgufReader r) {
 		boolean tryMmq = MmqOptions.fromEnv().preferMmq() && cuda.supportsQ4KMmq();
 		if (tryMmq)
-			log.info("Fused packed-weight MMQ enabled (mmq=" + MmqOptions.fromEnv().policyLabel() + ")");
+			log.info(MmqOptions.ENABLED_NOTICE + " (mmq=" + MmqOptions.fromEnv().policyLabel() + ")");
 		GpuLayerOffload policy = GpuLayerOffload.fromEnv();
-		log.info("Uploading dequantized weights to GPU (FP16 device-resident"
-				+ (tryMmq ? ", packed when the type has a fused kernel" : "")
+		log.info("Uploading weights to GPU (" + (tryMmq ? "packed where a packed kernel multiplies them, else FP16" : "FP16")
 				+ ", gpu-layers="
 				+ policy.policyLabel(cfg.numLayers()) + ")…");
 		int H  = cfg.hiddenDim();
@@ -629,29 +628,20 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		DeviceQ4KMatrix outQ4 = null;
 		int resolvedGlobal = 0;
 		try {
-			long scratch = scratchReserveBytes(tryMmq);
-			long layerBytes = 0L;
-			int uploaded = 0;
+			UploadStopRule stop = stopRule(cuda, policy, tryMmq, L);
+			WeightUploadPlan plan = planUpload(r, cuda, policy, stop, tryMmq, Short.BYTES);
 			for (int li = 0; li < L; li++) {
 				int global = startLayer + li;
 				if (!policy.isAuto() && !policy.residentForGlobalLayer(global, totalLayers))
 					continue;
-				long freeBefore = cuda.gpuContext().freeVramBytes();
-				long reserve = scratch + mirrorReserveBytes(uploaded + 1, L);
-				if (policy.isAuto()
-						&& !DeviceScratchBudget.canUploadAnotherLayer(freeBefore, layerBytes, reserve)) {
-					log.info("Llama: stopping GPU upload at global layer " + global
-							+ " to keep " + (reserve / (1024 * 1024)) + " MiB free for the forward pass"
-							+ " — remainder on CPU");
+				if (!stop.admitsLayer(global, plan.layerBytes(li)))
 					break;
-				}
 				try {
 					uploadFp16Layer(cuda, li, H, KV, I, tryMmq,
 							wqD, wkD, wvD, woD, wGateD, wUpD, wDownD,
 							wqQ4, wkQ4, wvQ4, woQ4, wGateQ4, wUpQ4, wDownQ4);
 					resolvedGlobal = Math.max(resolvedGlobal, global + 1);
-					uploaded++;
-					layerBytes = noteLayerUploadCost(cuda, freeBefore, layerBytes);
+					stop.layerUploaded();
 				} catch (IllegalStateException ex) {
 					if (!handleLayerUploadOom(policy, ex, global, tryMmq ? "Q4K/FP16" : "FP16"))
 						throw ex;
@@ -661,7 +651,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 			boolean allLayersGpu = policy.isAuto()
 					? resolvedGlobal >= totalLayers
 					: policy.residentOutputProjection(totalLayers);
-			if (outputProj != null && allLayersGpu) {
+			if (outputProj != null && allLayersGpu && stop.admitsOutputProjection(plan.outputBytes())) {
 				try {
 					if (Q4KResidentUpload.preferPacked(tryMmq, outputProj, H))
 						outQ4 = cuda.uploadKQuant(outputProj.bytes(), V, H, outputProj.type());
@@ -677,9 +667,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 			assignQ4DeviceArrays(wqQ4, wkQ4, wvQ4, woQ4, wGateQ4, wUpQ4, wDownQ4, outQ4);
 			if (policy.isAuto())
 				policy = policy.withAutoResolved(resolvedGlobal);
-			log.info("GPU weight upload complete (FP16"
-					+ (tryMmq ? "+Q4K" : "")
-					+ ", resolved gpu-layers="
+			log.info("GPU weight upload complete (resolved gpu-layers="
 					+ policy.resolvedCount(totalLayers) + ").");
 			return policy.resolvedCount(totalLayers);
 		} catch (IllegalStateException ex) {
@@ -768,7 +756,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 			outQ4.close();
 	}
 
-	private int uploadFp32Resident(GpuMatVec cuda, int L) {
+	private int uploadFp32Resident(GpuMatVec cuda, int L, GgufReader r) {
 		GpuLayerOffload policy = GpuLayerOffload.fromEnv();
 		log.info("Uploading dequantized weights to GPU (FP32 device-resident, gpu-layers="
 				+ policy.policyLabel(cfg.numLayers()) + ")…");
@@ -787,27 +775,18 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		DeviceFloatMatrix outD = null;
 		int resolvedGlobal = 0;
 		try {
-			long scratch = scratchReserveBytes(false);
-			long layerBytes = 0L;
-			int uploaded = 0;
+			UploadStopRule stop = stopRule(cuda, policy, false, L);
+			WeightUploadPlan plan = planUpload(r, cuda, policy, stop, false, Float.BYTES);
 			for (int li = 0; li < L; li++) {
 				int global = startLayer + li;
 				if (!policy.isAuto() && !policy.residentForGlobalLayer(global, totalLayers))
 					continue;
-				long freeBefore = cuda.gpuContext().freeVramBytes();
-				long reserve = scratch + mirrorReserveBytes(uploaded + 1, L);
-				if (policy.isAuto()
-						&& !DeviceScratchBudget.canUploadAnotherLayer(freeBefore, layerBytes, reserve)) {
-					log.info("Llama: stopping GPU upload at global layer " + global
-							+ " to keep " + (reserve / (1024 * 1024)) + " MiB free for the forward pass"
-							+ " — remainder on CPU");
+				if (!stop.admitsLayer(global, plan.layerBytes(li)))
 					break;
-				}
 				try {
 					uploadFp32Layer(cuda, li, H, KV, I, wqD, wkD, wvD, woD, wGateD, wUpD, wDownD);
 					resolvedGlobal = Math.max(resolvedGlobal, global + 1);
-					uploaded++;
-					layerBytes = noteLayerUploadCost(cuda, freeBefore, layerBytes);
+					stop.layerUploaded();
 				} catch (IllegalStateException ex) {
 					if (!handleLayerUploadOom(policy, ex, global, "FP32"))
 						throw ex;
@@ -817,7 +796,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 			boolean allLayersGpu = policy.isAuto()
 					? resolvedGlobal >= totalLayers
 					: policy.residentOutputProjection(totalLayers);
-			if (outputProj != null && allLayersGpu) {
+			if (outputProj != null && allLayersGpu && stop.admitsOutputProjection(plan.outputBytes())) {
 				try {
 					outD = cuda.upload(dequantize(outputProj, V, H), V, H);
 				} catch (IllegalStateException ex) {
@@ -894,38 +873,21 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 					+ " — using the CPU path for it. Lower --gpu-layers to keep more device memory free.");
 	}
 
-	/**
-	 * Device bytes that must stay free once the weights are up, apart from the KV
-	 * mirror: the narrowest prefill window and the dequant scratch when packed
-	 * K-quant weights cannot be multiplied by the tiled kernel.
-	 *
-	 * <p>Both are allocated after the upload finishes, which is why a card filled to
-	 * the brim with weights loads and decodes and then fails on a real prompt.
-	 *
-	 * @param packedKQuant whether K-quant weights are uploaded packed
-	 */
-	private long scratchReserveBytes(boolean packedKQuant) {
-		long window = PrefillWindowFootprint.bytes(prefillRegionShape(), false,
-				DeviceScratchBudget.RESERVED_WINDOW_ROWS);
-		long dequant = packedKQuant && KQuantGemmKernel.tryLoad() == null
-				? DeviceScratchBudget.dequantScratchBytes(cfg.hiddenDim(), cfg.kvDim(), cfg.intermediateSize())
-				: 0L;
-		return DeviceScratchBudget.reserveBytes(window, dequant);
+	/** What {@code --gpu-layers auto} keeps free while this shard's weights go up. */
+	private UploadStopRule stopRule(GpuMatVec gpu, GpuLayerOffload policy, boolean packed, int layers) {
+		return UploadStopRule.of("Llama", gpu, policy, prefillRegionShape(), false, packed, layers,
+				GpuAttentionOptions.fromEnv().preferGpuAttention() ? deviceKvFormats : null);
 	}
 
-	/**
-	 * Device bytes kept free for one request's GPU-attention KV mirror with
-	 * {@code deviceLayers} of this shard's {@code layerCount} layers on the device
-	 * ({@link DeviceScratchBudget#kvMirrorReserveBytes}); 0 under
-	 * {@code --gpu-attention off}. The upload stop rule asks it with the layer about
-	 * to be uploaded counted, so a weight layer is not uploaded into the memory a
-	 * 512-token prompt's mirror grows into.
-	 */
-	private long mirrorReserveBytes(int deviceLayers, int layerCount) {
-		if (!GpuAttentionOptions.fromEnv().preferGpuAttention())
-			return 0L;
-		return DeviceScratchBudget.kvMirrorReserveBytes(deviceLayers, layerCount - deviceLayers, cfg.kvDim(),
-				deviceKvFormats);
+	/** This shard's weights at their device size; says which formats are expanded and what the upload is budgeted at. */
+	private WeightUploadPlan planUpload(GgufReader r, GpuMatVec gpu, GpuLayerOffload policy, UploadStopRule stop,
+			boolean packed, int expandedBytes) {
+		if (policy.mode() != GpuLayerOffload.Mode.NONE)
+			ExpandedWeightsNotice.announce("Llama", r, gpu.gpuContext().backendLabel(),
+					ExpandedWeightsNotice.Packing.of(gpu), expandedBytes, true);
+		WeightUploadPlan plan = WeightUploadPlan.of(r, startLayer, endLayer, hasOutputProj, packed, expandedBytes);
+		stop.budget(plan, policy, startLayer, endLayer - startLayer, cfg.numLayers());
+		return plan;
 	}
 
 	@Override
@@ -938,22 +900,6 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 			if (layerGpuResident(li))
 				deviceLayers++;
 		return DeviceScratchBudget.kvMirrorReserveBytes(deviceLayers, L - deviceLayers, cfg.kvDim(), deviceKvFormats);
-	}
-
-	/**
-	 * Stops an {@code auto} upload while the reserve is still intact, rather than
-	 * when the allocator refuses. Filling the card loads and decodes perfectly
-	 * well and then fails on the first prompt wider than a single token, so
-	 * "it still fits" is the wrong place to stop.
-	 *
-	 * @return the layer cost in bytes, measured across the upload, or the previous
-	 *         measurement when the free-memory query is unavailable
-	 */
-	private long noteLayerUploadCost(GpuMatVec cuda, long freeBefore, long knownLayerBytes) {
-		long freeAfter = cuda.gpuContext().freeVramBytes();
-		if (freeBefore <= 0 || freeAfter <= 0)
-			return knownLayerBytes;
-		return Math.max(knownLayerBytes, freeBefore - freeAfter);
 	}
 
 	private boolean handleLayerUploadOom(GpuLayerOffload policy, IllegalStateException ex, int globalLayer,
@@ -3333,6 +3279,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		case 13 -> GgufKQuantCodec.decodeQ5KRows(t.bytes(), rows, cols);
 		case 14 -> GgufKQuantCodec.decodeQ6KRows(t.bytes(), rows, cols);
 		case 16, 17, 18, 19, 20, 21, 22, 23, 29 -> GgufIqQuantCodec.decode(t.data(), t.type(), (long) rows * cols);
+		case Bf16Weights.TYPE -> Bf16Weights.decode(t.bytes(), rows * cols);
 		default -> throw new UnsupportedOperationException(
 				"dequantize not implemented for GGUF tensor type " + t.type());
 		};
@@ -3605,6 +3552,7 @@ public final class LlamaTransformerHandler implements ForwardPassHandler {
 		case 13 -> matVecQ5Kraw(A.data(), x, rowStart, rowEnd, cols);
 		case 14 -> matVecQ6Kraw(A.data(), x, rowStart, rowEnd, cols);
 		case 16, 17, 18, 19, 20, 21, 22, 23, 29 -> GgufIqQuantCodec.matVec(A.data(), A.type(), x, rowStart, rowEnd, cols);
+		case Bf16Weights.TYPE -> Bf16Weights.matVec(A.data(), x, rowStart, rowEnd, cols);
 		default -> throw new UnsupportedOperationException("Quantized matVec not implemented for GGUF tensor type " + A.type()
 				+ " — add a case branch or convert to float[] first.");
 		};
