@@ -13,14 +13,18 @@ or text files inside one JVM, with no external service: three models from Juno's
 
 ## How a question is answered
 
-1. **Ingest.** Every `.md` and `.txt` file under the folder is split into passages: one per `##` section of a
-   Markdown file (id `file#section-slug`, the heading kept in the text), one per paragraph otherwise (id
-   `file#n`); a passage over 200 words is split into parts. Each passage is embedded with the store entry's
-   document prefix; the vectors stay in memory with the id of the model that made them, and a query vector of
-   another model is refused.
+Retrieval is the `retrieval` module's `Retriever` ([Chapter 5.7](#ch-5-7)).
+
+1. **Ingest.** Every `.md` and `.txt` file under the folder is split into passages by `Chunker`: one per `##`
+   section of a Markdown file (id `file#section-slug`, the heading kept in the text; the text before the first
+   section under the file's `#` title), one per paragraph otherwise (id `file#n`); a passage over 200 words is
+   split into parts. Each passage is embedded with the store entry's document prefix and indexed by keyword too;
+   the vectors stay in memory with the id of the model that made them, and a query vector of another model is
+   refused.
 2. **Retrieve.** The question, with the store entry's query prefix, is embedded; the 20 nearest passages by
-   cosine are kept.
-3. **Rerank and fuse.** The reranker scores every retrieved passage against the question. The embedding order
+   cosine are kept. When the question holds an identifier (a code such as `VPN-809`, a flag, a name), keyword
+   search runs too and the two orders are fused: the automatic mode.
+3. **Rerank and fuse.** The reranker scores every retrieved passage against the question. The retrieval order
    and the reranker order are combined by reciprocal rank fusion (score = sum of `1 / (60 + rank)`), and the
    best 5 are kept. When no passage looks relevant to the reranker, its scores bunch together near its floor and
    their order says nothing; the fusion keeps what the embedding model found.
@@ -52,7 +56,8 @@ it is; the tests use the store's default model with greedy decoding.
 
 ## Tests
 
-`mvn clean verify -pl private-rag`: chunking, the index's model check, fusion and the answer grammar as unit
-tests; on the store models, retrieval (the answering section in the top 5 for all 14 questions and first for at
-least 12) and answers (citations only among the passages given, the expected figure in the answer for three
+`mvn clean verify -pl private-rag`: fusion and the answer grammar as unit tests (chunking, the indexes and the
+model check are tested in `retrieval`); on the store models, retrieval (the answering section in the top 5 for all
+14 questions and first for at least 12; over the handbook plus an IT page, for three questions that hinge on a code, in the top 5 for all and first for
+at least 2) and answers (citations only among the passages given, the expected figure in the answer for three
 questions). With the three models loaded the module's demo uses 1.8 GiB of Java heap; the README shows a run.

@@ -1,0 +1,20 @@
+Which Java version do I need installed first?	part1/01-requirements.md|part3/01-commands.md	JDK 25
+Can I use my graphics card when the engine runs on a Windows PC?	part13/09-known-limitations.md|part6/03-windows.md	Windows
+If one machine in my group of servers crashes during an answer, what happens to that answer?	part13/09-known-limitations.md	A lost node fails the request
+How can I teach a model my company's writing style without retraining all of it?	part4/01-concepts.md|part4/03-training-guide.md	LoRA
+Can the trained changes be folded into the model file so nothing extra has to ship?	part3/01-commands.md|part3/06-merge-mode.md|part4/05-merging-adapters.md	standalone
+Can it describe what is in a photo?	part12/01-overview.md|part12/02-model-requirements-and-loading.md	vision
+How do I force replies to come back as valid JSON that follows my structure?	part13/05-structured-output-and-tools.md	json_schema
+Who owns a model that I fine-tuned and then combined into one file, legally?	part9/03-lora-and-merge-licensing.md	derivative
+How can I see where the time goes inside a single request?	part7/01-jfr-and-metrics.md|part3/08-diagnostics-and-tracing.md	JFR
+How does it make sure a downloaded model file is not corrupted or swapped?	part3/11-model-store.md	SHA-256
+Do the answers tell people that a machine wrote them, as European rules expect?	part9/07-eu-ai-act-compliance.md|part5/02-openai-compatible-api.md	Article 50
+Where do I report a security hole I found?	part10/03-security-policy.md|part11/01-release-notes.md	SECURITY.md
+Can I get a few different drafts for the same request and pick one?	part5/02-openai-compatible-api.md	choices[i]
+Can I run the model inside my own Java program without starting a separate server?	part1/03-quickstart-jvm-embedding.md|part14/02-local-chat.md	JunoPlayer
+How can I answer questions from my own folder of documents without sending them anywhere?	part14/06-private-rag.md	citations
+Can incoming support requests be sorted into the right team automatically?	part14/07-ticket-triage.md|part14/01-cookbook.md	queue
+How do I check that my computer runs everything correctly before I rely on it?	part8/03-hardware-validation-kit.md	kit
+What happens when a conversation grows longer than the model can hold?	part13/03-context-length.md	shift
+Why does a follow-up message in a chat come back faster than the first one?	part13/04-sessions.md|part13/02-kv-cache.md|part14/02-local-chat.md	KV
+Can one large model be spread over several computers?	part2/02-distributed-inference.md|part3/04-cluster-mode.md	pipeline

@@ -1,0 +1,20 @@
+What is the default of --max-choices?	part3/02-flags.md	--max-choices N
+What does JUNO_JFR_SETTINGS change?	part3/02-flags.md|part7/01-jfr-and-metrics.md	JUNO_JFR_SETTINGS
+What happens if a request sends x_juno_session_id together with n above 1?	part13/09-known-limitations.md|part5/02-openai-compatible-api.md	x_juno_session_id
+What does --ggufRopeFix change when a model loads?	part3/02-flags.md|part11/01-release-notes.md|part5/06-rerank-api.md	ggufRopeFix
+Does --pType tensor split the weights between the nodes?	part13/09-known-limitations.md|part3/01-commands.md|part2/02-distributed-inference.md	pType tensor
+Can --schedule continuous run in a cluster?	part13/09-known-limitations.md|part13/01-schedules-and-batching.md|part11/01-release-notes.md	schedule continuous
+What is x_juno_normalize for on /v1/embeddings?	part5/05-embeddings-api.md|part11/01-release-notes.md|part5/03-error-handling.md	x_juno_normalize
+What does top_n do on /v1/rerank?	part5/06-rerank-api.md|part5/03-error-handling.md	top_n
+Which values of dimensions does nomic-embed-text accept?	part3/11-model-store.md|part11/01-release-notes.md|part5/05-embeddings-api.md	768, 512
+When is /v1/vision/chat not registered?	part12/02-model-requirements-and-loading.md|part12/01-overview.md	vision/chat
+What does --prefill-batch 1 fix on a GPU?	part13/02-kv-cache.md|part13/06-gpu-tuning.md|part13/09-known-limitations.md	prefill-batch 1
+Which adapters can x_juno_loras select?	part13/09-known-limitations.md|part11/01-release-notes.md|part4/04-inference-with-adapter.md	x_juno_loras
+Where does JUNO_MODELS_DIR move the downloaded models?	part3/11-model-store.md|part3/09-models-and-templates.md	JUNO_MODELS_DIR
+How many logit_bias entries does --max-bias-entries allow by default?	part3/02-flags.md|part12/03-rest-api.md|part5/02-openai-compatible-api.md	max-bias-entries
+What does --hf org/repo:quant download?	part3/09-models-and-templates.md|part1/02-quickstart-local.md	--hf
+Is draft-simple faster than plain decoding?	part13/08-speculative-decoding.md|part13/09-known-limitations.md	draft-simple
+What do --cache-type-k q8_0 and --cache-type-v q8_0 change?	part13/06-gpu-tuning.md|part2/04-gpu-acceleration.md|part13/02-kv-cache.md	cache-type-k
+What does --gpu-layers auto decide?	part13/06-gpu-tuning.md|part2/04-gpu-acceleration.md	gpu-layers
+Where does POST /v1/sessions/{id}/save write the session?	part5/01-juno-native-api.md|part13/04-sessions.md	session-dir
+Does --lora-play use the GPU decode region?	part13/09-known-limitations.md|part4/04-inference-with-adapter.md|part3/05-lora-mode.md	lora-play

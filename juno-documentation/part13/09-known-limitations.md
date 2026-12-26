@@ -50,6 +50,17 @@ applies; nothing here is silently ignored. Chapters that describe the feature li
 - **No built-in authentication or TLS** on the REST server or the node gRPC port; put them behind
   a reverse proxy or a private network.
 
+## Retrieval
+
+- **Indexes live in memory** and are rebuilt on each start: no persistence, and vector search compares the query with
+  every vector (no approximate index) ([Chapter 5.7](#ch-5-7)).
+- **No update operation**: an update is a delete, then an add.
+- **Keyword search is language-neutral**: no stemming or stop words.
+- **A passage over the embedding model's input**, or a query and passage pair over the reranker's, is refused with
+  the passage id, never cut.
+- **The automatic mode's identifier check** counts a hyphenated name without digits (`nomic-embed-text`) as prose.
+- **No REST endpoint**: retrieval is a Java API, and the console scores it with `ret-eval` ([Chapter 3.1](#ch-3-1)).
+
 ## KV cache and context
 
 - **Context shifting** is refused in clusters and with `draft-simple`; a request with an image

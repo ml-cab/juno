@@ -17,6 +17,7 @@
 | `sampler` | Sampling parameters and samplers: temperature, top-k, top-p, penalties, seed, grammar masks |
 | `health`, `metrics` | Health monitor; JFR events and the metrics extractor |
 | `juno-player` | CLI (`ConsoleMain`), cluster harness, `lora-import`, `gguf-info`, merge, the `JunoPlayer` / `LoraTrainer` / `JunoHttpClient` facades, the model store (`cab.ml.juno.player.models`, [Chapter 3.11](#ch-3-11)) |
+| `retrieval` | Keyword and vector search in one JVM: `Retriever`, `Bm25Index`, `ExactVectorIndex`, rank fusion, the `JunoPlayer` adapters `PlayerEmbedder` / `PlayerReranker`, `Chunker` ([Chapter 5.7](#ch-5-7)); depends on `juno-player` |
 | `juno-master`, `juno-node` | Shaded deploy jars (standalone coordinator and node executables) |
 
 The hardware validation kit is a separate repository, `juno-test-kit`; see

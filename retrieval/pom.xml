@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+	<parent>
+		<groupId>cab.ml</groupId>
+		<artifactId>juno</artifactId>
+		<version>0.1.3</version>
+	</parent>
+	<artifactId>retrieval</artifactId>
+	<name>retrieval</name>
+	<description>Retrieval in one JVM — keyword search (BM25), exact vector search, rank fusion and reranking
+		behind small interfaces</description>
+	<dependencies>
+		<!-- JunoPlayer, for the PlayerEmbedder and PlayerReranker adapters -->
+		<dependency>
+			<groupId>cab.ml</groupId>
+			<artifactId>juno-player</artifactId>
+		</dependency>
+		<!-- JunoPlayer's signatures name ChatMessage; juno-player's published pom does not bring tokenizer -->
+		<dependency>
+			<groupId>cab.ml</groupId>
+			<artifactId>tokenizer</artifactId>
+		</dependency>
+		<!-- test scope: the engine that embeds and reranks in the research harness and the live checks -->
+		<dependency>
+			<groupId>cab.ml</groupId>
+			<artifactId>coordinator</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>cab.ml</groupId>
+			<artifactId>sampler</artifactId>
+			<scope>test</scope>
+		</dependency>
+	</dependencies>
+	<build>
+		<plugins>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-source-plugin</artifactId>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-javadoc-plugin</artifactId>
+			</plugin>
+			<!-- model-backed tests (*LiveTest) run only with -Plive -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<excludes>
+						<exclude>**/*LiveTest.java</exclude>
+					</excludes>
+				</configuration>
+			</plugin>
+			<!-- cab.ml:retrieval:tests: the index contracts, for every implementation to pass -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-jar-plugin</artifactId>
+				<version>3.4.2</version>
+				<executions>
+					<execution>
+						<goals>
+							<goal>test-jar</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
+		</plugins>
+	</build>
+	<profiles>
+		<!-- mvn test -pl retrieval -Plive: the adapters on the model store's models -->
+		<profile>
+			<id>live</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-surefire-plugin</artifactId>
+						<configuration>
+							<excludes combine.self="override" />
+							<includes>
+								<include>**/*LiveTest.java</include>
+							</includes>
+							<argLine>--add-modules jdk.incubator.vector --enable-native-access=ALL-UNNAMED</argLine>
+						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
+</project>
