@@ -112,7 +112,11 @@ final class CpuIntegerGemm {
 	 * @throws IllegalArgumentException if {@link #supports} is false
 	 */
 	static void sgemmInto(GgufReader.QuantizedTensor A, float[][] X, float[][] Y, int rowStart, int rowEnd, int cols) {
-		sgemmInto(A, X, Y, rowStart, rowEnd, cols, CpuIntegerWidth.WIDE);
+		if (CpuNativeKernels.runs(A.type(), cols) && supports(A.type(), cols)) {
+			CALLS[formatIndex(A.type())].increment();
+			CpuNativeKernels.matmulInto(A, X, Y, rowStart, rowEnd, cols);
+		} else
+			sgemmInto(A, X, Y, rowStart, rowEnd, cols, CpuIntegerWidth.WIDE);
 	}
 
 	/**

@@ -53,8 +53,8 @@ removed that.
 
 ## CPU kernels for vision
 
-The quantized CPU matmuls, vision included, run the integer kernels on the JDK Vector API by
-default; there is no separate flag for vision. See [CPU tuning](#ch-13-7) for the kernels, their
+The quantized CPU matmuls, vision included, run the integer kernels by default, native or on the
+JDK Vector API; there is no separate flag for vision. See [CPU tuning](#ch-13-7) for the kernels, their
 lane width, and the `--threads` pool.
 
 ## Measuring a vision request

@@ -88,7 +88,7 @@ class CpuQ6kKernelParityTest {
 		GgufReader.QuantizedTensor w = CpuIntegerKernelsTest.synthetic(Q6_K, rows, cols, rnd);
 		float[] x = activation(cols, rnd);
 		float[] y = new float[rows];
-		CpuIntegerKernels.matVecInto(w, x, 0, rows, y, cols);
+		CpuIntegerKernels.matVecInto(w, x, 0, rows, y, cols, CpuIntegerWidth.WIDE);
 		CpuIntegerKernels.Q8Activation a = CpuIntegerKernels.Q8Activation.quantize(x, cols);
 		for (int r = 0; r < rows; r++)
 			assertThat(Float.floatToRawIntBits(y[r]))

@@ -77,6 +77,6 @@ final class CpuIntegerWidth {
 		String forced = System.getProperty(PROPERTY);
 		boolean isForced = forced != null && !forced.isBlank() && !forced.trim().equalsIgnoreCase("auto");
 		return "CPU integer kernels: " + BITS + "-bit lanes (host preferred " + preferredBits() + "-bit"
-				+ (isForced ? ", forced by -D" + PROPERTY : "") + ")";
+				+ (isForced ? ", forced by -D" + PROPERTY : "") + ")" + "; " + CpuNativeKernels.summary();
 	}
 }

@@ -120,7 +120,8 @@ with a seed `s` in `params`, answer `i` equals `chat(messages, params.withSeed(s
 concurrently, batched up to `parallel(N)`; `n` above `maxChoices` throws `IllegalArgumentException`.
 
 The CPU integer kernels need `--add-modules jdk.incubator.vector` on the embedding JVM's command
-line; without it the float kernels run, with the same results and lower throughput.
+line; without it the float kernels run, with the same results and lower throughput. Add
+`--enable-native-access=ALL-UNNAMED` as well: the native CPU kernels load a library ([Chapter 13.7](#ch-13-7)).
 
 On an embedding model (`bert`, `nomic-bert`, [Chapter 5.5](#ch-5-5)) the same builder loads the encoder:
 `player.isEmbeddingModel()` is true, `embed(String)` returns the model's unit-length vector with its own

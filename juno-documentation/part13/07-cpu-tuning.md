@@ -23,9 +23,34 @@ float-activation kernels: each row is decoded to floats, then multiplied with th
 
 The startup log names the kernels in use (`CPU quantized matmul: ...`).
 
-## Lane width
+## Native kernels
 
-The integer kernels run on the CPU's integer vectors, up to 256 bits. `auto`, the default, checks once at
+On Linux on x86-64, the matmuls over Q4_K, Q5_K, Q6_K and Q8_0 weights run a small native library that the Juno jar
+carries. Nothing has to be installed. `auto`, the default, checks once at startup and picks the first line that fits:
+
+| Host | Kernels |
+|---|---|
+| Linux x86-64, a CPU with AVX2, FMA, F16C and AVX-VNNI | native, with the VNNI byte dot product |
+| Linux x86-64, a CPU with AVX2, FMA and F16C | native, AVX2 |
+| Any other system or CPU | the Java integer kernels ([lane width](#cpu-lane-width)) |
+
+One kernel serves generation, decode batches and prefill, and a row's result is the same bits in each of them. Against the
+Java kernels a result can differ in its last bits, so a greedy reply can differ too.
+
+`-Djuno.cpu.nativeKernels=off` selects the Java kernels; `avx2` or `vnni` asks for one level and stops with an error naming
+the property if it cannot run here. Forcing a lane width (`-Djuno.cpu.integerWidth`) also selects the Java kernels. The
+startup line says which level runs, or why none does, for example
+`CPU integer kernels: 256-bit lanes (host preferred 256-bit); native AVX-VNNI kernels`.
+
+At startup Juno writes the library to the JVM's temporary directory (`java.io.tmpdir`), loads it and deletes the file. Where
+that directory does not allow it, for example because it is mounted `noexec`, the Java kernels run. The launchers pass
+`--enable-native-access=ALL-UNNAMED`; an embedding application should too, or the JDK prints a warning. The kernels also
+need `--add-modules jdk.incubator.vector`, as the Java integer kernels do.
+
+(cpu-lane-width)=
+## Lane width of the Java kernels
+
+The Java integer kernels run on the CPU's integer vectors, up to 256 bits. `auto`, the default, checks once at
 startup and picks the first line that fits:
 
 | JVM and CPU | Kernels |
@@ -46,7 +71,7 @@ kernel prepares each block of weights once per pass, and few tokens share that w
 second, and a reply of about a dozen tokens recovers it.
 
 On a CPU with 256-bit integer instructions, the hardware validation kit's `quick` suite compares both
-widths ([Chapter 8.3](#ch-8-3)).
+widths of the Java kernels ([Chapter 8.3](#ch-8-3)).
 
 ## Text encoders
 

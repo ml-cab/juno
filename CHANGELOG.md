@@ -1,5 +1,21 @@
 ## Status 
 
+**Session 181** - Native CPU kernels on Linux x86-64: VNNI byte dot products, AVX2 below them, the Java kernels as fallback
+
+- Matmuls over Q4_K, Q5_K, Q6_K and Q8_0 weights run a native library carried in the jar, for generation, decode batches and
+  prefill. Juno checks the CPU once at startup: AVX-VNNI, else AVX2 with FMA and F16C, else the Java integer kernels. Nothing
+  is installed or compiled by the user; Windows, macOS and ARM run the Java kernels (chapter 13.7).
+- `-Djuno.cpu.nativeKernels=auto|off|avx2|vnni` chooses; a level the host cannot run stops with an error naming the property. A
+  forced `-Djuno.cpu.integerWidth` selects the Java kernels. The startup line names the level, or why there is none.
+- A row's result is the same bits in every batch, as a single request and in prefill. Against the Java kernels results differ by
+  float rounding, so a greedy reply can differ from the previous version's.
+- An embedding application should pass `--enable-native-access=ALL-UNNAMED` (chapter 1.3).
+- The sources and their build script are in `node/src/main/native`; the built library is committed, as the PTX kernels are.
+- Tests: `CpuNativeKernelsTest` covers the choice and its refusals, agreement with the Java kernels at each level and format, the
+  largest products, bits that do not depend on batch, row range or weight memory, NaN, bounds, and the entry points.
+
+---
+
 **Session 180** - The CPU integer kernels run at the CPU's own width: 256-bit by default on AVX2 and wider
 
 - Juno checks the CPU once at startup and runs the widest integer kernels it supports: 256-bit lanes where the CPU has 256-bit

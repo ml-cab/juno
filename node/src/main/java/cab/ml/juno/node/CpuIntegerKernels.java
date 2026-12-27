@@ -80,7 +80,10 @@ final class CpuIntegerKernels {
 	 * @throws IllegalArgumentException if {@link #supports} is false for the type
 	 */
 	static void matVecInto(GgufReader.QuantizedTensor A, float[] x, int rowStart, int rowEnd, float[] y, int cols) {
-		matVecInto(A, x, rowStart, rowEnd, y, cols, CpuIntegerWidth.WIDE);
+		if (CpuNativeKernels.runs(A.type(), cols))
+			CpuNativeKernels.matVecInto(A, x, rowStart, rowEnd, y, cols);
+		else
+			matVecInto(A, x, rowStart, rowEnd, y, cols, CpuIntegerWidth.WIDE);
 	}
 
 	/**

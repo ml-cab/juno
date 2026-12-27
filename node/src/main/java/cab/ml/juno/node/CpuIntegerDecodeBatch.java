@@ -73,7 +73,11 @@ final class CpuIntegerDecodeBatch {
 	 * the lane width the single-row kernel runs at.
 	 */
 	static void matmulInto(GgufReader.QuantizedTensor A, float[][] X, float[][] Y, int rowStart, int rowEnd, int cols) {
-		matmulInto(A, X, Y, rowStart, rowEnd, cols, CpuIntegerWidth.WIDE);
+		if (CpuNativeKernels.runs(A.type(), cols)) {
+			CALLS[formatIndex(A.type())].increment();
+			CpuNativeKernels.matmulInto(A, X, Y, rowStart, rowEnd, cols);
+		} else
+			matmulInto(A, X, Y, rowStart, rowEnd, cols, CpuIntegerWidth.WIDE);
 	}
 
 	/**
