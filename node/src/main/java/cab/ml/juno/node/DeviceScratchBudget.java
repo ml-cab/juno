@@ -184,12 +184,12 @@ final class DeviceScratchBudget {
      *
      * <p>Both unknowns are treated as "do not block": a {@code freeBytes} of zero
      * means the free-memory query failed, and a {@code layerBytes} of zero means
-     * no layer has been uploaded yet to measure. In either case this rule stands
+     * the layer's size is not known. In either case this rule stands
      * aside and the pre-existing behaviour -- upload, and catch the allocator's
      * refusal -- still applies.
      *
      * @param freeBytes    device bytes currently free, or 0 if unknown
-     * @param layerBytes   device bytes one layer costs, or 0 if not yet measured
+     * @param layerBytes   device bytes the layer takes ({@link WeightUploadPlan}), or 0 if unknown
      * @param reserveBytes bytes that must remain free, from {@link #reserveBytes}
      */
     static boolean canUploadAnotherLayer(long freeBytes, long layerBytes, long reserveBytes) {

@@ -19,17 +19,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
 /**
- * Playback-only gate for fused Q4_K MMQ under LoRA residency.
+ * Playback-only gate for packed weights ({@code --mmq}) under LoRA residency.
  *
- * <p>Training keeps FP16/FP32 frozen uploads (no Q4 transpose kernel). Inference
- * {@code --lora-play} may use packed Q4 when {@code --mmq} prefers it and the
- * CUDA kernel is available.
+ * <p>Training keeps FP16/FP32 frozen uploads (no packed transpose kernel). Inference
+ * {@code --lora-play} keeps the formats of {@link MmqLayout} packed when {@code --mmq}
+ * prefers it and the CUDA kernels load.
  *
  * <p>Play context is {@link #PLAY_PATH_PROPERTY} (set by cluster nodes and by
  * local {@code ConsoleMain} when loading play adapters). An explicit
- * {@link LoraMicrobatch} {@code > 1} disables MMQ (FP32 GEMM residency); an
- * <em>unset</em> microbatch property does not — play never calls
- * {@link LoraMicrobatch#apply}, so the train default of 8 must not block play.
+ * {@link LoraMicrobatch} {@code > 1} asks for FP32 GEMM residency instead; an
+ * <em>unset</em> microbatch property does not: play never calls
+ * {@link LoraMicrobatch#apply}, so the train default of 8 must not count.
  */
 public final class LoraMmqPolicy {
 
@@ -55,20 +55,21 @@ public final class LoraMmqPolicy {
 	}
 
 	/**
-	 * Whether LoRA frozen uploads should use packed Q4_K MMQ for this GPU.
+	 * True when playback holds the frozen weights as plain inference does, packed or in FP16: always, unless an explicit
+	 * {@link LoraMicrobatch} above 1 asks for FP32. The unset default of 8 is training's and does not count.
+	 */
+	static boolean holdsAsInference() {
+		return isPlaybackContext()
+				&& (System.getProperty(LoraMicrobatch.PROPERTY) == null || LoraMicrobatch.current() <= 1);
+	}
+
+	/**
+	 * Whether LoRA frozen uploads should stay packed on this GPU.
 	 *
 	 * @param supportsQ4KMmq {@link GpuMatVec#supportsQ4KMmq()}
 	 */
 	public static boolean enabledForPlayback(boolean supportsQ4KMmq) {
-		if (!isPlaybackContext() || !supportsQ4KMmq)
-			return false;
-		if (!MmqOptions.fromEnv().preferMmq())
-			return false;
-		// Explicit train-style microbatch > 1 forces FP32 residency; block MMQ.
-		// Unset property → play path (do not treat DEFAULT 8 as a play gate).
-		if (System.getProperty(LoraMicrobatch.PROPERTY) != null && LoraMicrobatch.current() > 1)
-			return false;
-		return true;
+		return supportsQ4KMmq && holdsAsInference() && MmqOptions.fromEnv().preferMmq();
 	}
 
 	/** Convenience: {@link #enabledForPlayback(boolean)} with live GPU capability. */
@@ -92,8 +93,8 @@ public final class LoraMmqPolicy {
 			return false;
 		if (!TRAIN_WARNED.compareAndSet(false, true))
 			return false;
-		log.warning("LoRA training ignores --mmq (fused Q4_K); frozen weights stay FP16/FP32. "
-				+ "Use --lora-play for playback MMQ.");
+		log.warning("LoRA training ignores --mmq: frozen weights stay FP16/FP32, never packed. "
+				+ "--lora-play keeps them packed.");
 		LoraTrainNotices.add(LoraTrainNotices.MMQ_TRAIN_IGNORED);
 		return true;
 	}

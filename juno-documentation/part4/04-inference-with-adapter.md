@@ -39,8 +39,11 @@ See [Chapter 3.5](#ch-3-5).
 
 **What changes under an adapter.**
 
-- On CUDA with packed weights (`--mmq auto`, the default), the frozen weights stay packed under
-  the adapter and the local REPL prints a confirmation line.
+- The frozen weights are held on the GPU as they are without an adapter: packed where a kernel
+  multiplies the format (`--mmq auto`, the default on CUDA; the local REPL prints a confirmation
+  line), FP16, 2 bytes per weight, for every other format and with `--mmq off`; the REPL says which
+  formats are expanded and why. When they do not fit, all of them are multiplied on the CPU. The
+  output projection of Phi-3 and Qwen3 models runs on the CPU under an adapter.
 - The adapter is applied on the host, so attention runs on the CPU (`--gpu-attention` is ignored)
   and the device-resident decode region does not run.
 - A decode batch (`--parallel` above 1, the continuous schedule) runs one request at a time;

@@ -60,7 +60,7 @@ import static java.lang.foreign.ValueLayout.ADDRESS;
  * out of device memory, inside the region; the caller grows it first.
  *
  * <p>Scope. Single-sequence decode (one row) on CUDA, for a layer whose Q, K and
- * V projections are all K-quant MMQ matrices on the device (row views of one fused
+ * V projections are all packed on the device (row views of one fused
  * tensor will do, {@link DeviceQ4KMatrix#rowSlice}). Q/K/V biases ({@link Biases};
  * Qwen2) are added on the device after the projections, as the host adds them. The
  * rotation is the caller's {@link ResidentRope}: adjacent or split-half pairs, or the
@@ -322,7 +322,7 @@ final class ResidentQkvPath implements AutoCloseable {
 			throw new IllegalArgumentException("the region takes per-head Q/K norms or Q/K/V biases, not both");
 		Q4KMmqKernel mmq = Q4KMmqKernel.tryLoad();
 		if (mmq == null)
-			throw new IllegalStateException("Q4_K MMQ kernel is not loaded");
+			throw new IllegalStateException("the packed-weight kernels are not loaded");
 		if (RmsNormKernel.tryLoad() == null || RopeKernel.tryLoad() == null)
 			throw new IllegalStateException("RMS-norm or RoPE kernel is not loaded");
 		if (rope.headDim() != cfg.headDim())
@@ -423,7 +423,7 @@ final class ResidentQkvPath implements AutoCloseable {
 		if (eligible == 0) {
 			path.close();
 			GpuResidencyOptions.announceUnsupported(log, "this shard",
-					"has no layer whose Q/K/V projections are all K-quant MMQ matrices on the device");
+					"has no layer whose Q/K/V projections are all packed on the device");
 			return null;
 		}
 		boolean attends = gpuAttention && path.attendsOnDevice();
@@ -435,7 +435,7 @@ final class ResidentQkvPath implements AutoCloseable {
 		if (attends && whole < eligible)
 			GpuResidencyOptions.announceUnsupported(log, (eligible - whole) + " of " + eligible + " region layers",
 					"leave the region after attention: their output projection, FFN norm or FFN weights are not"
-							+ " K-quant MMQ matrices on the device");
+							+ " packed on the device");
 		if (!gpuAttention)
 			GpuResidencyOptions.announceUnsupported(log, "the KV append and attention",
 					"stay outside the region: --gpu-attention is off, so attention runs on the CPU");

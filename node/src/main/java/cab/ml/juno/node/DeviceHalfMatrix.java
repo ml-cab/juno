@@ -70,6 +70,8 @@ public final class DeviceHalfMatrix implements AutoCloseable {
             throw new IllegalArgumentException(
                 "host.length=" + host.length + " != rows*cols=" + ((long) rows * cols));
 
+        requireFp16Range(host);
+
         GpuBindings   gpu       = ctx.bindings();
         int           n         = rows * cols;
         long          halfBytes = (long) n * Short.BYTES;
@@ -86,6 +88,16 @@ public final class DeviceHalfMatrix implements AutoCloseable {
         }
 
         return new DeviceHalfMatrix(ctx, dA, rows, cols);
+    }
+
+    /** Refuses weights FP16 rounds to infinity (F32 and BF16 files can hold them): every answer would be NaN. */
+    private static void requireFp16Range(float[] host) {
+        float max = 0f;
+        for (float v : host)
+            max = Math.max(max, Math.abs(v));
+        if (Float.isInfinite(Float.float16ToFloat(Float.floatToFloat16(max))))
+            throw new IllegalArgumentException("The model holds a weight of magnitude " + max
+                + ", beyond the FP16 range (65504) the GPU keeps its weights in. Run it on the CPU with --cpu.");
     }
 
     public int rows() { return rows; }

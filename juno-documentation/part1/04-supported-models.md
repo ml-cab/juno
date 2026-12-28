@@ -17,7 +17,9 @@ The integer kernels quantize the activation row to 8 bits once and multiply in i
 kernels decode each weight row to floats, then multiply. A tensor of any other type stops the load with an error
 naming its GGUF tensor type number; `./juno gguf-info` lists such tensors as
 `UNKNOWN (unsupported by this reader)` ([Chapter 3.9](#ch-3-9)). [`./juno quantize`](#quantize-command) writes a
-quantized copy of an F32, F16 or BF16 file in any format marked yes.
+quantized copy of an F32, F16 or BF16 file in any format marked yes. A GPU holds
+F32 and BF16 weights in FP16, so a file with a weight beyond 65504, the largest FP16 value, is refused
+with an error that points to `--cpu`.
 
 ## Architecture support matrix
 
