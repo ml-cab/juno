@@ -21,7 +21,7 @@ example for a CPU-parity baseline or to find which setting a problem follows.
 | Setting | What `auto` does | Why you would change it |
 |---|---|---|
 | `--gpu-layers` | Uploads layers until the memory left would not hold the forward pass's buffers | A model larger than the card: choose the split yourself. `0` keeps every layer on the CPU |
-| `--mmq` | Keeps Q2_K to Q6_K, Q8_0, Q4_0 and IQ4_NL weights packed on the device when the CUDA kernels load | `off` for an FP16-weight comparison run; it uses more device memory |
+| `--mmq` | Keeps Q2_K to Q6_K, Q8_0, Q4_0 and IQ4_NL weights packed on the device when the CUDA kernels load | `off` for an FP16-weight comparison run, a debugging baseline: it takes 2 bytes per weight on the device |
 | `--gpu-attention` | Runs attention on the device over a copy of the KV | `off` for output identical to the CPU path, or to save the KV copy's memory |
 | `--gpu-residency` | Runs whole decode layers on the device | `off` to compare against the op-at-a-time path |
 
@@ -36,7 +36,7 @@ example for a CPU-parity baseline or to find which setting a problem follows.
 | Phi-2, Qwen3-MoE | No: CPU on any backend | | | | |
 
 Vision models follow their text backbone: LLaVA and llava-phi-3-mini get the paths above, moondream2
-(Phi-2) runs on the CPU. Per layer, a layer whose weights are not K-quant matrices on the device
+(Phi-2) runs on the CPU. Per layer, a layer whose weights are not packed on the device
 keeps the op-at-a-time path for the parts it cannot run.
 
 ## Device memory with `--gpu-layers auto`
@@ -45,11 +45,18 @@ Weight upload is not the only thing that allocates on the GPU: the forward pass 
 window's buffers and each request's attention KV copy, allocated at the first real request. So
 `auto` stops uploading while enough memory is still free for them: the narrowest prefill window
 (64 rows) with a margin, one request's KV copy grown to 512 positions on the GPU layers, and
-64 MiB the driver reports free but will not hand out. It reports what it kept back:
+64 MiB the driver reports free but will not hand out. Before the first layer goes up, the log
+(`--verbose`) states what the upload will take, and then where it stopped:
 
 ```
-Llama: stopping GPU upload at global layer 21 to keep 453 MiB free for the forward pass - remainder on CPU
+Llama: weight upload budget 348 MiB for 3 of 16 layers; 440 MiB free, 81 MiB kept for the forward pass
+Llama: stopping GPU upload at global layer 3 to keep 81 MiB free for the forward pass - remainder on CPU
 ```
+
+The budget counts every matrix at its size on the device, so a file whose format is expanded to FP16
+([Chapter 2.4](#ch-2-4)) is counted at 2 bytes per weight, not at its file size. The output
+projection goes up last and by the same rule: when it would use the memory kept back, it stays on
+the CPU and the log says so. A card without room for one layer beside the reserve takes none.
 
 On a card comfortably larger than the model this changes nothing. When the model is close to or
 larger than the card, it trades one weight layer for a GPU path that holds; pass `--gpu-layers`
@@ -109,8 +116,8 @@ Each run continues without the missing path.
 ## LoRA
 
 LoRA training ignores `--mmq` and `--gpu-attention` (it has its own GPU path, see
-[Chapter 4.3](#ch-4-3)). `--lora-play` keeps packed weights when the CUDA kernel loads, but runs
-attention on the CPU and does not use the decode region.
+[Chapter 4.3](#ch-4-3)). `--lora-play` holds the weights as plain inference does (packed, or FP16
+without a packed kernel), but runs attention on the CPU and does not use the decode region.
 
 ## See also
 

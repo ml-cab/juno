@@ -8,13 +8,13 @@ For the flags that select them and how to choose values, see [GPU tuning](#ch-13
 ## Backends
 
 **NVIDIA (CUDA 12.x, Linux).** `CudaBindings` resolves `libcudart.so.12` and `libcublas.so.12`.
-Besides cuBLAS, Juno launches its own kernels, shipped as precompiled PTX: the packed K-quant
+Besides cuBLAS, Juno launches its own kernels, shipped as precompiled PTX: the packed-weight
 matrix-vector and matrix-matrix kernels, the attention kernel, and the elementwise kernels of the
 device-resident layer regions described below. All of the GPU paths on this page are CUDA paths.
 
 **AMD (ROCm 6+, Linux).** `RocmBindings` resolves `libamdhip64.so` and `librocblas.so`.
 `RocmMatVec` keeps weights on the device as FP16 and multiplies through `rocblas_sgemv` /
-`rocblas_hssgemv_strided_batched` and the batched GEMM. Attention, the packed K-quant kernels and
+`rocblas_hssgemv_strided_batched` and the batched GEMM. Attention, the packed-weight kernels and
 the device-resident regions have no ROCm implementation yet: on ROCm, attention and the
 operations between matmuls run on the CPU. A launch that asks for a CUDA-only path on ROCm prints a
 startup warning and continues without it. Tested on AMD Radeon RX 7900 XT (gfx1100).
@@ -65,8 +65,10 @@ flowchart TB
 **Weight residency (`--gpu-layers`).** Transformer layers are uploaded to the device until the
 count is reached or, under `auto`, until the memory still free would not hold the forward pass's
 own buffers: the narrowest prefill window, one request's attention KV copy grown to 512 positions,
-and a driver margin. The remaining layers run on the CPU. The upload stops with a log line naming
-the layer and the reserve.
+and a driver margin. The remaining layers run on the CPU. Each layer, and the output projection
+after them, is counted at the size it takes on the device, read from the file's header before
+anything is uploaded. The log states that budget first, and names the layer and the reserve when the
+upload stops.
 
 **Packed weights (`--mmq`).** Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, Q8_0, Q4_0 and IQ4_NL weights stay on
 the device in their GGUF block layout instead of being expanded to FP16 (Q3_K, Q6_K, Q8_0, Q4_0 and
@@ -75,9 +77,25 @@ integer dot-product kernel over an 8-bit copy of the activation (IQ4_NL's 4-bit 
 in its table of 16 values first); prefill windows wider than 8 rows use a tiled integer GEMM over the
 same packed blocks. A matrix stays packed only when its row length is a multiple of 256 weights,
 which every K-quant row is; a Q8_0, Q4_0 or IQ4_NL matrix with shorter rows, and every Q4_1, Q5_0,
-Q5_1 and other IQ matrix, is expanded to FP16. With `--mmq off` the weights are expanded to FP16
-on load and prefill runs an FP16 GEMM. LoRA training ignores `--mmq` (its frozen weights stay
-FP16/FP32).
+Q5_1 and other IQ matrix, is expanded to FP16. LoRA training ignores `--mmq` (its frozen weights
+stay FP16/FP32).
+
+**Weights without a packed kernel.** An expanded matrix takes 2 bytes per weight on the device for as
+long as the model is loaded, whatever it took in the file (4 bytes on the few AMD GPUs whose library
+has no FP16 kernels). A Q4_1 model needs about two and a half times its file size, and an IQ1_S one
+about five times, so such a file may leave layers on the CPU where a packed file of the same model would
+not. Startup says which formats of the file are expanded, on which backend, and why:
+
+```
+WARNING: weights expanded to FP16 on the CUDA device, 2.0 bytes per weight: Q4_1 (0.63 bytes per weight in the file), because no packed kernel multiplies the format
+```
+
+On ROCm there are no packed kernels, so every quantized format is expanded. If the line appears and
+the model does not fit, use a file in one of the packed formats.
+
+`--mmq off` expands every format, and prefill then runs an FP16 GEMM. It is a baseline for
+comparing results or finding which setting a problem follows, not a way to run a model that only fits
+packed.
 
 **GPU attention (`--gpu-attention`).** Each request has a device copy of its KV cache, in FP16 or
 in the `q8_0` / `q4_0` blocks `--cache-type-k/-v` select. The attention kernel streams keys and

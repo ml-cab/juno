@@ -84,6 +84,7 @@ public final class WeightDequantEvent extends Event {
 		case 22 -> "IQ2_S";
 		case 23 -> "IQ4_XS";
 		case 29 -> "IQ1_M";
+		case Bf16Weights.TYPE -> "BF16";
 		default -> "type" + ggufType;
 		};
 	}

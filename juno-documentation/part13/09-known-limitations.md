@@ -8,7 +8,7 @@ applies; nothing here is silently ignored. Chapters that describe the feature li
 
 - **Windows has no GPU backend.** The CUDA backend loads Linux library names only; Windows runs on
   the CPU ([Chapter 6.3](#ch-6-3)). macOS runs on the CPU.
-- **ROCm runs the weight matmuls only.** Attention, packed K-quant weights and the device-resident
+- **ROCm runs the weight matmuls only.** Attention, packed weights and the device-resident
   regions are CUDA-only; on ROCm attention runs on the CPU ([Chapter 13.6](#ch-13-6)).
 - **Native CPU kernels exist for Linux on x86-64 only.** Windows, macOS and ARM run the Java kernels
   ([Chapter 13.7](#ch-13-7)).

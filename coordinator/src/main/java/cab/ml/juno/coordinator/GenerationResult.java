@@ -40,7 +40,8 @@ public record GenerationResult(String requestId, String text, // full decoded ou
 		EOS_TOKEN, // model produced end-of-sequence token
 		MAX_TOKENS, // hit samplingParams.maxTokens() limit
 		STOP_TOKEN, // hit a configured stop token ID
-		ERROR // upstream failure during generation
+		ERROR, // upstream failure during generation
+		CANCELLED // nobody waits for the reply any more (TokenConsumer.cancelled())
 	}
 
 	/** Tokens per second throughput. */

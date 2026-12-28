@@ -18,7 +18,7 @@ Node coordination and inference RPCs use gRPC with protobuf contracts from the `
 work is backed by Panama FFI (`java.lang.foreign`) against two vendor libraries:
 
 - **NVIDIA:** CUDA 12.x + cuBLAS. `CudaBindings` resolves `libcudart.so.12` and
-  `libcublas.so.12`; Juno's own CUDA kernels (packed K-quant matmul, attention, the device-resident
+  `libcublas.so.12`; Juno's own CUDA kernels (packed-weight matmul, attention, the device-resident
   layer regions) ship as precompiled PTX alongside their `.cu` sources.
 - **AMD:** ROCm 6+ + rocBLAS. `RocmBindings` resolves `libamdhip64.so` and `librocblas.so`;
   `RocmMatVec` mirrors the device-resident FP32/FP16 matmul paths. Juno's CUDA-only kernels have no

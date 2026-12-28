@@ -145,7 +145,7 @@ public final class LoraTrainableHandler implements LoraTrainingHandler, LoraServ
 	private ResidentWeightMatrix[] wUpDev;
 	private ResidentWeightMatrix[] wDownDev;
 	private ResidentWeightMatrix outputProjDev;
-	/** Playback MMQ packed Q4 slots (null under train / {@code --mmq off}). */
+	/** Playback's packed slots (null under train / {@code --mmq off}). */
 	private ResidentQ4KWeight[] wqQ4Dev;
 	private ResidentQ4KWeight[] wkQ4Dev;
 	private ResidentQ4KWeight[] wvQ4Dev;
@@ -274,7 +274,7 @@ public final class LoraTrainableHandler implements LoraTrainingHandler, LoraServ
 		wqQ4Dev = wkQ4Dev = wvQ4Dev = woQ4Dev = wGateQ4Dev = wUpQ4Dev = wDownQ4Dev = null;
 		outputProjQ4Dev = null;
 		if (backend instanceof GpuMatVec gpu) {
-			uploadResidentWeights(gpu, L);
+			uploadResidentWeights(gpu, r, L);
 		}
 
 		this.doraByKey = buildDoraProjections(r, adapters, startLayer, endLayer);
@@ -296,9 +296,11 @@ public final class LoraTrainableHandler implements LoraTrainingHandler, LoraServ
 		}
 	}
 
-	private void uploadResidentWeights(GpuMatVec gpu, int L) {
+	private void uploadResidentWeights(GpuMatVec gpu, GgufReader r, int L) {
 		LoraMmqPolicy.warnIfTrainIgnoresMmq(log);
 		boolean tryMmq = LoraMmqPolicy.enabledForPlayback(gpu);
+		boolean play = LoraMmqPolicy.holdsAsInference();
+		ExpandedWeightsNotice.announceLoraPlayback("LoRA handler", r, gpu, true);
 		int H = cfg.hiddenDim();
 		int KV = cfg.kvDim();
 		int I = cfg.intermediateSize();
@@ -347,57 +349,33 @@ public final class LoraTrainableHandler implements LoraTrainingHandler, LoraServ
 			}
 		};
 		Runnable attempt = () -> {
-			boolean microbatch = !tryMmq && LoraMicrobatch.current() > 1;
-			boolean half = !tryMmq && !microbatch && gpu.supportsHalfResident();
+			boolean half = LoraResidentWeights.expandedBytes(gpu) == Short.BYTES;
+			boolean microbatch = !half && LoraMicrobatch.current() > 1;
 			if (tryMmq)
-				log.info("Fused packed-weight MMQ enabled (mmq=" + MmqOptions.fromEnv().policyLabel()
+				log.info(MmqOptions.ENABLED_NOTICE + " (mmq=" + MmqOptions.fromEnv().policyLabel()
 						+ ", LoRA playback)");
-			if (tryMmq) {
-				log.info("LoRA handler: uploading projection weights to GPU (packed when the type has a fused kernel)…");
-			} else {
-				log.info("LoRA handler: uploading projection weights to GPU ("
-						+ (half ? "FP16" : "FP32")
-						+ (microbatch ? ", microbatch=" + LoraMicrobatch.current() : "")
-						+ ")…");
-			}
+			String form = (tryMmq ? "packed, else " : "") + (half ? "FP16" : "FP32");
+			log.info("LoRA handler: uploading projection weights to GPU (" + form
+					+ (microbatch ? ", microbatch=" + LoraMicrobatch.current() : "") + ")…");
 			for (int li = 0; li < L; li++) {
-				if (tryMmq) {
-					assignUpload(LoraResidentWeights.uploadQuantPreferQ4K(gpu, wq[li], H, H), li, wqQ4, wqD);
-					assignUpload(LoraResidentWeights.uploadQuantPreferQ4K(gpu, wk[li], KV, H), li, wkQ4, wkD);
-					assignUpload(LoraResidentWeights.uploadQuantPreferQ4K(gpu, wv[li], KV, H), li, wvQ4, wvD);
-					assignUpload(LoraResidentWeights.uploadQuantPreferQ4K(gpu, wo[li], H, H), li, woQ4, woD);
-					assignUpload(LoraResidentWeights.uploadQuantPreferQ4K(gpu, wGate[li], I, H), li, wGateQ4, wGateD);
-					assignUpload(LoraResidentWeights.uploadQuantPreferQ4K(gpu, wUp[li], I, H), li, wUpQ4, wUpD);
-					assignUpload(LoraResidentWeights.uploadQuantPreferQ4K(gpu, wDown[li], H, I), li, wDownQ4, wDownD);
-				} else {
-					wqD[li] = LoraResidentWeights.uploadQuant(gpu, wq[li], H, H);
-					wkD[li] = LoraResidentWeights.uploadQuant(gpu, wk[li], KV, H);
-					wvD[li] = LoraResidentWeights.uploadQuant(gpu, wv[li], KV, H);
-					woD[li] = LoraResidentWeights.uploadQuant(gpu, wo[li], H, H);
-					wGateD[li] = LoraResidentWeights.uploadQuant(gpu, wGate[li], I, H);
-					wUpD[li] = LoraResidentWeights.uploadQuant(gpu, wUp[li], I, H);
-					wDownD[li] = LoraResidentWeights.uploadQuant(gpu, wDown[li], H, I);
-				}
+				assignUpload(LoraResidentWeights.uploadSlot(gpu, wq[li], H, H, tryMmq), li, wqQ4, wqD);
+				assignUpload(LoraResidentWeights.uploadSlot(gpu, wk[li], KV, H, tryMmq), li, wkQ4, wkD);
+				assignUpload(LoraResidentWeights.uploadSlot(gpu, wv[li], KV, H, tryMmq), li, wvQ4, wvD);
+				assignUpload(LoraResidentWeights.uploadSlot(gpu, wo[li], H, H, tryMmq), li, woQ4, woD);
+				assignUpload(LoraResidentWeights.uploadSlot(gpu, wGate[li], I, H, tryMmq), li, wGateQ4, wGateD);
+				assignUpload(LoraResidentWeights.uploadSlot(gpu, wUp[li], I, H, tryMmq), li, wUpQ4, wUpD);
+				assignUpload(LoraResidentWeights.uploadSlot(gpu, wDown[li], H, I, tryMmq), li, wDownQ4, wDownD);
 			}
-			// LM head: upload only with FP32 microbatch residency; skip on FP16 fallback
-			// (vocab×hidden plus all layers exhausts scratch on 8 GB and yields NaN grads).
-			// Playback MMQ may upload Q4_K LM head when present.
-			if (outputProj != null && tryMmq) {
+			// LM head: training uploads it only with FP32 microbatch residency and skips it on the FP16 fallback
+			// (vocab×hidden plus all layers exhausts scratch on 8 GB and yields NaN grads). Playback holds it as the rest.
+			if (outputProj != null && (play || !half)) {
 				try {
 					LoraResidentWeights.UploadSlot slot =
-							LoraResidentWeights.uploadQuantPreferQ4K(gpu, outputProj, V, H);
+							LoraResidentWeights.uploadSlot(gpu, outputProj, V, H, tryMmq);
 					if (slot.q4() != null)
 						outQ4Holder[0] = slot.q4();
 					else
 						outHolder[0] = slot.fp();
-				} catch (IllegalStateException ex) {
-					if (!LoraResidentWeights.isVramOom(ex))
-						throw ex;
-					log.warning("LoRA handler: OOM uploading output projection — using CPU quantized LM head");
-				}
-			} else if (outputProj != null && !half) {
-				try {
-					outHolder[0] = LoraResidentWeights.uploadQuant(gpu, outputProj, V, H);
 				} catch (IllegalStateException ex) {
 					if (!LoraResidentWeights.isVramOom(ex))
 						throw ex;
@@ -425,10 +403,9 @@ public final class LoraTrainableHandler implements LoraTrainingHandler, LoraServ
 			this.wDownQ4Dev = wDownQ4;
 			this.outputProjQ4Dev = outQ4Holder != null ? outQ4Holder[0] : null;
 			this.blasOps = opsHolder[0];
-			log.info("LoRA handler: GPU weight upload complete ("
-					+ (tryMmq ? "Q4K" : (half ? "FP16" : "FP32")) + ").");
+			log.info("LoRA handler: GPU weight upload complete (" + form + ").");
 		};
-		if (tryMmq)
+		if (play)
 			LoraResidentUpload.runPlayback(log, closer, attempt);
 		else
 			LoraResidentUpload.run(gpu, log, closer, attempt);
@@ -734,7 +711,11 @@ public final class LoraTrainableHandler implements LoraTrainingHandler, LoraServ
 		// LoRA delta per-token (cheap: rank-r matmul, negligible vs base)
 		for (int b = 0; b < W; b++) {
 			applyLoraInPlace(set, Q[b], li, "wq", xNorm1[b]);
+			applyLoraInPlace(set, K[b], li, "wk", xNorm1[b]);
 			applyLoraInPlace(set, V[b], li, "wv", xNorm1[b]);
+			addBiasInPlace(Q[b], bq, li);
+			addBiasInPlace(K[b], bk, li);
+			addBiasInPlace(V[b], bv, li);
 		}
 
 		for (int b = 0; b < W; b++) {
@@ -753,6 +734,8 @@ public final class LoraTrainableHandler implements LoraTrainingHandler, LoraServ
 		}
 
 		float[][] attnProj = sgemmBatch(wo[li], woQ4Dev, woDev, li, attnOut, H, H);
+		for (int b = 0; b < W; b++)
+			applyLoraInPlace(set, attnProj[b], li, "wo", attnOut[b]);
 
 		float[][] x2 = new float[W][H];
 		for (int b = 0; b < W; b++) for (int d = 0; d < H; d++) x2[b][d] = x[b][d] + attnProj[b][d];
@@ -763,12 +746,18 @@ public final class LoraTrainableHandler implements LoraTrainingHandler, LoraServ
 
 		float[][] gate = sgemmBatch(wGate[li], wGateQ4Dev, wGateDev, li, xNorm2, I, H);
 		float[][] up   = sgemmBatch(wUp[li],   wUpQ4Dev,   wUpDev,   li, xNorm2, I, H);
+		for (int b = 0; b < W; b++) {
+			applyLoraInPlace(set, gate[b], li, "wgate", xNorm2[b]);
+			applyLoraInPlace(set, up[b], li, "wup", xNorm2[b]);
+		}
 
 		float[][] hidden = new float[W][I];
 		for (int b = 0; b < W; b++)
 			for (int i = 0; i < I; i++) hidden[b][i] = LlamaTransformerHandler.silu(gate[b][i]) * up[b][i];
 
 		float[][] ffnOut = sgemmBatch(wDown[li], wDownQ4Dev, wDownDev, li, hidden, H, I);
+		for (int b = 0; b < W; b++)
+			applyLoraInPlace(set, ffnOut[b], li, "wdown", hidden[b]);
 
 		float[][] x3 = new float[W][H];
 		for (int b = 0; b < W; b++) for (int d = 0; d < H; d++) x3[b][d] = x2[b][d] + ffnOut[b][d];
