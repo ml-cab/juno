@@ -17,9 +17,14 @@ package cab.ml.juno.node;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.util.Arrays;
+import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 @DisplayName("MmqOptions — parse and prefer")
@@ -43,8 +48,47 @@ class MmqOptionsTest {
 		assertThat(MmqOptions.parse("auto").mode()).isEqualTo(MmqOptions.Mode.AUTO);
 		assertThat(MmqOptions.parse("1").mode()).isEqualTo(MmqOptions.Mode.ON);
 		assertThat(MmqOptions.parse("0").mode()).isEqualTo(MmqOptions.Mode.OFF);
-		assertThat(MmqOptions.parse(null).mode()).isEqualTo(MmqOptions.Mode.OFF);
-		assertThat(MmqOptions.parse("").mode()).isEqualTo(MmqOptions.Mode.OFF);
+	}
+
+	@Test
+	@DisplayName("nothing given is auto, the one default, however the setting arrives")
+	void blank_is_the_default() {
+		assertThat(MmqOptions.parse(null).mode()).isEqualTo(MmqOptions.Mode.AUTO);
+		assertThat(MmqOptions.parse(" ").mode()).isEqualTo(MmqOptions.Mode.AUTO);
+		original = System.getProperty(MmqOptions.ENV_PROPERTY);
+		System.setProperty(MmqOptions.ENV_PROPERTY, "");
+		assertThat(MmqOptions.fromEnv().mode()).isEqualTo(
+				MmqOptions.parse(System.getenv(MmqOptions.ENV_PROPERTY)).mode());
+	}
+
+	@Test
+	@DisplayName("the formats the help texts name are the ones with a packed kernel")
+	void packed_formats() {
+		List<String> names = Arrays.stream(MmqLayout.values()).map(Enum::name).toList();
+		List<String> k = names.stream().filter(n -> n.endsWith("_K")).sorted().toList();
+		List<String> other = names.stream().filter(n -> !n.endsWith("_K")).toList();
+		assertThat(k).as("no gap in the range").hasSize(k.getLast().charAt(1) - k.getFirst().charAt(1) + 1);
+		assertThat(MmqOptions.PACKED_FORMATS).isEqualTo(k.getFirst() + " to " + k.getLast() + ", "
+				+ String.join(", ", other.subList(0, other.size() - 1)) + " and " + other.getLast());
+	}
+
+	@Test
+	@DisplayName("the effective mode says what off, or a machine without CUDA, comes to")
+	void effective() {
+		original = System.getProperty(MmqOptions.ENV_PROPERTY);
+		System.setProperty(MmqOptions.ENV_PROPERTY, "off");
+		assertThat(MmqOptions.effective())
+				.isEqualTo(CudaAvailability.isAvailable() ? "FP16: --mmq off" : "none: no CUDA device");
+	}
+
+	@Test
+	@Tag("gpu")
+	@DisplayName("auto on a CUDA device whose kernels load is packed")
+	void effective_packed() {
+		assumeTrue(CudaAvailability.isAvailable(), "no CUDA device");
+		original = System.getProperty(MmqOptions.ENV_PROPERTY);
+		System.setProperty(MmqOptions.ENV_PROPERTY, "auto");
+		assertThat(MmqOptions.effective()).isEqualTo("packed");
 	}
 
 	@Test

@@ -46,8 +46,8 @@ import cab.ml.juno.lora.QaLoraAdapter;
  *
  * <p>Truncated BPTT (no KV cross-position gradient). When the MatVec backend
  * is a {@link GpuMatVec}, physical fused projections are uploaded via
- * {@link LoraResidentWeights} for resident forward and transpose; otherwise
- * CPU quantised matmul. DoRA is not enabled in the Phi-3 variant.
+ * {@link LoraResidentWeights}: expanded for training (forward and transpose), as
+ * plain inference holds them for playback; otherwise CPU quantised matmul. DoRA is not enabled in the Phi-3 variant.
  */
 public final class Phi3LoraTrainableHandler implements LoraTrainingHandler, LoraServingHandler {
 
@@ -89,10 +89,10 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler, Lora
 	private final GgufReader.QuantizedTensor[] ffnGateUp;
 	private final GgufReader.QuantizedTensor[] wDown;
 
-	private ResidentWeightMatrix[] attnQkvDev;
-	private ResidentWeightMatrix[] woDev;
-	private ResidentWeightMatrix[] ffnGateUpDev;
-	private ResidentWeightMatrix[] wDownDev;
+	private LoraResidentWeights.UploadSlot[] attnQkvDev;
+	private LoraResidentWeights.UploadSlot[] woDev;
+	private LoraResidentWeights.UploadSlot[] ffnGateUpDev;
+	private LoraResidentWeights.UploadSlot[] wDownDev;
 	private ResidentWeightMatrix outputProjDev;
 
 	// ── LoRA adapters ─────────────────────────────────────────────────────────
@@ -179,37 +179,39 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler, Lora
 		attnQkvDev = woDev = ffnGateUpDev = wDownDev = null;
 		outputProjDev = null;
 		if (backend instanceof GpuMatVec gpu)
-			uploadResidentWeights(gpu, L);
+			uploadResidentWeights(gpu, r, L);
 	}
 
-	private void uploadResidentWeights(GpuMatVec gpu, int L) {
+	private void uploadResidentWeights(GpuMatVec gpu, GgufReader r, int L) {
+		boolean packed = LoraMmqPolicy.enabledForPlayback(gpu);
+		ExpandedWeightsNotice.announceLoraPlayback("Phi-3 LoRA", r, gpu, false);
 		int H = cfg.hiddenDim();
 		int kvDim = cfg.kvDim();
 		int I = cfg.intermediateSize();
-		ResidentWeightMatrix[] qkvD = new ResidentWeightMatrix[L];
-		ResidentWeightMatrix[] woD = new ResidentWeightMatrix[L];
-		ResidentWeightMatrix[] gateUpD = new ResidentWeightMatrix[L];
-		ResidentWeightMatrix[] downD = new ResidentWeightMatrix[L];
+		LoraResidentWeights.UploadSlot[] qkvD = new LoraResidentWeights.UploadSlot[L];
+		LoraResidentWeights.UploadSlot[] woD = new LoraResidentWeights.UploadSlot[L];
+		LoraResidentWeights.UploadSlot[] gateUpD = new LoraResidentWeights.UploadSlot[L];
+		LoraResidentWeights.UploadSlot[] downD = new LoraResidentWeights.UploadSlot[L];
 		ResidentWeightMatrix[] outHolder = new ResidentWeightMatrix[1];
-		LoraResidentUpload.run(gpu, log, () -> {
-			LoraResidentWeights.closeArray(qkvD);
-			LoraResidentWeights.closeArray(woD);
-			LoraResidentWeights.closeArray(gateUpD);
-			LoraResidentWeights.closeArray(downD);
+		Runnable closer = () -> {
+			LoraResidentWeights.closeSlots(qkvD);
+			LoraResidentWeights.closeSlots(woD);
+			LoraResidentWeights.closeSlots(gateUpD);
+			LoraResidentWeights.closeSlots(downD);
 			LoraResidentWeights.closeQuietly(outHolder[0]);
 			outHolder[0] = null;
-		}, () -> {
-			boolean microbatch = LoraMicrobatch.current() > 1;
-			boolean half = !microbatch && gpu.supportsHalfResident();
-			log.info("Phi-3 LoRA: uploading fused projection weights to GPU ("
-					+ (half ? "FP16" : "FP32")
-					+ (microbatch ? ", microbatch=" + LoraMicrobatch.current() : "")
-					+ ")…");
+		};
+		Runnable attempt = () -> {
+			if (packed)
+				log.info(MmqOptions.ENABLED_NOTICE + " (mmq=" + MmqOptions.fromEnv().policyLabel() + ", LoRA playback)");
+			String form = (packed ? "packed, else " : "")
+					+ (LoraResidentWeights.expandedBytes(gpu) == Short.BYTES ? "FP16" : "FP32");
+			log.info("Phi-3 LoRA: uploading fused projection weights to GPU (" + form + ")…");
 			for (int li = 0; li < L; li++) {
-				qkvD[li] = LoraResidentWeights.uploadQuant(gpu, attnQkv[li], H + 2 * kvDim, H);
-				woD[li] = LoraResidentWeights.uploadQuant(gpu, wo[li], H, H);
-				gateUpD[li] = LoraResidentWeights.uploadQuant(gpu, ffnGateUp[li], 2 * I, H);
-				downD[li] = LoraResidentWeights.uploadQuant(gpu, wDown[li], H, I);
+				qkvD[li] = LoraResidentWeights.uploadSlot(gpu, attnQkv[li], H + 2 * kvDim, H, packed);
+				woD[li] = LoraResidentWeights.uploadSlot(gpu, wo[li], H, H, packed);
+				gateUpD[li] = LoraResidentWeights.uploadSlot(gpu, ffnGateUp[li], 2 * I, H, packed);
+				downD[li] = LoraResidentWeights.uploadSlot(gpu, wDown[li], H, I, packed);
 			}
 			if (outputProj != null)
 				log.info("Phi-3 LoRA: output projection kept on CPU (dense LM head)");
@@ -218,8 +220,12 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler, Lora
 			this.ffnGateUpDev = gateUpD;
 			this.wDownDev = downD;
 			this.outputProjDev = outHolder[0];
-			log.info("Phi-3 LoRA: GPU weight upload complete (" + (half ? "FP16" : "FP32") + ").");
-		});
+			log.info("Phi-3 LoRA: GPU weight upload complete (" + form + ").");
+		};
+		if (LoraMmqPolicy.holdsAsInference())
+			LoraResidentUpload.runPlayback(log, closer, attempt);
+		else
+			LoraResidentUpload.run(gpu, log, closer, attempt);
 	}
 
 	private static float[] loadOutputProjection(GgufReader r) throws IOException {
@@ -331,10 +337,10 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler, Lora
 
 	@Override
 	public void releaseGpuResources() {
-		LoraResidentWeights.closeArray(attnQkvDev);
-		LoraResidentWeights.closeArray(woDev);
-		LoraResidentWeights.closeArray(ffnGateUpDev);
-		LoraResidentWeights.closeArray(wDownDev);
+		LoraResidentWeights.closeSlots(attnQkvDev);
+		LoraResidentWeights.closeSlots(woDev);
+		LoraResidentWeights.closeSlots(ffnGateUpDev);
+		LoraResidentWeights.closeSlots(wDownDev);
 		LoraResidentWeights.closeQuietly(outputProjDev);
 		attnQkvDev = woDev = ffnGateUpDev = wDownDev = null;
 		outputProjDev = null;
@@ -463,7 +469,7 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler, Lora
 	private float[][] fusedQkv(int li, float[] xNorm1) {
 		int H = cfg.hiddenDim();
 		int kvDim = cfg.kvDim();
-		ResidentWeightMatrix dev = attnQkvDev != null ? attnQkvDev[li] : null;
+		LoraResidentWeights.UploadSlot dev = attnQkvDev != null ? attnQkvDev[li] : null;
 		if (dev != null) {
 			float[] qkv = dev.sgemv(xNorm1);
 			return new float[][] {
@@ -483,7 +489,7 @@ public final class Phi3LoraTrainableHandler implements LoraTrainingHandler, Lora
 	private float[][] fusedGateUp(int li, float[] xNorm2) {
 		int H = cfg.hiddenDim();
 		int I = cfg.intermediateSize();
-		ResidentWeightMatrix dev = ffnGateUpDev != null ? ffnGateUpDev[li] : null;
+		LoraResidentWeights.UploadSlot dev = ffnGateUpDev != null ? ffnGateUpDev[li] : null;
 		if (dev != null) {
 			float[] gateUp = dev.sgemv(xNorm2);
 			return new float[][] {

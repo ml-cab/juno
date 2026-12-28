@@ -1,6 +1,6 @@
 ## Status 
 
-**Session 181** - Every streamed chat reply opens with the assistant role and the AI disclosure, also for a repeated prompt
+**Session 182** - Every streamed chat reply opens with the assistant role and the AI disclosure, also for a repeated prompt
 
 - Corrected: on the static schedule, a streamed `/v1/chat/completions` reply lost its first chunk when the whole prompt
   was already in the KV cache (the same prompt sent again, by any client). That chunk carries `"role": "assistant"` and
@@ -12,7 +12,7 @@
 
 ---
 
-**Session 180** - Generation stops when a streaming client disconnects; a damaged GGUF file is refused in one line
+**Session 181** - Generation stops when a streaming client disconnects; a damaged GGUF file is refused in one line
 
 - Closing the connection of a streaming request (`/v1/chat/completions`, `/v1/inference/stream`, `/v1/vision/chat`) ends
   its generation, usually within a token or two, on the static and the continuous schedule. Only that request ends; with
@@ -27,6 +27,38 @@
 - Tests: `GenerationCancelTest` (single, static batch, continuous, a session's prompt, requests cancelled while waiting
   or in prefill), `StreamDisconnectTest` (three routes over HTTP), `GgufReaderDamagedFileTest` (lengths, counts,
   dimensions, a header cut at every byte, missing weights).
+
+---
+
+**Session 180** - Juno says what a model's weights will take on the GPU before it uploads them; BF16 models run; an adapter no longer doubles GPU memory
+
+- Before the first layer goes up, the log states the device memory the weights will take, counted matrix by matrix at the size
+  each has on the card, and `--gpu-layers auto` stops by the same figure. It left out the first layer and, on LLaMA-family
+  models, the output projection.
+- A file in a format without a packed GPU kernel (Q4_1, Q5_0, Q5_1, every IQ format but IQ4_NL) is announced once at startup: which
+  formats are expanded to FP16, why, and the bytes per weight in the file and on the device.
+- Corrected: Phi-3 and Qwen3 models kept no device memory free for the forward pass, so on a card their weights nearly filled the
+  first wide prompt ended the request with an out-of-memory error. They now stop the upload in time, as LLaMA-family
+  models do, and a batched matmul that finds no memory finishes on the CPU.
+- Phi-3 and Qwen3 models keep their output projection packed on the GPU instead of expanding it to FP16. Replies can change in
+  wording: the packed kernel rounds activations to 8 bits, as for every other packed matrix.
+- Corrected: BF16 weights, listed as supported, ended the process at the first matmul. They now run on the CPU, and on the GPU as
+  FP16. A GPU upload refuses a weight beyond the FP16 range (65504) with an error that names `--cpu`.
+- `--lora-play` and `--lora-serve` hold the weights on the GPU as plain inference does: packed, or FP16 without a packed kernel.
+  They were FP32, and Phi-3 and Qwen3 kept nothing packed. Replies can change in wording.
+- Corrected: on LLaMA-family models, an adapter on projections other than Q and V (`--lora-targets all`) was left out while a
+  prompt was read as a batch, and so were the Q, K and V biases. Replies through such an adapter change.
+- `./juno cluster` accepts `--gpu-layers`, `--mmq` and `--gpu-attention` and passes them to every node. The documentation listed them;
+  the launcher refused them.
+- Corrected: check 11 of `./juno test` could fail on a GPU its three nodes overfilled, with the session restored correctly: the
+  clusters before and after the restart placed layers or attention differently. Both now get one layer count at which every
+  node fits, and the check's line gives it (chapter 3.7).
+- Every help text and chapter now names the formats `--mmq` keeps packed (Q2_K to Q6_K, Q8_0, Q4_0, IQ4_NL).
+- Tests: `WeightUploadPlanTest`, `UploadStopRuleTest` and `HandlerUploadReserveDeviceTest` cover the budget and the reserve on a card
+  made small, `ExpandedWeightsNoticeTest` the notice, `OutputProjectionResidencyDeviceTest` the packed output projection against its float
+  matrix, `Bf16WeightsTest` and `Bf16WeightsDeviceTest` a BF16 model against its F16 copy on three architectures,
+  `LoraPlaybackResidencyDeviceTest` and `LoraPlaybackWindowTest` playback, `ClusterNodeSettingsTest` and `PackedWeightsHelpTest` the
+  cluster flags and the help texts, `SharedDeviceLayersTest` the layer count for nodes that share a GPU.
 
 ---
 

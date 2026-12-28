@@ -18,15 +18,21 @@ package cab.ml.juno.node;
 import java.util.Locale;
 
 /**
- * Policy for fused Q4_K device-resident matmul ({@code --mmq} / {@code JUNO_MMQ}).
+ * Policy for packed weights on the device ({@code --mmq} / {@code JUNO_MMQ}).
  *
- * <p>When enabled on CUDA, Q4_K projection weights stay packed on the device and
- * a fused dequant+GEMV kernel replaces the FP16-resident cuBLAS path. Default is
- * {@link Mode#AUTO}, which enables on CUDA and is a no-op elsewhere.
+ * <p>When enabled on CUDA, a weight matrix whose format has a packed kernel ({@link MmqLayout}) stays in its GGUF
+ * blocks on the device: integer dot-product GEMVs multiply it for decode and up to 8 rows, a tiled GEMM for wider
+ * prefill windows. Every other matrix is expanded to FP16, which {@link ExpandedWeightsNotice} says once per model.
+ * {@link Mode#OFF} expands them all: a debugging baseline. The default is {@link Mode#AUTO}: on wherever CUDA is
+ * present, nothing elsewhere. LoRA training keeps no weights packed ({@link LoraMmqPolicy}).
  */
 public final class MmqOptions {
 
 	public static final String ENV_PROPERTY = "JUNO_MMQ";
+	/** The formats of {@link MmqLayout}, as the help texts name them. */
+	public static final String PACKED_FORMATS = "Q2_K to Q6_K, Q8_0, Q4_0 and IQ4_NL";
+	/** Start of the line a handler logs when it uploads weights packed. */
+	public static final String ENABLED_NOTICE = "Fused packed-weight MMQ enabled";
 	public static final String OFF = "off";
 	public static final String ON = "on";
 	public static final String AUTO = "auto";
@@ -56,11 +62,11 @@ public final class MmqOptions {
 	/**
 	 * Parse CLI / env value: {@code on|off|auto}.
 	 *
-	 * @param spec raw value; blank → {@code off}
+	 * @param spec raw value; blank → {@code auto}, the default
 	 */
 	public static MmqOptions parse(String spec) {
 		if (spec == null || spec.isBlank())
-			return off();
+			return auto();
 		String s = spec.strip().toLowerCase(Locale.ROOT);
 		return switch (s) {
 		case OFF, "0", "false", "no" -> off();
@@ -73,8 +79,7 @@ public final class MmqOptions {
 
 	/** Reads {@link #ENV_PROPERTY} (system property, falling back to the env var); defaults to {@code auto}. */
 	public static MmqOptions fromEnv() {
-		String raw = firstNonBlank(System.getProperty(ENV_PROPERTY), System.getenv(ENV_PROPERTY));
-		return parse(raw == null ? AUTO : raw);
+		return parse(firstNonBlank(System.getProperty(ENV_PROPERTY), System.getenv(ENV_PROPERTY)));
 	}
 
 	private static String firstNonBlank(String a, String b) {
@@ -85,15 +90,28 @@ public final class MmqOptions {
 		return null;
 	}
 
+	/**
+	 * What {@link #fromEnv()} comes to on this machine, for a report: {@code packed}; {@code FP16} with the reason no
+	 * weights stay packed; or {@code none} without a CUDA device. Loads the kernels to know.
+	 */
+	public static String effective() {
+		if (!CudaAvailability.isAvailable())
+			return "none: no CUDA device";
+		if (!fromEnv().preferMmq())
+			return "FP16: --mmq off";
+		return Q4KMmqKernel.isAvailable() && Q4KMmqKernel.tryLoad() != null ? "packed"
+				: "FP16: the packed kernels did not load";
+	}
+
 	public Mode mode() {
 		return mode;
 	}
 
 	/**
-	 * Whether the fused Q4_K path should be attempted for this process.
+	 * Whether this process should try to keep weights packed.
 	 *
 	 * <p>{@code AUTO} enables when CUDA runtime is present; kernel load failures
-	 * fall back to FP16-resident at upload time.
+	 * fall back to FP16 at upload time.
 	 */
 	public boolean preferMmq() {
 		return switch (mode) {

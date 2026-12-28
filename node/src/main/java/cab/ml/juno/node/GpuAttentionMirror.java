@@ -18,7 +18,9 @@ package cab.ml.juno.node;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.IntPredicate;
 import java.util.logging.Logger;
+import java.util.stream.IntStream;
 
 /**
  * The GPU-resident attention kernel ({@link CudaGqaAttention}) and the per-request
@@ -299,6 +301,15 @@ final class GpuAttentionMirror {
 		for (int i = 0; i < mirrors.length; i++)
 			out[i] = mirrors[i] == null || !mirrors[i].live() ? -1 : mirrors[i].validTokens();
 		return out;
+	}
+
+	/**
+	 * Device bytes to keep free for one request's mirror with the layers {@code onDevice} selects on the device
+	 * ({@link DeviceScratchBudget#kvMirrorReserveBytes}).
+	 */
+	long reserveBytes(IntPredicate onDevice) {
+		int deviceLayers = (int) IntStream.range(0, layers).filter(onDevice).count();
+		return DeviceScratchBudget.kvMirrorReserveBytes(deviceLayers, layers - deviceLayers, kvDim, formats);
 	}
 
 	/** The request's mirrors if it has any; never allocates. */

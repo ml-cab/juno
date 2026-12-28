@@ -89,7 +89,7 @@ public interface MatVec {
     }
 
     /**
-     * Compute y = A * x with packed Q4_K {@code A} already on the device
+     * Compute y = A * x with packed {@code A} (any {@link DeviceQ4KMatrix} format) already on the device
      * ({@link DeviceQ4KMatrix}).
      *
      * @throws UnsupportedOperationException for backends without fused Q4_K kernels
@@ -210,7 +210,7 @@ public interface MatVec {
     }
 
     /**
-     * Compute Y = A * X with packed Q4_K {@code A} on the device.
+     * Compute Y = A * X with packed {@code A} (any {@link DeviceQ4KMatrix} format) on the device.
      *
      * <p>Default: B serial {@link #sgemv(DeviceQ4KMatrix, float[])} calls.
      */
