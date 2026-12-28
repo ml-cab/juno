@@ -18,7 +18,7 @@ package cab.ml.juno.node;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Forward-only Q4_K packed frozen projection for LoRA playback MMQ.
+ * Forward-only packed frozen projection ({@link MmqLayout} formats) for LoRA playback MMQ.
  *
  * <p>Wraps {@link DeviceQ4KMatrix} + {@link GpuMatVec}; no transpose API (training
  * stays on {@link ResidentWeightMatrix}).
@@ -39,7 +39,7 @@ final class ResidentQ4KWeight implements AutoCloseable {
 		return upload(gpu, raw, rows, cols, QuantizationLayout.TYPE_Q4_K);
 	}
 
-	/** Upload packed K-quant bytes ({@code typeId} in Q4_K / Q5_K / Q6_K). */
+	/** Upload packed bytes ({@code typeId} one of {@link MmqLayout}). */
 	static ResidentQ4KWeight upload(GpuMatVec gpu, byte[] raw, int rows, int cols, int typeId) {
 		return new ResidentQ4KWeight(gpu, gpu.uploadKQuant(raw, rows, cols, typeId));
 	}

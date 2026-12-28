@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  *   mvn test -Dgroups='!gpu' -pl node
  *
  * On AWS: launch a g4dn.xlarge (T4 GPU), install CUDA 12.x, run:
- *   mvn test -Dgroups=gpu -pl node --enable-native-access=ALL-UNNAMED
+ *   mvn test -Dgroups=gpu -pl node
  */
 @Tag("gpu")
 @DisplayName("CudaMatVecBackend — cuBLAS cublasSgemv correctness (requires CUDA)")

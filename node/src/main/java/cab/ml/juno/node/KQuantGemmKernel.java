@@ -60,7 +60,7 @@ final class KQuantGemmKernel {
 	/** Threads per block of {@code quantize_q8_1_half}: four warps, one 32-value block each. */
 	private static final int QUANT_THREADS = 128;
 
-	/** [type index][column tile index]; type index 0 = Q4_K, 1 = Q5_K, 2 = Q6_K. */
+	/** [{@link #typeIndex}][column tile index]. */
 	private final MemorySegment[][] functions;
 	private final MemorySegment quantizeHalf;
 	@SuppressWarnings("unused")
@@ -99,7 +99,7 @@ final class KQuantGemmKernel {
 			try {
 				KQuantGemmKernel k = loadNew();
 				INSTANCE.set(k);
-				log.info("Tiled K-quant GEMM kernels loaded from " + RESOURCE + " (Q4_K, Q5_K, Q6_K)");
+				log.info("Tiled K-quant GEMM kernels loaded from " + RESOURCE + " (" + MmqOptions.PACKED_FORMATS + ")");
 				return k;
 			} catch (Throwable t) {
 				log.warning("Tiled K-quant GEMM kernels unavailable: " + t.getMessage());

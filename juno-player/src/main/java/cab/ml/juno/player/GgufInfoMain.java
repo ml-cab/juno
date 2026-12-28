@@ -47,6 +47,15 @@ public final class GgufInfoMain {
 	}
 
 	public static void main(String[] args) throws Exception {
+		try {
+			run(args);
+		} catch (cab.ml.juno.node.UnsupportedModelException e) {
+			System.err.println("ERROR: " + e.getMessage());
+			System.exit(1);
+		}
+	}
+
+	private static void run(String[] args) throws Exception {
 		if (args.length < 1) {
 			System.err.println("Usage: GgufInfoMain <model.gguf> [mmproj.gguf]");
 			System.exit(1);

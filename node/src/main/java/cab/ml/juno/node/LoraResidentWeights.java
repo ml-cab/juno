@@ -21,13 +21,13 @@ import java.util.logging.Logger;
  * Shared GPU residency helpers for LoRA training and playback handlers.
  *
  * <p>Uploads dequantized (or dense host) projections to {@link ResidentWeightMatrix},
- * or packed Q4_K to {@link ResidentQ4KWeight} under playback MMQ
+ * or packed blocks to {@link ResidentQ4KWeight} under playback MMQ
  * ({@link LoraMmqPolicy}). Closes partial uploads on VRAM failure, and routes
  * frozen forward / transpose through resident {@code sgemv} / {@code sgemvTranspose}
  * when present.
  *
- * <p>When {@link #microbatchSize()} {@code > 1}, uploads prefer FP32 so
- * {@link GpuBlasOps} microbatched GEMM can run. Honors {@code juno.lora.train.device}:
+ * <p>Training with {@link #microbatchSize()} {@code > 1} uploads FP32 so {@link GpuBlasOps} microbatched GEMM can run;
+ * playback holds what is not packed in FP16 ({@link LoraMmqPolicy#holdsAsInference()}). Honors {@code juno.lora.train.device}:
  * {@code gpu} fails closed on upload OOM; {@code auto} logs and falls back to CPU.
  * VRAM OOM while microbatching retries FP16 via {@link LoraResidentUpload}.
  */
@@ -47,13 +47,22 @@ final class LoraResidentWeights {
 		return LoraMicrobatch.current();
 	}
 
-	/** Upload host row-major matrix; FP32 when microbatching, else FP16 when supported. */
+	/** Upload host row-major matrix in {@link #expandedBytes} per weight. */
 	static ResidentWeightMatrix upload(GpuMatVec gpu, float[] host, int rows, int cols) {
-		if (microbatchSize() > 1)
-			return ResidentWeightMatrix.uploadFp32(gpu, host, rows, cols);
-		return gpu.supportsHalfResident()
+		return expandedBytes(gpu) == Short.BYTES
 				? ResidentWeightMatrix.uploadHalf(gpu, host, rows, cols)
 				: ResidentWeightMatrix.uploadFp32(gpu, host, rows, cols);
+	}
+
+	/** Bytes a weight takes in {@link #upload}: 2 (FP16) in playback and without microbatching, 4 (FP32) otherwise. */
+	static int expandedBytes(GpuMatVec gpu) {
+		return expandedBytes(gpu.supportsHalfResident());
+	}
+
+	/** {@link #expandedBytes(GpuMatVec)} on a backend that has FP16 kernels, or not. */
+	static int expandedBytes(boolean supportsHalfResident) {
+		boolean fp16 = LoraMmqPolicy.holdsAsInference() || microbatchSize() <= 1;
+		return fp16 && supportsHalfResident ? Short.BYTES : Float.BYTES;
 	}
 
 	/** Dequantize then upload a GGUF projection. */
@@ -62,17 +71,16 @@ final class LoraResidentWeights {
 	}
 
 	/**
-	 * Upload a projection for playback MMQ: packed when the type has a fused kernel
-	 * and whole super-blocks per row ({@link MmqLayout}), else dequant → {@link #uploadQuant}.
-	 * Returns either q4 or fp (exactly one non-null on success).
+	 * Upload a projection: as the file has it when {@code packed} is asked for and a packed kernel multiplies it
+	 * ({@link MmqLayout}), else expanded ({@link #uploadQuant}).
 	 */
-	static UploadSlot uploadQuantPreferQ4K(GpuMatVec gpu, GgufReader.QuantizedTensor t, int rows, int cols) {
-		if (t != null && DeviceQ4KMatrix.supports(t.type(), cols))
+	static UploadSlot uploadSlot(GpuMatVec gpu, GgufReader.QuantizedTensor t, int rows, int cols, boolean packed) {
+		if (packed && DeviceQ4KMatrix.supports(t.type(), cols))
 			return UploadSlot.q4(ResidentQ4KWeight.upload(gpu, t.bytes(), rows, cols, t.type()));
 		return UploadSlot.fp(uploadQuant(gpu, t, rows, cols));
 	}
 
-	/** Result of {@link #uploadQuantPreferQ4K}: exactly one of {@code q4} / {@code fp}. */
+	/** One projection on the device: exactly one of {@code q4} (packed) and {@code fp} (FP16 or FP32). */
 	record UploadSlot(ResidentQ4KWeight q4, ResidentWeightMatrix fp) {
 		static UploadSlot q4(ResidentQ4KWeight q4) {
 			return new UploadSlot(q4, null);
@@ -80,6 +88,10 @@ final class LoraResidentWeights {
 
 		static UploadSlot fp(ResidentWeightMatrix fp) {
 			return new UploadSlot(null, fp);
+		}
+
+		float[] sgemv(float[] x) {
+			return q4 != null ? q4.sgemv(x) : fp.sgemv(x);
 		}
 
 		void closeQuietly() {
@@ -110,6 +122,14 @@ final class LoraResidentWeights {
 			return;
 		for (ResidentQ4KWeight m : a)
 			closeQuietly(m);
+	}
+
+	static void closeSlots(UploadSlot[] a) {
+		if (a == null)
+			return;
+		for (UploadSlot s : a)
+			if (s != null)
+				s.closeQuietly();
 	}
 
 	static boolean isVramOom(IllegalStateException ex) {
@@ -159,6 +179,16 @@ final class LoraResidentWeights {
 		return LlamaTransformerHandler.matVecFloatActivation(quant, x, 0, rows, cols);
 	}
 
+	/** Frozen forward over a slot: the device when {@code dev != null}, else quantized CPU over the float activation. */
+	static float[] matVec(GgufReader.QuantizedTensor quant, UploadSlot dev, float[] x, int rows, int cols) {
+		return dev != null ? dev.sgemv(x) : LlamaTransformerHandler.matVecFloatActivation(quant, x, 0, rows, cols);
+	}
+
+	/** Frozen transpose over a slot: packed weights have no transposed product, so they take the CPU's. */
+	static float[] transposedMatVec(GgufReader.QuantizedTensor quant, UploadSlot dev, float[] g, int rows, int cols) {
+		return transposedMatVec(quant, dev != null ? dev.fp() : null, g, rows, cols);
+	}
+
 	/** Frozen transpose {@code W^T*g}: resident GPU when {@code dev != null}, else quantized CPU. */
 	static float[] transposedMatVec(GgufReader.QuantizedTensor quant, ResidentWeightMatrix dev, float[] g, int rows,
 			int cols) {
@@ -177,13 +207,15 @@ final class LoraResidentWeights {
 	}
 
 	/**
-	 * Microbatched frozen forward. Q4 residency always uses sequential GEMV
-	 * (no batched MMQ GEMM).
+	 * Batched frozen forward: playback over FP16 weights multiplies the whole window at once, FP32 ones in microbatches,
+	 * packed ones row by row.
 	 */
 	static float[][] matVecBatch(GgufReader.QuantizedTensor quant, ResidentQ4KWeight q4, ResidentWeightMatrix dev,
 			GpuBlasOps ops, float[][] X, int batch, int rows, int cols) {
 		if (batch <= 0)
 			return new float[0][];
+		if (q4 == null && dev != null && dev.isHalf() && LoraMmqPolicy.holdsAsInference())
+			return dev.sgemmHalf(X.length == batch ? X : java.util.Arrays.copyOf(X, batch));
 		if (q4 != null || dev == null || ops == null || !dev.supportsBatchedSgemm() || microbatchSize() <= 1) {
 			float[][] Y = new float[batch][];
 			for (int b = 0; b < batch; b++)

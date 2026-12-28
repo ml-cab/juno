@@ -74,7 +74,7 @@ final class DeviceSpanBucket {
     private static final List<String> TIMINGS = List.of("device", "host");
     /** Every format the engine dequantizes today; always written, so a zero is visible. */
     private static final List<String> FORMATS = List.of("F32", "F16", "Q8_0", "Q2_K", "Q3_K", "Q4_K", "Q5_K",
-            "Q6_K");
+            "Q6_K", "BF16");
 
     private static final double NANOS_PER_MS = 1_000_000.0;
 

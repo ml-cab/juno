@@ -22,8 +22,9 @@ package cab.ml.juno.node;
  * {@link LoraTrainableHandler} for both forward {@code W*x} and transpose
  * backward {@code W^T*g} without duplicating half/float call sites.
  *
- * <p>Microbatched GEMM ({@link #sgemmBatch} / {@link #sgemmTransposeBatch})
- * requires FP32 residency; FP16 falls back to sequential GEMV.
+ * <p>FP32 residency multiplies microbatches through {@link GpuBlasOps}, forward and transpose. FP16 residency multiplies
+ * a forward window through the backend's own {@link MatVec#sgemm(DeviceHalfMatrix, float[][])}, as plain inference does,
+ * and transposes one row at a time.
  */
 final class ResidentWeightMatrix implements AutoCloseable {
 
@@ -59,6 +60,26 @@ final class ResidentWeightMatrix implements AutoCloseable {
 	/** True when microbatched FP32 GEMM is available (not FP16-resident). */
 	boolean supportsBatchedSgemm() {
 		return fp32 != null;
+	}
+
+	/** Held in FP16 (2 bytes per weight). */
+	boolean isHalf() {
+		return half != null;
+	}
+
+	/** {@code Y[b] = W * X[b]} for a whole window over FP16 weights; row by row when the window's scratch does not fit. */
+	float[][] sgemmHalf(float[][] X) {
+		ensureOpen();
+		try {
+			return gpu.sgemm(half, X);
+		} catch (IllegalStateException ex) {
+			if (!LoraResidentWeights.isVramOom(ex))
+				throw ex;
+			float[][] Y = new float[X.length][];
+			for (int b = 0; b < X.length; b++)
+				Y[b] = sgemv(X[b]);
+			return Y;
+		}
 	}
 
 	/**

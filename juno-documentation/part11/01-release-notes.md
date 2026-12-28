@@ -34,7 +34,15 @@ License: [Apache 2.0](https://github.com/ml-cab/juno/blob/main/LICENSE)
 
 **More quantization formats, and `./juno quantize`.** Juno now loads Q4_1, Q5_0 and Q5_1 and the importance-quantized formats IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_NL and IQ4_XS, on the CPU and the GPU. On CUDA, Q2_K, Q3_K, Q8_0, Q4_0 and IQ4_NL weights now stay packed on the device (`--mmq`) instead of being expanded at upload. `./juno quantize --model-path <F32, F16 or BF16 GGUF> --type Q4_K` writes a quantized copy in any of Q8_0, Q6_K, Q5_K, Q5_1, Q5_0, Q4_K, Q4_1, Q4_0, Q3_K and Q2_K. See [Chapters 1.4](#ch-1-4) and [3.1](#ch-3-1).
 
+**GPU memory you can plan for.** Before it uploads a model, Juno logs what the weights will take on the card, counted matrix by matrix, and `--gpu-layers auto` stops by that figure. A format without a packed GPU kernel is announced once at startup, with its size in the file and on the device ([Chapter 13.6](#ch-13-6)). An adapter loaded with `--lora-play` or `--lora-serve` no longer changes how the weights are held: they stay packed, or take 2 bytes each, where they took 4 ([Chapter 4.4](#ch-4-4)). BF16 models run on the CPU and the GPU. `./juno cluster` accepts `--gpu-layers`, `--mmq` and `--gpu-attention`.
+
 **Cookbook showcases.** Three new modules in `juno-cookbook` show these features end to end, on Juno alone, as an outside Java team would build them: `private-rag` (questions over a folder of documents: an embedding model retrieves, a reranker reorders, a chat model answers with citations), `ticket-triage` (support tickets routed to queues by their nearest labelled examples, with a generative vote from `n` and `logit_bias` as a cross-check), and `adapter-router` (a Spring Boot front-end that sends each request to the LoRA adapter whose profile is nearest, between processes or per request). See [Part 14](#ch-14-1).
+
+**An abandoned stream stops.** When a streaming client closes its connection, the server ends that generation within a token or two instead of computing the rest of the reply for nobody; other requests continue. See [Chapter 5.3](#ch-5-3).
+
+**A repeated prompt streams like the first one.** On the static schedule, a streamed chat reply to a prompt that was already cached in full left out its first chunk, the one with the assistant role and the AI disclosure. Every streamed chat reply now opens with it.
+
+**A damaged model file is refused by name.** A GGUF file that is cut short, or states a length or count it cannot hold, is refused with one line saying where (`model.gguf is damaged or incomplete: ...`) instead of an out-of-memory or buffer error.
 
 **Long prompts encode in milliseconds.** On SentencePiece models (TinyLlama, Phi-3, Mistral, LLaVA) the time to tokenize a prompt grew with the square of its length and reached seconds for a few thousand words, before the first token was computed. It no longer does, and the tokens are the same.
 
@@ -53,6 +61,8 @@ License: [Apache 2.0](https://github.com/ml-cab/juno/blob/main/LICENSE)
 - **moondream2 and Phi-2 files are tokenized with GPT-2's split**, which their vocabulary was trained with and the files do not declare ([Chapter 3.9](#ch-3-9)). Line breaks, and runs of spaces and tabs, give other tokens, so moondream2's prompt, its `usage.prompt_tokens` and its answers can change.
 - **Greedy replies can change on a CPU with AVX2 or wider**: the 256-bit kernels sum in a different order, so results differ in the last bits ([Chapter 13.7](#ch-13-7)).
 - **A control token written in a text is one token whatever it looks like**, where the file declares it one ([Chapter 3.9](#ch-3-9)); only pieces of the form `<...>` were. A literal `<unk>` is one token on files that declare the piece "unknown", too.
+- **Phi-3 and Qwen3 models keep their output projection packed on the GPU, and weights stay packed or FP16 under an adapter.** Both take less device memory, and replies can change in wording.
+- **An adapter trained with `--lora-targets all` now takes full effect on LLaMA-family models.** While a prompt was read as a batch, 0.1.2 left out its parts on projections other than Q and V. Replies through such an adapter change.
 - **A file whose rotary settings or layers are known to be defective is corrected or refused at load**, never served as it is: see `--ggufRopeFix` and the companion file above.
 
 ## Known limitations
