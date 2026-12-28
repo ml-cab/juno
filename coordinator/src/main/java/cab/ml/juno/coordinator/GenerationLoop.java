@@ -542,9 +542,10 @@ public final class GenerationLoop {
 			PrefillChunker.run(pipeline, prefillMode, prefillBatchSize, kvKey, promptIds, startPos);
 			log.info("Prefill: chunker RETURNED kvKey=" + kvKey + " mode=" + prefillMode + " chunkSize="
 					+ prefillBatchSize + " elapsedMs=" + (System.nanoTime() - prefillCallStart) / 1_000_000.0);
-			consumer.onPrefillComplete();
 			log.info("Prefill complete. Decode starts at position " + (promptIds.length - 1) + " kvKey=" + kvKey);
 		}
+		// Also when the cache already held the whole prompt: a streamed reply opens here.
+		consumer.onPrefillComplete();
 		// Advance startPos so the decode loop runs at the correct sequence positions:
 		// step 0 → position promptLen-1 (last prompt token, yields first-token logits)
 		// step 1 → position promptLen (first generated token)

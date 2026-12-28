@@ -35,6 +35,8 @@ Juno is a pure-Java distributed LLM inference/fine-tuning engine. Requires JDK 2
 
 **An abandoned stream stops.** When a streaming client closes its connection, the server ends that generation within a token or two instead of computing the rest of the reply for nobody; other requests continue. See chapter 5.3.
 
+**A repeated prompt streams like the first one.** On the static schedule, a streamed chat reply to a prompt that was already cached in full left out its first chunk, the one with the assistant role and the AI disclosure. Every streamed chat reply now opens with it.
+
 **A damaged model file is refused by name.** A GGUF file that is cut short, or states a length or count it cannot hold, is refused with one line saying where (`model.gguf is damaged or incomplete: ...`) instead of an out-of-memory or buffer error.
 
 ### Behaviour changes when upgrading from 0.1.2

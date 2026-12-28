@@ -38,6 +38,8 @@ License: [Apache 2.0](https://github.com/ml-cab/juno/blob/main/LICENSE)
 
 **An abandoned stream stops.** When a streaming client closes its connection, the server ends that generation within a token or two instead of computing the rest of the reply for nobody; other requests continue. See [Chapter 5.3](#ch-5-3).
 
+**A repeated prompt streams like the first one.** On the static schedule, a streamed chat reply to a prompt that was already cached in full left out its first chunk, the one with the assistant role and the AI disclosure. Every streamed chat reply now opens with it.
+
 **A damaged model file is refused by name.** A GGUF file that is cut short, or states a length or count it cannot hold, is refused with one line saying where (`model.gguf is damaged or incomplete: ...`) instead of an out-of-memory or buffer error.
 
 **Long prompts encode in milliseconds.** On SentencePiece models (TinyLlama, Phi-3, Mistral, LLaVA) the time to tokenize a prompt grew with the square of its length and reached seconds for a few thousand words, before the first token was computed. It no longer does, and the tokens are the same.

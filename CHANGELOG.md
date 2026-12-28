@@ -1,5 +1,17 @@
 ## Status 
 
+**Session 181** - Every streamed chat reply opens with the assistant role and the AI disclosure, also for a repeated prompt
+
+- Corrected: on the static schedule, a streamed `/v1/chat/completions` reply lost its first chunk when the whole prompt
+  was already in the KV cache (the same prompt sent again, by any client). That chunk carries `"role": "assistant"` and
+  `x_juno_ai_disclosure`. The text of the reply was complete. The continuous schedule was not affected.
+- `TokenConsumer.onPrefillComplete` is now called once for every request, also when nothing had to be prefilled; the
+  console prints its `bot>` prefix for such a reply too.
+- Tests: `StreamOpeningChunkTest` (repeated prompts, several clients at once and the disclosure opt-out, over HTTP, on
+  both schedules).
+
+---
+
 **Session 180** - Generation stops when a streaming client disconnects; a damaged GGUF file is refused in one line
 
 - Closing the connection of a streaming request (`/v1/chat/completions`, `/v1/inference/stream`, `/v1/vision/chat`) ends
