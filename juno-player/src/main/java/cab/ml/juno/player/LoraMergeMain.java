@@ -56,6 +56,15 @@ public final class LoraMergeMain {
 	private LoraMergeMain() {}
 
 	public static void main(String[] args) throws Exception {
+		try {
+			run(args);
+		} catch (cab.ml.juno.node.UnsupportedModelException e) {
+			System.err.println("ERROR: " + e.getMessage());
+			System.exit(1);
+		}
+	}
+
+	private static void run(String[] args) throws Exception {
 		AnsiSupport.enable();
 
 		String modelPath  = System.getenv("MODEL_PATH");

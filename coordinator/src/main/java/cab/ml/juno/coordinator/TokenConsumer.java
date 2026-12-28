@@ -60,8 +60,10 @@ public interface TokenConsumer {
 	}
 
 	/**
-	 * Called once after the prefill loop finishes, immediately before decode
-	 * begins. Default no-op — override to clear the "thinking…" indicator.
+	 * Called once when the prompt is in the KV cache, immediately before decode
+	 * begins, also when all of it was there already and nothing was prefilled.
+	 * Default no-op — override to clear the "thinking…" indicator or to open a
+	 * streamed reply.
 	 */
 	default void onPrefillComplete() {
 	}
@@ -71,6 +73,15 @@ public interface TokenConsumer {
 	 * return false and are dispatched per-request even when batching is enabled.
 	 */
 	default boolean batchEligible() {
+		return false;
+	}
+
+	/**
+	 * Whether nobody waits for this request any more (its client has disconnected, say). Generation asks after each
+	 * token, on every schedule, and ends the request with {@link GenerationResult.StopReason#CANCELLED}. Called on
+	 * the generating thread, so it must be cheap and must not block.
+	 */
+	default boolean cancelled() {
 		return false;
 	}
 

@@ -1,5 +1,35 @@
 ## Status 
 
+**Session 182** - Every streamed chat reply opens with the assistant role and the AI disclosure, also for a repeated prompt
+
+- Corrected: on the static schedule, a streamed `/v1/chat/completions` reply lost its first chunk when the whole prompt
+  was already in the KV cache (the same prompt sent again, by any client). That chunk carries `"role": "assistant"` and
+  `x_juno_ai_disclosure`. The text of the reply was complete. The continuous schedule was not affected.
+- `TokenConsumer.onPrefillComplete` is now called once for every request, also when nothing had to be prefilled; the
+  console prints its `bot>` prefix for such a reply too.
+- Tests: `StreamOpeningChunkTest` (repeated prompts, several clients at once and the disclosure opt-out, over HTTP, on
+  both schedules).
+
+---
+
+**Session 181** - Generation stops when a streaming client disconnects; a damaged GGUF file is refused in one line
+
+- Closing the connection of a streaming request (`/v1/chat/completions`, `/v1/inference/stream`, `/v1/vision/chat`) ends
+  its generation, usually within a token or two, on the static and the continuous schedule. Only that request ends; with
+  `n` above 1 all its choices do. A session keeps its prompt for the next turn. Cancelling the future returned by
+  `RequestScheduler.submit` does the same. Blocking requests, and streaming requests with `tools`, write nothing until
+  the reply is complete and still run to their end. Chapter 5.3.
+- `GgufReader` checks every length, count and size in a model file against the file before reserving memory. A damaged
+  or incomplete file is refused by name, with the position, where it used to fail with an out-of-memory or buffer
+  error; `./juno`, `merge` and `gguf-info` print one `ERROR:` line and exit with status 1.
+- Corrected: the stream writers caught an exception that a servlet writer never throws, so a closed connection went
+  unnoticed. All event streams now go through `SseWriter`.
+- Tests: `GenerationCancelTest` (single, static batch, continuous, a session's prompt, requests cancelled while waiting
+  or in prefill), `StreamDisconnectTest` (three routes over HTTP), `GgufReaderDamagedFileTest` (lengths, counts,
+  dimensions, a header cut at every byte, missing weights).
+
+---
+
 **Session 180** - Juno says what a model's weights will take on the GPU before it uploads them; BF16 models run; an adapter no longer doubles GPU memory
 
 - Before the first layer goes up, the log states the device memory the weights will take, counted matrix by matrix at the size

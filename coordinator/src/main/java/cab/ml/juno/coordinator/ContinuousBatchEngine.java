@@ -137,6 +137,10 @@ final class ContinuousBatchEngine {
 	}
 
 	private void admit(Pending pending) {
+		if (pending.consumer().cancelled()) {
+			pending.future().complete(cancelledBeforeDecode(pending.request().kvCacheKey(), 0, Instant.now()));
+			return;
+		}
 		try {
 			Slot slot = createSlot(pending);
 			running.add(slot);
@@ -223,7 +227,29 @@ final class ContinuousBatchEngine {
 		return slot;
 	}
 
+	private static GenerationResult cancelledBeforeDecode(String kvKey, int promptTokens, Instant start) {
+		return new GenerationResult(kvKey, "", List.of(), promptTokens, 0, GenerationResult.StopReason.CANCELLED,
+				Instant.now(), Duration.between(start, Instant.now()));
+	}
+
+	/**
+	 * Ends the cancelled requests whose prompt is still being prefilled. Their KV holds only part of the prompt, so it
+	 * is dropped and never kept for a later turn or another request.
+	 */
+	private void retireCancelledPrefills() {
+		for (Slot s : List.copyOf(running)) {
+			if (s.isDecode() || !s.consumer.cancelled())
+				continue;
+			running.remove(s);
+			dropSessionKv(loop.kvCache(), loop.pipeline(), s.kvKey);
+			if (!s.hasSession)
+				cab.ml.juno.node.LoraRequestSelections.shared().clear(s.kvKey);
+			s.future.complete(cancelledBeforeDecode(s.kvKey, s.promptLen, s.start));
+		}
+	}
+
 	private void engineStep() {
+		retireCancelledPrefills();
 		ContinuousMixedStepPolicy.Plan<Slot> plan = ContinuousMixedStepPolicy.plan(running, maxRunning,
 				loop.prefillBatchSize(), Slot::isDecode, s -> s.prefill.remainingTokens());
 
@@ -348,6 +374,9 @@ final class ContinuousBatchEngine {
 					if (s.generated.size() >= s.params.maxTokens()) {
 						s.reason = GenerationResult.StopReason.MAX_TOKENS;
 						justFinished.add(s);
+					} else if (s.consumer.cancelled()) {
+						s.reason = GenerationResult.StopReason.CANCELLED;
+						justFinished.add(s);
 					}
 				}
 			}
@@ -368,14 +397,8 @@ final class ContinuousBatchEngine {
 
 	private void completeSlot(Slot s, KVCacheManager kvCache, InferencePipeline pipeline) {
 		try {
-			EosOutputFilter.Outcome flushedEos = s.eosFilter.finish(s.stream.flush());
-			StopSequenceFilter.Outcome flushedStop = s.stopFilter.finish(flushedEos.emit());
-			if (!flushedStop.emit().isEmpty())
-				s.consumer.onToken(flushedStop.emit(), -1, s.generated.size());
-			if (flushedEos.stop())
-				s.reason = GenerationResult.StopReason.EOS_TOKEN;
-			else if (flushedStop.stop())
-				s.reason = GenerationResult.StopReason.STOP_TOKEN;
+			s.reason = GenerationLoop.flushHeldText(s.reason, s.stream, s.eosFilter, s.stopFilter, s.consumer,
+					s.generated.size());
 
 			if (s.hasSession && s.window.movedKv()) {
 				// Shifted or cut: this KV no longer lines up with the prompt, so it cannot

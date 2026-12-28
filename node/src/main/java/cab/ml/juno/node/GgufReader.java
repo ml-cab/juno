@@ -86,7 +86,11 @@ public final class GgufReader implements AutoCloseable {
 	private static final int GGUF_METADATA_VALUE_TYPE_INT64 = 11;
 	private static final int GGUF_METADATA_VALUE_TYPE_FLOAT64 = 12;
 
+	/** The most dimensions a tensor has in the GGUF format. */
+	private static final int MAX_DIMS = 4;
+
 	private final FileChannel channel;
+	private final String fileName;                   // names the file when it turns out to be damaged
 	private final Map<String, Object> metadata = new HashMap<>();
 	private final Map<String, TensorInfo> tensors = new java.util.LinkedHashMap<>();
 	private final List<String> tensorOrder;          // tensor names in GGUF file order
@@ -99,10 +103,11 @@ public final class GgufReader implements AutoCloseable {
 
 	// ── Constructor / factory ─────────────────────────────────────────────────
 
-	private GgufReader(FileChannel channel, Map<String, Object> metadata, Map<String, TensorInfo> tensors,
-			List<String> tensorOrder, long dataOffset, long ggufFileOffset, long metadataSectionEnd,
-			boolean mapWeights) {
+	private GgufReader(FileChannel channel, String fileName, Map<String, Object> metadata,
+			Map<String, TensorInfo> tensors, List<String> tensorOrder, long dataOffset, long ggufFileOffset,
+			long metadataSectionEnd, boolean mapWeights) {
 		this.channel            = channel;
+		this.fileName           = fileName;
 		this.mapWeights         = mapWeights;
 		this.metadata.putAll(metadata);
 		this.tensors.putAll(tensors);
@@ -123,22 +128,19 @@ public final class GgufReader implements AutoCloseable {
 	 */
 	public static GgufReader open(Path file, boolean mapWeights) throws IOException {
 		FileChannel channel = FileChannel.open(file, StandardOpenOption.READ);
-
-		// Detect GGUF start offset — plain .gguf files start at 0; .llamafile
-		// files are ZIP polyglots with the GGUF stored as an uncompressed entry.
-		long ggufOffset = 0L;
-		ByteBuffer magic4 = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN);
-		channel.read(magic4, 0);
-		magic4.flip();
-		int firstMagic = magic4.getInt();
-		if (firstMagic != GGUF_MAGIC) {
-			log.info("File does not start with GGUF magic (0x" + Integer.toHexString(firstMagic)
-					+ ") — trying ZIP/llamafile scan…");
-			ggufOffset = findGgufOffsetInZip(channel);
-			log.info("Found GGUF data at byte offset " + ggufOffset + " inside llamafile");
-		}
-
-		return parseGgufFromChannel(channel, ggufOffset, mapWeights);
+		return closingOnFailure(channel, file, () -> {
+			// Detect GGUF start offset — plain .gguf files start at 0; .llamafile
+			// files are ZIP polyglots with the GGUF stored as an uncompressed entry.
+			long ggufOffset = 0L;
+			int firstMagic = readInt32(channel, new long[] { 0L });
+			if (firstMagic != GGUF_MAGIC) {
+				log.info("File does not start with GGUF magic (0x" + Integer.toHexString(firstMagic)
+						+ ") — trying ZIP/llamafile scan…");
+				ggufOffset = findGgufOffsetInZip(channel);
+				log.info("Found GGUF data at byte offset " + ggufOffset + " inside llamafile");
+			}
+			return parseGgufFromChannel(channel, file.getFileName().toString(), ggufOffset, mapWeights);
+		});
 	}
 
 	/**
@@ -165,7 +167,8 @@ public final class GgufReader implements AutoCloseable {
 	public static GgufReader openAtDataOffset(Path file, long ggufDataOffset, boolean mapWeights) throws IOException {
 		FileChannel channel = FileChannel.open(file, StandardOpenOption.READ);
 		log.info("Opening GGUF at explicit offset " + ggufDataOffset + " in " + file.getFileName());
-		return parseGgufFromChannel(channel, ggufDataOffset, mapWeights);
+		return closingOnFailure(channel, file,
+				() -> parseGgufFromChannel(channel, file.getFileName().toString(), ggufDataOffset, mapWeights));
 	}
 
 	/**
@@ -173,11 +176,39 @@ public final class GgufReader implements AutoCloseable {
 	 * table starting at {@code ggufOffset} in {@code channel}.  Called by
 	 * both {@link #open(Path)} and {@link #openAtDataOffset(Path, long)}.
 	 */
-	private static GgufReader parseGgufFromChannel(FileChannel channel, long ggufOffset, boolean mapWeights)
-			throws IOException {
-		ByteBuffer header = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN);
-		channel.read(header, ggufOffset);
-		header.flip();
+	/** A length, count or size the file cannot hold; {@link #closingOnFailure} adds the file's name. */
+	private static final class DamagedFileException extends IOException {
+		private static final long serialVersionUID = 1L;
+
+		DamagedFileException(String message) {
+			super(message);
+		}
+	}
+
+	private interface Opening {
+		GgufReader run() throws IOException;
+	}
+
+	/** Runs {@code opening}; when it fails, closes {@code channel}, and refuses a damaged file by name. */
+	private static GgufReader closingOnFailure(FileChannel channel, Path file, Opening opening) throws IOException {
+		try {
+			return opening.run();
+		} catch (DamagedFileException e) {
+			channel.close();
+			throw damaged(file.getFileName().toString(), e.getMessage());
+		} catch (IOException | RuntimeException | Error e) {
+			channel.close();
+			throw e;
+		}
+	}
+
+	private static UnsupportedModelException damaged(String fileName, String what) {
+		return new UnsupportedModelException(fileName + " is damaged or incomplete: " + what);
+	}
+
+	private static GgufReader parseGgufFromChannel(FileChannel channel, String fileName, long ggufOffset,
+			boolean mapWeights) throws IOException {
+		ByteBuffer header = readExactly(channel, ggufOffset, 24);
 
 		int magic = header.getInt();
 		int version = header.getInt();
@@ -194,6 +225,10 @@ public final class GgufReader implements AutoCloseable {
 
 		// Parse using a streaming position tracker (absolute file positions)
 		long[] pos = { ggufOffset + 24L };
+		// The shortest entries: a key is a length, a type and a value; a tensor is a name length, a dimension
+		// count, a type and an offset.
+		requireRoom(channel, pos[0], kvCount, 13, "metadata entries");
+		requireRoom(channel, pos[0], tensorCount, 24, "tensors");
 
 		// Read metadata
 		Map<String, Object> metadata = new HashMap<>();
@@ -213,14 +248,20 @@ public final class GgufReader implements AutoCloseable {
 		for (long i = 0; i < tensorCount; i++) {
 			String name = readString(channel, pos);
 			int ndims = readInt32(channel, pos);
+			if (ndims < 0 || ndims > MAX_DIMS)
+				throw new DamagedFileException("tensor " + name + " states " + ndims + " dimensions");
 			long[] dims = new long[ndims];
 			for (int d = 0; d < ndims; d++)
 				dims[d] = readUInt64(channel, pos);
 			int type = readInt32(channel, pos);
 			long offset = readUInt64(channel, pos);
 			long nelems = 1;
-			for (long d : dims)
+			for (long d : dims) {
+				if (d < 0 || Math.multiplyHigh(nelems, d) != 0 || nelems * d < 0)
+					throw new DamagedFileException(
+							"tensor " + name + " states the dimensions " + java.util.Arrays.toString(dims));
 				nelems *= d;
+			}
 			tensors.put(name, new TensorInfo(name, dims, type, offset, nelems));
 			tensorOrder.add(name);
 		}
@@ -235,7 +276,7 @@ public final class GgufReader implements AutoCloseable {
 		long aligned = ggufOffset + alignedRelative;
 
 		log.info("Data section starts at byte " + aligned);
-		return new GgufReader(channel, metadata, tensors, tensorOrder, aligned, ggufOffset, metadataSectionEnd,
+		return new GgufReader(channel, fileName, metadata, tensors, tensorOrder, aligned, ggufOffset, metadataSectionEnd,
 				mapWeights);
 	}
 
@@ -440,6 +481,7 @@ public final class GgufReader implements AutoCloseable {
 			throw new IllegalArgumentException(
 					"Tensor not found: " + name + "  (available: " + tensors.size() + " tensors)");
 		long byteCount = rawByteCount(info.type, info.nelems);
+		requireData(info.offset, byteCount);
 		if (mapWeights)
 			return new QuantizedTensor(name, info.type, info.nelems, mapping().asSlice(info.offset, byteCount));
 		// Read into native memory, not a heap array: the kernels then read one kind of segment whichever way the
@@ -1133,7 +1175,16 @@ public final class GgufReader implements AutoCloseable {
 
 	// ── I/O helpers ───────────────────────────────────────────────────────────
 
+	/** Refuses the file when {@code byteCount} bytes at {@code tensorOffset} reach outside its data section. */
+	private void requireData(long tensorOffset, long byteCount) throws IOException {
+		long held = Math.max(0, channel.size() - dataOffset);
+		if (tensorOffset < 0 || byteCount < 0 || byteCount > held - tensorOffset)
+			throw damaged(fileName, "a tensor needs " + byteCount + " bytes at " + tensorOffset
+					+ " of the data section, which holds " + held);
+	}
+
 	private ByteBuffer readBytes(long tensorOffset, long byteCount) throws IOException {
+		requireData(tensorOffset, byteCount);
 		ByteBuffer buf = ByteBuffer.allocate((int) byteCount).order(ByteOrder.LITTLE_ENDIAN);
 		readFully(buf, dataOffset + tensorOffset);
 		buf.flip();
@@ -1155,79 +1206,97 @@ public final class GgufReader implements AutoCloseable {
 
 	private static String readString(FileChannel ch, long[] pos) throws IOException {
 		long len = readUInt64(ch, pos);
-		ByteBuffer buf = ByteBuffer.allocate((int) len);
-		ch.read(buf, pos[0]);
+		// A short string that runs past the end is caught by the read; only a long one is worth asking the size for.
+		if (len < 0 || len > 4096)
+			requireRoom(ch, pos[0], len, 1, "bytes of text");
+		ByteBuffer buf = readExactly(ch, pos[0], (int) len);
 		pos[0] += len;
 		return new String(buf.array(), java.nio.charset.StandardCharsets.UTF_8);
 	}
 
+	/**
+	 * Refuses a count read from the file, before memory is reserved for it, when that many items of at least
+	 * {@code minBytes} each do not fit between {@code position} and the end of the file, or in one Java array.
+	 */
+	private static void requireRoom(FileChannel ch, long position, long count, int minBytes, String what)
+			throws IOException {
+		long left = Math.max(0, ch.size() - position);
+		if (count < 0 || count > left / minBytes || count > Integer.MAX_VALUE - 8)
+			throw new DamagedFileException("byte " + position + " should start " + count + " " + what + ", but " + left
+					+ " bytes remain");
+	}
+
+	/** The next {@code n} bytes at {@code position}, ready to read; a file that ends before them is damaged. */
+	private static ByteBuffer readExactly(FileChannel ch, long position, int n) throws IOException {
+		ByteBuffer buf = ByteBuffer.allocate(n).order(ByteOrder.LITTLE_ENDIAN);
+		while (buf.hasRemaining())
+			if (ch.read(buf, position + buf.position()) < 0)
+				throw new DamagedFileException("the file ends inside the " + n + " bytes at " + position);
+		return buf.flip();
+	}
+
 	private static int readInt32(FileChannel ch, long[] pos) throws IOException {
-		ByteBuffer buf = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN);
-		ch.read(buf, pos[0]);
+		int v = readExactly(ch, pos[0], 4).getInt();
 		pos[0] += 4;
-		buf.flip();
-		return buf.getInt();
+		return v;
 	}
 
 	private static long readUInt64(FileChannel ch, long[] pos) throws IOException {
-		ByteBuffer buf = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN);
-		ch.read(buf, pos[0]);
+		long v = readExactly(ch, pos[0], 8).getLong();
 		pos[0] += 8;
-		buf.flip();
-		return buf.getLong();
+		return v;
 	}
 
 	private static Object readMetadataValue(FileChannel ch, long[] pos, int vtype) throws IOException {
 		return switch (vtype) {
 		case GGUF_METADATA_VALUE_TYPE_UINT8, GGUF_METADATA_VALUE_TYPE_INT8 -> {
-			ByteBuffer b = ByteBuffer.allocate(1);
-			ch.read(b, pos[0]);
+			int v = readExactly(ch, pos[0], 1).get();
 			pos[0]++;
-			b.flip();
-			yield (int) b.get();
+			yield v;
 		}
 		case GGUF_METADATA_VALUE_TYPE_UINT16, GGUF_METADATA_VALUE_TYPE_INT16 -> {
-			ByteBuffer b = ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN);
-			ch.read(b, pos[0]);
+			int v = readExactly(ch, pos[0], 2).getShort();
 			pos[0] += 2;
-			b.flip();
-			yield (int) b.getShort();
+			yield v;
 		}
 		case GGUF_METADATA_VALUE_TYPE_UINT32, GGUF_METADATA_VALUE_TYPE_INT32 -> {
 			int v = readInt32(ch, pos);
 			yield v;
 		}
 		case GGUF_METADATA_VALUE_TYPE_FLOAT32 -> {
-			ByteBuffer b = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN);
-			ch.read(b, pos[0]);
-			pos[0] += 4;
-			b.flip();
-			yield b.getFloat();
+			yield Float.intBitsToFloat(readInt32(ch, pos));
 		}
 		case GGUF_METADATA_VALUE_TYPE_BOOL -> {
-			ByteBuffer b = ByteBuffer.allocate(1);
-			ch.read(b, pos[0]);
+			byte v = readExactly(ch, pos[0], 1).get();
 			pos[0]++;
-			b.flip();
-			yield b.get() != 0;
+			yield v != 0;
 		}
 		case GGUF_METADATA_VALUE_TYPE_STRING -> readString(ch, pos);
 		case GGUF_METADATA_VALUE_TYPE_UINT64, GGUF_METADATA_VALUE_TYPE_INT64 -> readUInt64(ch, pos);
 		case GGUF_METADATA_VALUE_TYPE_FLOAT64 -> {
-			ByteBuffer b = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN);
-			ch.read(b, pos[0]);
-			pos[0] += 8;
-			b.flip();
-			yield b.getDouble();
+			yield Double.longBitsToDouble(readUInt64(ch, pos));
 		}
 		case GGUF_METADATA_VALUE_TYPE_ARRAY -> readArray(ch, pos);
 		default -> throw new IOException("Unknown metadata type: " + vtype);
 		};
 	}
 
+	/** The fewest bytes one metadata value of this type takes in the file. */
+	private static int minBytes(int vtype) {
+		return switch (vtype) {
+		case GGUF_METADATA_VALUE_TYPE_UINT16, GGUF_METADATA_VALUE_TYPE_INT16 -> 2;
+		case GGUF_METADATA_VALUE_TYPE_UINT32, GGUF_METADATA_VALUE_TYPE_INT32, GGUF_METADATA_VALUE_TYPE_FLOAT32 -> 4;
+		case GGUF_METADATA_VALUE_TYPE_STRING, GGUF_METADATA_VALUE_TYPE_UINT64, GGUF_METADATA_VALUE_TYPE_INT64,
+				GGUF_METADATA_VALUE_TYPE_FLOAT64 -> 8;
+		case GGUF_METADATA_VALUE_TYPE_ARRAY -> 12;
+		default -> 1;
+		};
+	}
+
 	private static Object[] readArray(FileChannel ch, long[] pos) throws IOException {
 		int elemType = readInt32(ch, pos);
 		long count = readUInt64(ch, pos);
+		requireRoom(ch, pos[0], count, minBytes(elemType), "array elements");
 		Object[] arr = new Object[(int) count];
 		for (int i = 0; i < count; i++)
 			arr[i] = readMetadataValue(ch, pos, elemType);

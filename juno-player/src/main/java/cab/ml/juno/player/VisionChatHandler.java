@@ -34,6 +34,7 @@ import cab.ml.juno.coordinator.LogitBiasField;
 import cab.ml.juno.coordinator.RequestPriority;
 import cab.ml.juno.coordinator.RequestScheduler;
 import cab.ml.juno.coordinator.SamplingFieldOptions;
+import cab.ml.juno.coordinator.SseWriter;
 import cab.ml.juno.coordinator.TokenConsumer;
 import cab.ml.juno.registry.ModelIdResolver;
 import cab.ml.juno.registry.ModelRegistry;
@@ -144,7 +145,7 @@ public final class VisionChatHandler {
     }
 
     /** Handle POST /v1/vision/chat/stream — SSE streaming. */
-    public void handleStreaming(Context ctx) {
+    public void handleStreaming(Context ctx) throws IOException {
         VisionChatRequest req = parseRequest(ctx);
         if (req == null) return;
 
@@ -156,19 +157,21 @@ public final class VisionChatHandler {
         SamplingParams sampling = buildSamplingOrError(ctx, req, modelId);
         if (sampling == null) return;
 
-        ctx.res().setContentType("text/event-stream");
-        ctx.res().setCharacterEncoding("UTF-8");
-        ctx.res().setHeader("Cache-Control", "no-cache");
-        ctx.res().setHeader("X-Accel-Buffering", "no");
+        SseWriter sse = SseWriter.open(ctx);
+        TokenConsumer consumer = new TokenConsumer() {
+            @Override
+            public void onToken(String piece, int tokenId, int pos) {
+                sse.emit(piece != null ? piece : "");
+            }
 
-        StringBuilder buf = new StringBuilder();
-        TokenConsumer consumer = (piece, tokenId, pos) -> {
-            buf.append(piece != null ? piece : "");
-            writeChunk(ctx, piece != null ? piece : "");
+            @Override
+            public boolean cancelled() {
+                return sse.disconnected();
+            }
         };
 
         runInference(ctx, req, sampling, imageBytes, modelId, consumer);
-        writeChunk(ctx, "[DONE]");
+        sse.emit("[DONE]");
     }
 
     // ── Core inference ────────────────────────────────────────────────────
@@ -377,16 +380,8 @@ public final class VisionChatHandler {
             case EOS_TOKEN, STOP_TOKEN -> "stop";
             case MAX_TOKENS            -> "length";
             case ERROR                 -> "error";
+            case CANCELLED             -> "cancelled";
         };
-    }
-
-    private static void writeChunk(Context ctx, String text) {
-        try {
-            ctx.res().getWriter().write("data: " + text + "\n\n");
-            ctx.res().getWriter().flush();
-        } catch (IOException e) {
-            log.fine("SSE write failed: " + e.getMessage());
-        }
     }
 
     private static void error(Context ctx, int status, String code, String message) {
