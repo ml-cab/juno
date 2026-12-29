@@ -40,7 +40,7 @@ class CpuGemmProfilePollutionTest {
 	@Test
 	void batchedMatmulAllocatesNothingAfterAnotherShapeRan() throws IOException, InterruptedException {
 		List<String> cmd = List.of(ProcessHandle.current().info().command().orElse("java"), "--add-modules",
-				"jdk.incubator.vector", "-Xmx2g", "-cp", System.getProperty("java.class.path"),
+				"jdk.incubator.vector", "-Xmx2g", "-Djuno.cpu.nativeKernels=off", "-cp", System.getProperty("java.class.path"),
 				CpuGemmProfilePollutionMain.class.getName());
 		Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
 		p.getOutputStream().close();

@@ -39,7 +39,8 @@ class CpuIntegerWidthParityTest {
 	@Test
 	void widthParityChecksPassInAChildJvm() throws IOException, InterruptedException {
 		List<String> cmd = List.of(ProcessHandle.current().info().command().orElse("java"), "--add-modules",
-				"jdk.incubator.vector", "-cp", System.getProperty("java.class.path"), ChildJvmChecks.class.getName(),
+				"jdk.incubator.vector", "-Djuno.cpu.nativeKernels=off",
+				"-cp", System.getProperty("java.class.path"), ChildJvmChecks.class.getName(),
 				CpuIntegerWidthParityChecks.class.getName());
 		Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
 		p.getOutputStream().close();

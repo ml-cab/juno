@@ -109,15 +109,17 @@ final class CpuIntegerKernels256 {
 				int sh = g * 16;
 				float fLo = xd[ab] * d * (float) ((int) (sc >>> sh) & 0xFF);
 				float fHi = xd[ab + 1] * d * (float) ((int) (sc >>> (sh + 8)) & 0xFF);
-				accV = accV.add(((FloatVector) sLo.convertShape(VectorOperators.I2F, F, 0)).mul(fLo))
-						.add(((FloatVector) sHi.convertShape(VectorOperators.I2F, F, 0)).mul(fHi));
+				// (accV + lo) + hi, with the carried accV only an argument (CpuKernelVectorEscapeTest)
+				accV = ((FloatVector) sHi.convertShape(VectorOperators.I2F, F, 0)).mul(fHi)
+						.add(((FloatVector) sLo.convertShape(VectorOperators.I2F, F, 0)).mul(fLo).add(accV));
 				minAcc += xd[ab] * ((int) (mn >>> sh) & 0xFF) * xs[ab]
 						+ xd[ab + 1] * ((int) (mn >>> (sh + 8)) & 0xFF) * xs[ab + 1];
 			}
 			minTot += dmin * minAcc;
 		}
-		return ((accV.lane(0) + accV.lane(1)) + (accV.lane(2) + accV.lane(3)))
-				+ ((accV.lane(4) + accV.lane(5)) + (accV.lane(6) + accV.lane(7))) - minTot;
+		FloatVector t = FloatVector.zero(F).add(accV);
+		return ((t.lane(0) + t.lane(1)) + (t.lane(2) + t.lane(3)))
+				+ ((t.lane(4) + t.lane(5)) + (t.lane(6) + t.lane(7))) - minTot;
 	}
 
 	// ── Q5_K ────────────────────────────────────────────────────────────────

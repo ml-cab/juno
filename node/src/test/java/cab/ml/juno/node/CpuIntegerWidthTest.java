@@ -22,19 +22,18 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Selection of the CPU integer kernels' lane width ({@link CpuIntegerWidth}):
- * 128 bits by default on every host, since the 256-bit kernels are not yet
- * measured on a host with 256-bit integer instructions, and a forced width
- * through {@code -Djuno.cpu.integerWidth}.
+ * the widest the host supports by default, 128 bits where it has no 256-bit
+ * integer instructions, and a forced width through {@code -Djuno.cpu.integerWidth}.
  */
 class CpuIntegerWidthTest {
 
 	@Test
-	void autoStaysAt128OnEveryHostUntilTheWideKernelsAreMeasured() {
+	void autoTakesTheWidestTheHostSupportsAndFallsBackTo128() {
 		for (int preferred : new int[] { 64, 128, 256, 512 }) {
-			assertThat(CpuIntegerWidth.select(null, preferred)).as("unset, preferred %d", preferred).isEqualTo(128);
-			assertThat(CpuIntegerWidth.select("auto", preferred)).as("auto, preferred %d", preferred).isEqualTo(128);
-			assertThat(CpuIntegerWidth.select(" AUTO ", preferred)).isEqualTo(128);
-			assertThat(CpuIntegerWidth.select("", preferred)).isEqualTo(128);
+			int expected = preferred >= 256 ? 256 : 128;
+			for (String setting : new String[] { null, "auto", " AUTO ", "" })
+				assertThat(CpuIntegerWidth.select(setting, preferred)).as("setting '%s', preferred %d", setting, preferred)
+						.isEqualTo(expected);
 		}
 	}
 
@@ -61,7 +60,8 @@ class CpuIntegerWidthTest {
 				.isEqualTo(CpuIntegerWidth.select(System.getProperty(CpuIntegerWidth.PROPERTY), CpuIntegerWidth.preferredBits()));
 		assertThat(CpuIntegerWidth.WIDE).isEqualTo(CpuIntegerWidth.BITS == 256);
 		if (System.getProperty(CpuIntegerWidth.PROPERTY) == null)
-			assertThat(CpuIntegerWidth.BITS).as("the default is 128 bits on every host").isEqualTo(128);
+			assertThat(CpuIntegerWidth.BITS).as("the default follows the host")
+					.isEqualTo(CpuIntegerWidth.preferredBits() >= 256 ? 256 : 128);
 	}
 
 	@Test

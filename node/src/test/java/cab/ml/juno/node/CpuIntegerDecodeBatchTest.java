@@ -97,7 +97,7 @@ class CpuIntegerDecodeBatchTest {
 			CpuIntegerDecodeBatch.matmulInto(w, X, Y, 13, 29, 512, CpuIntegerWidth.WIDE);
 			for (int b = 0; b < 6; b++) {
 				float[] single = new float[16];
-				CpuIntegerKernels.matVecInto(w, X[b], 13, 29, single, 512);
+				CpuIntegerKernels.matVecInto(w, X[b], 13, 29, single, 512, CpuIntegerWidth.WIDE);
 				for (int r = 0; r < 16; r++)
 					assertThat(Float.floatToRawIntBits(Y[b][r])).as("type %d b %d row %d", type, b, r + 13)
 							.isEqualTo(Float.floatToRawIntBits(single[r]));
@@ -119,7 +119,7 @@ class CpuIntegerDecodeBatchTest {
 		CpuIntegerDecodeBatch.matmulInto(narrow, X, Y, 0, 24, 512, CpuIntegerWidth.WIDE);
 		for (int b = 0; b < 3; b++) {
 			float[] single = new float[24];
-			CpuIntegerKernels.matVecInto(narrow, X[b], 0, 24, single, 512);
+			CpuIntegerKernels.matVecInto(narrow, X[b], 0, 24, single, 512, CpuIntegerWidth.WIDE);
 			for (int r = 0; r < 24; r++)
 				assertThat(Float.floatToRawIntBits(Y[b][r])).isEqualTo(Float.floatToRawIntBits(single[r]));
 		}
@@ -135,7 +135,7 @@ class CpuIntegerDecodeBatchTest {
 			Xs[k] = activations(1 + k % 5, 1024, rnd);
 			want[k] = new float[Xs[k].length][64];
 			for (int b = 0; b < Xs[k].length; b++)
-				CpuIntegerKernels.matVecInto(w, Xs[k][b], 0, 64, want[k][b], 1024);
+				CpuIntegerKernels.matVecInto(w, Xs[k][b], 0, 64, want[k][b], 1024, CpuIntegerWidth.WIDE);
 		}
 		float[][][] got = new float[8][][];
 		IntStream.range(0, 8).parallel().forEach(k -> {

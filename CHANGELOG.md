@@ -1,5 +1,40 @@
 ## Status 
 
+**Session 184** - Native CPU kernels on Linux x86-64: VNNI byte dot products, AVX2 below them, the Java kernels as fallback
+
+- Matmuls over Q4_K, Q5_K, Q6_K and Q8_0 weights run a native library carried in the jar, for generation, decode batches and
+  prefill. Juno checks the CPU once at startup: AVX-VNNI, else AVX2 with FMA and F16C, else the Java integer kernels. Nothing
+  is installed or compiled by the user; Windows, macOS and ARM run the Java kernels (chapter 13.7).
+- `-Djuno.cpu.nativeKernels=auto|off|avx2|vnni` chooses; a level the host cannot run stops with an error naming the property. A
+  forced `-Djuno.cpu.integerWidth` selects the Java kernels. The startup line names the level, or why there is none.
+- A row's result is the same bits in every batch, as a single request and in prefill. Against the Java kernels results differ by
+  float rounding, so a greedy reply can differ from the previous version's.
+- An embedding application should pass `--enable-native-access=ALL-UNNAMED` (chapter 1.3).
+- The sources and their build script are in `node/src/main/native`; the built library is committed, as the PTX kernels are.
+- Tests: `CpuNativeKernelsTest` covers the choice and its refusals, agreement with the Java kernels at each level and format, the
+  largest products, bits that do not depend on batch, row range or weight memory, NaN, bounds, and the entry points.
+
+---
+
+**Session 183** - The CPU integer kernels run at the CPU's own width: 256-bit by default on AVX2 and wider
+
+- Juno checks the CPU once at startup and runs the widest integer kernels it supports: 256-bit lanes where the CPU has 256-bit
+  integer instructions, 128-bit lanes on any other, the float-activation kernels in a JVM without `jdk.incubator.vector`.
+  Generation and prefill use the same width. `-Djuno.cpu.integerWidth=128` or `256` forces it; the startup line names the
+  width. 128-bit was the default on every CPU before (chapters 3.2, 13.7).
+- The 256-bit prefill kernel is reworked: it widened and scaled its sums as often per weight as the 128-bit kernel, on vectors
+  twice as wide, and was the slower of the two on CPUs with efficiency cores. Each vector now holds two groups of weights.
+- Corrected: in some JVMs the 256-bit prefill kernel allocated on every call. Its methods are now small enough for the JIT compiler
+  to keep every vector in a register.
+- Corrected: in some JVMs the 256-bit Q4_K generation kernel allocated on every token, which cut generation to about a third of its
+  speed. The generation kernels of both widths no longer call a method on a vector carried around a loop; results are unchanged.
+- A prompt of a few tokens prefills more slowly at 256 bits than at 128 (chapters 13.7, 13.9).
+- On a CPU with AVX2 or wider a greedy reply can differ from the previous version's: the wider kernels add in another order.
+- Tests: `CpuIntegerWidthTest` covers the choice; `CpuKernelVectorEscapeTest` measures allocation at each width in a JVM of its
+  own and holds the prefill and generation kernels to the rule for vectors carried around a loop.
+
+---
+
 **Session 182** - Every streamed chat reply opens with the assistant role and the AI disclosure, also for a repeated prompt
 
 - Corrected: on the static schedule, a streamed `/v1/chat/completions` reply lost its first chunk when the whole prompt

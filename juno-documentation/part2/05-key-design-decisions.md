@@ -63,9 +63,10 @@ every request in a decode batch is computed with exactly the arithmetic it gets 
 greedy reply does not depend on what else the server is serving. See
 [Schedules and batching](#ch-13-1).
 
-**CPU kernels on the Vector API.** CPU matmuls over Q4_K, Q5_K, Q6_K and Q8_0 weights quantize
+**CPU kernels on 8-bit activations.** CPU matmuls over Q4_K, Q5_K, Q6_K and Q8_0 weights quantize
 the activation to 8 bits once per matmul and run integer dot products on `jdk.incubator.vector`
-lanes, on one persistent pool of `--threads` workers. Without the incubator module the
+lanes, on one persistent pool of `--threads` workers. On Linux x86-64 with AVX2 a native library
+in the jar runs the same scheme ([CPU tuning](#ch-13-7)). Without the incubator module the
 float-activation kernels run instead, with the same results. See [CPU tuning](#ch-13-7).
 
 **AWS infrastructure fully scripted.** `juno-deploy.sh` is the unified cluster lifecycle script.
