@@ -1,5 +1,16 @@
 ## Status 
 
+**Session 183** - The AWS chapter covers credentials, the GPU quota, root volume sizes and the validation kit on one instance
+
+- Chapter 6.2: what `launcher.sh` sets and which IAM rights its keys need; GPU types count against quota
+  `L-DB2E81BA` (G and VT instances) in vCPUs, CPU types against `L-1216C47A`; each instance gets a 30 GB gp3 root
+  volume on a CPU type and 50 GB on a GPU type, never less than the golden AMI's snapshot.
+- New section "Validation kit on one instance": `test-kit.sh` starts one EC2 instance, runs `juno-kit.sh` there with a
+  live console, copies the results zip back and terminates the instance, also on Ctrl+C or failure.
+- Corrected: the quota examples requested the standard-instance quota for GPU nodes.
+
+---
+
 **Session 182** - Every streamed chat reply opens with the assistant role and the AI disclosure, also for a repeated prompt
 
 - Corrected: on the static schedule, a streamed `/v1/chat/completions` reply lost its first chunk when the whole prompt

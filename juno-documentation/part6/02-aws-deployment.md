@@ -26,6 +26,11 @@ stateDiagram-v2
 ./launcher.sh juno-deploy.sh scan-regions
 ```
 
+`launcher.sh` sets the AWS credentials and the region (default `eu-north-1`) for the script it
+runs and prints the identity it runs as. Use the access keys of an IAM user limited to what these
+scripts call: EC2 instances, key pairs, security groups, images and tags, and read access to
+Service Quotas. Keep the keys out of version control.
+
 ## Setup options
 
 | Option | Default | Description |
@@ -38,6 +43,10 @@ stateDiagram-v2
 | `--dtype FLOAT32\|FLOAT16` | `FLOAT16` | Activation wire format |
 | `--jfr DURATION` | (none) | JFR on all JVMs, for example `5m` |
 | `--lora-play PATH` | (none) | Local path to a `.lora` file. Must be absolute or relative to the working directory; resolved via `realpath`. The file is copied via SCP to every node after bootstrap. |
+
+Each instance gets a gp3 root volume of 30 GB on a CPU type and 50 GB on a GPU type (the CUDA and ROCm
+toolkits), the sizes `make-ami.sh` bakes the golden AMI with; a launch never uses less than the AMI's own
+snapshot.
 
 ## AWS hardware quotas
 
@@ -55,16 +64,23 @@ and Cost Management console, "Upgrade plan"); remaining free-plan credits still 
 bill. GPU instances are billed per hour while running: `stop` the cluster between runs and
 `teardown` when done.
 
-For Nvidia hardware `g4dn.xlarge`:
+Both GPU families count against one per-region quota, `L-DB2E81BA` (Running On-Demand G and VT
+instances), in vCPUs: a `g4dn.xlarge` node has 4, a `g4ad.2xlarge` node 8. Request at least the
+node count times that figure; `setup` checks this quota before it launches GPU instances. CPU
+instance types such as `m7i-flex.large` count against the standard-instance quota `L-1216C47A`
+instead. Quota requests need an administrator of the account; the deploy scripts only read the
+quota.
+
+For three NVIDIA `g4dn.xlarge` nodes (12 vCPUs):
 
 ```
 aws service-quotas request-service-quota-increase   --service-code ec2   --quota-code L-DB2E81BA   --desired-value 12   --region eu-north-1
 ```
 
-For Radeon hardware `g4ad.2xlarge`:
+For three AMD Radeon `g4ad.2xlarge` nodes (24 vCPUs):
 
 ```
-aws service-quotas request-service-quota-increase   --service-code ec2   --quota-code L-1216C47A   --desired-value 60   --region eu-north-1
+aws service-quotas request-service-quota-increase   --service-code ec2   --quota-code L-DB2E81BA   --desired-value 24   --region eu-north-1
 ```
 
 The response looks like:
@@ -75,13 +91,13 @@ The response looks like:
         "Id": "1234567890abcdefghijklmnopqrstuvwxyz0987",
         "ServiceCode": "ec2",
         "ServiceName": "Amazon Elastic Compute Cloud (Amazon EC2)",
-        "QuotaCode": "L-1216C47A",
-        "QuotaName": "Running On-Demand Standard (A, C, D, H, I, M, R, T, Z) instances",
-        "DesiredValue": 60.0,
+        "QuotaCode": "L-DB2E81BA",
+        "QuotaName": "Running On-Demand G and VT instances",
+        "DesiredValue": 12.0,
         "Status": "PENDING",
         "Created": "2026-06-04T22:17:29.313000+03:00",
-        "Requester": "{\"accountId\":\"123456789098\",\"callerArn\":\"arn:aws:iam::123456789098:user/ml.cab.admin\"}",
-        "QuotaArn": "arn:aws:servicequotas:eu-north-1:123456789098:ec2/L-1216C47A",
+        "Requester": "{\"accountId\":\"123456789098\",\"callerArn\":\"arn:aws:iam::123456789098:user/admin\"}",
+        "QuotaArn": "arn:aws:servicequotas:eu-north-1:123456789098:ec2/L-DB2E81BA",
         "GlobalQuota": false,
         "Unit": "None",
         "QuotaRequestedAtLevel": "ACCOUNT"
@@ -90,15 +106,10 @@ The response looks like:
 
 ```
 
-To verify Nvidia Quotas later:
+To follow the request later:
 
 ```
 aws service-quotas list-requested-service-quota-change-history --service-code ec2 --region eu-north-1 --query "RequestedQuotas[?QuotaCode=='L-DB2E81BA'].[Status,DesiredValue,Created]" --output table
-```
-
-Or verify Radeon Quotas please do:
-```
-aws service-quotas list-requested-service-quota-change-history --service-code ec2 --region eu-north-1 --query "RequestedQuotas[?QuotaCode=='L-1216C47A'].[Status,DesiredValue,Created]" --output table
 ```
 
 outputs:
@@ -172,6 +183,35 @@ INFO: Detected architecture: llama  backend=CpuMatVec  file=...  lora=44 adapter
 ./launcher.sh juno-deploy.sh setup --jfr 2m ...
 # Ctrl+C -> recordings collected from all nodes -> metrics printed -> instances stopped
 ```
+
+## Validation kit on one instance
+
+`test-kit.sh`, beside `juno-deploy.sh`, runs the hardware validation kit ([Chapter 8.3](#ch-8-3)) on one
+EC2 instance and brings its results zip back:
+
+```bash
+./launcher.sh test-kit.sh --git release-0.1.3
+./launcher.sh test-kit.sh --instance-type g4dn.xlarge --suite gpu --kit-args "--budget 45m"
+```
+
+It starts one instance from the same golden AMI as `juno-deploy.sh`, clones `juno` and `juno-test-kit`
+side by side at the `--git` branch or tag, runs `./juno-kit.sh --suite <suite> --yes` there, copies the zip
+into `juno-kit-results/` of the local kit, then terminates the instance and its security group. Ctrl+C or
+a failure also terminates it; `--keep` leaves it running and prints the SSH command.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `--instance-type TYPE` | `m7i-flex.large` | EC2 instance type; a GPU type also runs the GPU probes |
+| `--git REF` | `main` | Branch or tag of both repositories |
+| `--suite NAME` | `quick` | `quick`, `cpu`, `gpu` or `all` |
+| `--kit-args "ARGS"` | (none) | Further `juno-kit.sh` options |
+| `--out DIR` | `juno-kit-results/` | Local folder for the zip |
+| `--volume GB` | the golden AMI's | Root volume size; never less than the AMI's snapshot |
+| `--region REGION` | `eu-north-1` | AWS region |
+| `--keep` | off | Leave the instance running |
+
+`m7i-flex.large` has 8 GiB of memory: the `quick` probe that needs 10 GiB is listed as not runnable, and the
+rest run. The run on the instance is detached, so a dropped connection does not stop it.
 
 ## See also
 
