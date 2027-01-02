@@ -27,6 +27,11 @@ record CancellableConsumer(TokenConsumer consumer, Future<?> future) implements 
 	}
 
 	@Override
+	public void onReasoning(String piece, int tokenId, int position) {
+		consumer.onReasoning(piece, tokenId, position);
+	}
+
+	@Override
 	public void onPrefillStart(int promptTokens) {
 		consumer.onPrefillStart(promptTokens);
 	}

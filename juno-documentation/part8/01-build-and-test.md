@@ -52,6 +52,7 @@ across settings are probes of the hardware validation kit ([Chapter 8.3](#ch-8-3
 | `gpu.residency.tinyllama` | The device-resident decode region against `--gpu-residency off`: greedy output, notices, device memory |
 | `gpu.weight-budget.*` | The device memory announced before a weight upload against the memory held, and the notice for a format expanded to FP16 |
 | `grammar.tinyllama`, `tools.qwen2.5-3b` | Constrained decoding and tool calling, and their refusals |
+| `reasoning.r1-distill-qwen-7b` | A model that reasons first (DeepSeek-R1-Distill-Qwen-7B): `reasoning_content` apart from `content`, blocking and streamed; JSON mode after the reasoning; tools refused |
 | `context-policy.*` | Context shift opt-in, the decode-time shift and the limit error |
 | `cpu.hot-path.*`, `gpu.packed-kquant.*` | The CPU integer kernels and the packed GPU matmul (K-quant, Q4_0 and IQ4_NL files) |
 

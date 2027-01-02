@@ -175,8 +175,8 @@ final class ContextShiftCheck {
 					"both schedules must shift at least once (" + detail + ")");
 			ModelLiveChecks.check(staticPipe.maxPosition.get() < LIMIT && contPipe.maxPosition.get() < LIMIT,
 					"no position may reach the limit of " + LIMIT + " (" + detail + ")");
-			ModelLiveChecks.check(!ModelLiveChecks.cleanText(stat.text()).isEmpty()
-					&& !ModelLiveChecks.cleanText(cont.text()).isEmpty(), "both responses must be non-empty (" + detail
+			ModelLiveChecks.check(!ModelLiveChecks.cleanText(ModelLiveChecks.reply(stat)).isEmpty()
+					&& !ModelLiveChecks.cleanText(ModelLiveChecks.reply(cont)).isEmpty(), "both responses must be non-empty (" + detail
 							+ ")");
 			return detail;
 		} finally {

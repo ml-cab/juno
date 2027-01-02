@@ -29,12 +29,15 @@ public final class ChatModelType {
 	 * case-insensitively; unknown paths return "chatml".
 	 *
 	 * @param path path to the GGUF file (may be null)
-	 * @return "tinyllama", "llama3", "mistral", "gemma", "phi3", or "chatml"
+	 * @return "deepseek-r1", "tinyllama", "llama3", "mistral", "gemma", "phi3", "qwen3", or "chatml"
 	 */
 	public static String fromPath(String path) {
 		if (path == null)
 			return "chatml";
 		String lower = path.toLowerCase();
+		// before qwen and llama: the R1 distills are named after the base model they were distilled into
+		if (lower.contains("deepseek-r1") || lower.contains("r1-distill"))
+			return "deepseek-r1";
 		if (lower.contains("tinyllama") || lower.contains("zephyr"))
 			return "tinyllama";
 		if (lower.contains("llama-3") || lower.contains("llama3"))

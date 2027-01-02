@@ -32,6 +32,14 @@ refused naming the model; the REST server answers `/v1/embeddings` and refuses c
 Every prompt is formatted with the model's own chat template, chosen as `./juno local` chooses it (see
 [Chapter 3.9](#ch-3-9)). Check 1 samples with a fixed seed, so a rerun on the same machine gives the same reply.
 
+Check 5 asks for at least 21 prompt tokens for a fixed three-message conversation, so it fails when the history
+is dropped. A compact chat format renders the same conversation in fewer tokens: the DeepSeek-R1 format takes
+20. Set the bar with `--multi-turn-min-prompt-tokens`:
+
+```bash
+./juno test --model-path DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf --multi-turn-min-prompt-tokens 20
+```
+
 The checks run on the GPU when one is present and on the CPU otherwise. Checks 9, 10 and 12 print the
 backend they ran on (`backend=cuda`, `backend=rocm` or `backend=cpu`). Check 9 repeats its comparison with
 a 2048-token prompt on CUDA only; elsewhere its line ends with `2048-token leg runs on CUDA only`.

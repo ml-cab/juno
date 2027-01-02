@@ -1286,6 +1286,7 @@ cmd_test() {
   local model="${MODEL_PATH:-}"
   local heap="${HEAP:-}"   # empty = derive from the model file, see resolve_heap
   local ptype="${PTYPE:-all}"
+  local multi_turn_min=""
   local jfr_duration=""
 
   while [[ $# -gt 0 ]]; do
@@ -1293,6 +1294,7 @@ cmd_test() {
       --model-path)       model="$2";        shift 2 ;;
       --heap)             heap="$2";         shift 2 ;;
       --pType | --ptype)  ptype="$2";        shift 2 ;;
+      --multi-turn-min-prompt-tokens) multi_turn_min="$2"; shift 2 ;;
       --jfr)              jfr_duration="$2"; shift 2 ;;
       --help)
         echo ""
@@ -1306,7 +1308,8 @@ cmd_test() {
         echo "    2. no raw SentencePiece ▁ markers in output"
         echo "    3. question response is non-empty"
         echo "    4. greedy sampling is deterministic (temperature=0)"
-        echo "    5. multi-turn conversation accumulates context (>20 prompt tokens)"
+        echo "    5. multi-turn conversation accumulates context (at least 21 prompt tokens;"
+        echo "       --multi-turn-min-prompt-tokens changes the bar)"
         echo "    6. FLOAT16 pipeline produces non-empty output"
         echo "    Tensor-parallel (tests 7-8):"
         echo "    7. tensor-parallel generation via AllReduce (3-node cluster)"
@@ -1323,6 +1326,11 @@ cmd_test() {
         echo "  Parallelism:"
         echo "    --pType pipeline|tensor|all  filter which cluster tests to run"
         echo "                                 (default: all — runs both suites)"
+        echo ""
+        echo "  Checks:"
+        echo "    --multi-turn-min-prompt-tokens N  fewest prompt tokens check 5 accepts"
+        echo "                                      (default 21; a compact chat format such as"
+        echo "                                      DeepSeek-R1's takes 20)"
         echo ""
         echo "  JVM:"
         echo "    --heap SIZE        e.g. 4g 8g 16g  (default: derived from model size)"
@@ -1370,6 +1378,7 @@ cmd_test() {
     "${JVM_BASE[@]}" \
     -Xms512m "-Xmx${heap}" \
     "-DpType=${ptype}" \
+    ${multi_turn_min:+"-Djuno.live.multiTurnMinPromptTokens=${multi_turn_min}"} \
     "-Djuno.node.heap=${heap}" \
     ${jfr_flag:+"$jfr_flag"} \
     -cp "$LIVE_JAR" cab.ml.juno.master.ModelLiveRunner \

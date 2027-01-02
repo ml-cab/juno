@@ -116,7 +116,7 @@ final class SharedPrefixCheck {
 				GenerationResult a = off.replies().get(i), b = on.replies().get(i);
 				ModelLiveChecks.check(b.tokenIds().equals(a.tokenIds()), label + ": reply " + (i + 1) + " with sharing \""
 						+ b.text() + "\", without \"" + a.text() + "\" (" + detail + ")");
-				ModelLiveChecks.check(!ModelLiveChecks.cleanText(b.text()).isEmpty(),
+				ModelLiveChecks.check(!ModelLiveChecks.cleanText(ModelLiveChecks.reply(b)).isEmpty(),
 						label + ": reply " + (i + 1) + " is empty (" + detail + ")");
 			}
 			return detail + ", replies equal";

@@ -59,7 +59,13 @@ public final class SseTokenConsumer implements TokenConsumer {
 
 	@Override
 	public void onToken(String piece, int tokenId, int position) {
-		emitter.emit(buildEvent(piece, tokenId, false, null));
+		emitter.emit(buildEvent(piece, tokenId, false, null, false));
+	}
+
+	/** A piece of the reply's reasoning: the same event, marked {@code "reasoning":true}. */
+	@Override
+	public void onReasoning(String piece, int tokenId, int position) {
+		emitter.emit(buildEvent(piece, tokenId, false, null, true));
 	}
 
 	@Override
@@ -74,12 +80,12 @@ public final class SseTokenConsumer implements TokenConsumer {
 	 * @param finishReason "stop", "length", or "error"
 	 */
 	public void sendComplete(String finishReason) {
-		emitter.emit(buildEvent("", 0, true, finishReason));
+		emitter.emit(buildEvent("", 0, true, finishReason, false));
 	}
 
 	// ── JSON serialization — no external deps ─────────────────────────────────
 
-	private String buildEvent(String token, int tokenId, boolean isComplete, String finishReason) {
+	private String buildEvent(String token, int tokenId, boolean isComplete, String finishReason, boolean reasoning) {
 		StringBuilder sb = new StringBuilder(128);
 		sb.append("{");
 		appendString(sb, "requestId", requestId);
@@ -89,6 +95,10 @@ public final class SseTokenConsumer implements TokenConsumer {
 		appendInt(sb, "tokenId", tokenId);
 		sb.append(",");
 		appendBool(sb, "isComplete", isComplete);
+		if (reasoning) {
+			sb.append(",");
+			appendBool(sb, "reasoning", true);
+		}
 		if (finishReason != null) {
 			sb.append(",");
 			appendString(sb, "finishReason", finishReason);

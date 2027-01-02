@@ -136,6 +136,12 @@ say; the REPL prints a warning for each. See [Chapter 4.3](#ch-4-3).
 | `--output PATH` | `<model>-merged.gguf` | Output file (always plain GGUF). An output that names the model file or the checkpoint, however it is spelled, is refused |
 | `--heap SIZE` | derived | JVM heap, sized from the model file when not given |
 
+## `test`-specific flags
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--multi-turn-min-prompt-tokens N` | `21` | Fewest prompt tokens check 5 (multi-turn context) accepts for its three-message conversation. A compact chat format renders it in fewer: DeepSeek-R1-Distill files take 20. See [Chapter 3.7](#ch-3-7) |
+
 ## `quantize`-specific flags
 
 | Flag | Default | Description |
@@ -183,6 +189,7 @@ Passed as `-Dname=value` (through `JUNO_JVM_OPTS` with the launchers):
 | `juno.kv.reclaimPeriodMs=MS` | Idle KV page reclaim period under `continuous` (default one minute; `0` turns reclaim off) |
 | `juno.jfr.settings=PATH` | Same as `JUNO_JFR_SETTINGS` for a bare `java -jar` run |
 | `juno.models.dir=PATH` | Same as `JUNO_MODELS_DIR`, and read before it |
+| `juno.live.multiTurnMinPromptTokens=N` | Same as `./juno test --multi-turn-min-prompt-tokens` for `ModelLiveRunner` and `ModelLiveRunnerIT` (`mvn verify -Pintegration -Djuno.live.multiTurnMinPromptTokens=20`) |
 | `node.bind=ADDRESS` | Interface a standalone node listens on (default: every interface) |
 
 `juno.simd.pool.size` is no longer read; a run that sets it stops with an error naming

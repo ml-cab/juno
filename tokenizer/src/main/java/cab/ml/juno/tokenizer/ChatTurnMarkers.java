@@ -46,13 +46,13 @@ package cab.ml.juno.tokenizer;
  */
 public final class ChatTurnMarkers {
 
-	/** Turn-end markers: LLaMA/Mistral/TinyLlama, GPT-2 style, Phi-3, LLaMA 3, Gemma, ChatML/Qwen. */
+	/** Turn-end markers: LLaMA/Mistral/TinyLlama, GPT-2 style, Phi-3, LLaMA 3, Gemma, ChatML/Qwen, DeepSeek-R1. */
 	public static final String[] TURN_END = { "</s>", "<|endoftext|>", "<|end|>", "<|eot_id|>", "<end_of_turn>",
-			"<|im_end|>" };
+			"<|im_end|>", DeepSeekR1ChatTemplate.EOS };
 
-	/** Turn-opening role headers: TinyLlama/Zephyr/Phi-3, ChatML/Qwen, LLaMA 3, Gemma. */
+	/** Turn-opening role headers: TinyLlama/Zephyr/Phi-3, ChatML/Qwen, LLaMA 3, Gemma, DeepSeek-R1. */
 	public static final String[] ROLE_OPEN = { "<|user|>", "<|assistant|>", "<|system|>", "<|im_start|>",
-			"<|start_header_id|>", "<start_of_turn>" };
+			"<|start_header_id|>", "<start_of_turn>", DeepSeekR1ChatTemplate.USER, DeepSeekR1ChatTemplate.ASSISTANT };
 
 	/** {@link #TURN_END} followed by {@link #ROLE_OPEN}, in one array to scan. */
 	public static final String[] ALL;

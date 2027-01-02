@@ -870,7 +870,7 @@ components:
           description: Request ID for tracing
         text:
           type: string
-          description: Complete generated text
+          description: The answer. A model that reasons (text between <think> and </think>) has that text in `reasoning`, never here
           example: Java is a high-level, object-oriented programming language...
         tokenCount:
           type: integer
@@ -896,6 +896,12 @@ components:
           type: integer
           description: Total inference latency in milliseconds
           example: 843
+        reasoning:
+          type: string
+          description: |
+            The reply's reasoning: the text a model writes between <think> and </think> (DeepSeek-R1, Qwen3),
+            without the tags. Present only when the reply reasoned. A grammar constrains `text` only.
+          example: The user asks for 2 + 2, which is 4.
 
     TokenEvent:
       type: object
@@ -913,6 +919,9 @@ components:
           type: integer
           description: Raw token ID from vocabulary
           example: 1917
+        reasoning:
+          type: boolean
+          description: True when this piece belongs to the reply's reasoning, not its answer; absent otherwise
         isComplete:
           type: boolean
           description: True on the final event — stream ends after this

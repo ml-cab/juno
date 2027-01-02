@@ -1,5 +1,25 @@
 ## Status 
 
+**Session 184** - DeepSeek-R1-Distill-Qwen models run, and their reasoning comes back apart from the answer
+
+- DeepSeek-R1-Distill-Qwen GGUF files load: the pre-tokenizer `deepseek-r1-qwen` is the Qwen2 split, and the
+  DeepSeek-R1 chat template is a named template, chosen from the file's pre-tokenizer or a model name with
+  `deepseek-r1` or `r1-distill`. It follows the file's template revision (with or without an opening `<think>`).
+- Text between `<think>` and `</think>` is returned as `reasoning_content` on the OpenAI surface (blocking and
+  streamed) and as `reasoning` on the native API (REST, SSE, gRPC), never in the answer; the console prints it
+  dimmed. A grammar or JSON mode constrains only the answer after `</think>`; a constrained prompt opens the
+  reasoning itself. Tools on the DeepSeek-R1 template are refused with HTTP 400.
+- Qwen2 and DeepSeek-R1 splits apply NFC normalization before splitting, as the published tokenizers declare;
+  ids change only for text not already in NFC.
+- Test mode: check 5's minimum prompt length is the option `--multi-turn-min-prompt-tokens` (default 21); the
+  reply checks count reasoning as reply text.
+- Corrected: the startup notice said the file's embedded chat template was in use when the named template was.
+- Tests: `BpePreTokenizerDeepSeekR1QwenTest`, `DeepSeekR1ChatTemplateTest`, `DeepSeekR1DistillLiveTest`,
+  `ReasoningChannelTest`, `GenerationLoopReasoningTest`, `OpenAiReasoningStreamTest`; new `ModelLiveRunnerTest`
+  and `ChatModelTypeTest` cases; token-id fixtures for the R1-Distill vocabulary.
+
+---
+
 **Session 183** - The AWS chapter covers credentials, the GPU quota, root volume sizes and the validation kit on one instance
 
 - Chapter 6.2: what `launcher.sh` sets and which IAM rights its keys need; GPU types count against quota

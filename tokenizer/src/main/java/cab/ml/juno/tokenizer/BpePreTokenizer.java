@@ -16,6 +16,7 @@
 
 package cab.ml.juno.tokenizer;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -74,11 +75,18 @@ final class BpePreTokenizer {
 	private static final String WORD = "[^\\r\\n\\p{L}\\p{N}]?\\p{L}+";
 
 	/**
-	 * Declared {@code qwen2}: one piece per digit. Files on disk: the Qwen2.5,
-	 * Qwen3 and Qwen3-Coder GGUFs.
+	 * Declared {@code qwen2}: one piece per digit, plain text in normal form C first (the published tokenizers of
+	 * Qwen2.5 and Qwen3 declare an {@code NFC} normalizer). Files on disk: the Qwen2.5, Qwen3 and Qwen3-Coder GGUFs.
 	 */
-	private static final BpePreTokenizer QWEN2 = new BpePreTokenizer("qwen2",
-			CONTRACTIONS + "|" + WORD + "|\\p{N}" + TAIL);
+	private static final String QWEN2_SPLIT = CONTRACTIONS + "|" + WORD + "|\\p{N}" + TAIL;
+	private static final BpePreTokenizer QWEN2 = new BpePreTokenizer("qwen2", QWEN2_SPLIT, false, true);
+
+	/**
+	 * Declared {@code deepseek-r1-qwen}: the DeepSeek-R1-Distill-Qwen files. Their published tokenizer has Qwen2.5's
+	 * vocabulary, merges, normalizer and split; only the added pieces differ, and those come from the file.
+	 */
+	private static final BpePreTokenizer DEEPSEEK_R1_QWEN = new BpePreTokenizer("deepseek-r1-qwen", QWEN2_SPLIT, false,
+			true);
 
 	/**
 	 * Declared {@code llama-bpe}: digits group up to three at a time. Files on
@@ -105,14 +113,20 @@ final class BpePreTokenizer {
 	private final String typeName;
 	private final Pattern pattern;
 	private final boolean cutsWhitespacePieces;
+	private final boolean nfc;
 
 	private BpePreTokenizer(String typeName, String regex) {
-		this(typeName, regex, false);
+		this(typeName, regex, false, false);
 	}
 
 	private BpePreTokenizer(String typeName, String regex, boolean cutsWhitespacePieces) {
+		this(typeName, regex, cutsWhitespacePieces, false);
+	}
+
+	private BpePreTokenizer(String typeName, String regex, boolean cutsWhitespacePieces, boolean nfc) {
 		this.typeName = typeName;
 		this.cutsWhitespacePieces = cutsWhitespacePieces;
+		this.nfc = nfc;
 		// UNICODE_CHARACTER_CLASS so that \s and \S cover non-ASCII whitespace,
 		// which is how the trained splits classify it.
 		this.pattern = Pattern.compile(regex, Pattern.UNICODE_CHARACTER_CLASS);
@@ -149,10 +163,11 @@ final class BpePreTokenizer {
 			return null;
 		return switch (declared) {
 		case "qwen2" -> QWEN2;
+		case "deepseek-r1-qwen" -> DEEPSEEK_R1_QWEN;
 		case "llama-bpe" -> LLAMA_BPE;
 		case "modern-bert" -> MODERN_BERT;
 		default -> throw new UnsupportedPreTokenizerException("Unsupported pre-tokenizer type '" + declaredType
-				+ "' in tokenizer.ggml.pre. Implemented: qwen2, llama-bpe, modern-bert; a file with no such key, or with "
+				+ "' in tokenizer.ggml.pre. Implemented: qwen2, deepseek-r1-qwen, llama-bpe, modern-bert; a file with no such key, or with "
 				+ "'default', keeps the whole-run merge. Each type cuts text into different pre-tokens before "
 				+ "the BPE merges run, so tokenizing this file under another type's split would feed the model "
 				+ "a token sequence it was not trained on.");
@@ -162,6 +177,15 @@ final class BpePreTokenizer {
 	/** The declared value this instance implements, or the split's own name when files do not declare it. */
 	String typeName() {
 		return typeName;
+	}
+
+	/**
+	 * Plain text as the published normalizer leaves it before the split: in Unicode normal form C for the types whose
+	 * published tokenizer declares {@code NFC}, unchanged for the others. Special pieces are cut out before this runs.
+	 */
+	String normalize(String text) {
+		return nfc && !Normalizer.isNormalized(text, Normalizer.Form.NFC) ? Normalizer.normalize(text, Normalizer.Form.NFC)
+				: text;
 	}
 
 	/** Whether the vocabulary's user-defined pieces made of spaces or tabs are cut out of a text before the split. */

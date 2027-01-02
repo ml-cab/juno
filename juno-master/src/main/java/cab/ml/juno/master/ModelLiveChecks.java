@@ -325,8 +325,8 @@ public final class ModelLiveChecks {
 		GenerationResult result = loop.generate(InferenceRequest.of(MODEL_ID, List.of(ChatMessage.user("hello")),
 				SamplingParams.defaults().withMaxTokens(20).withTemperature(0.7f).withSeed(HELLO_SEED),
 				RequestPriority.NORMAL), TokenConsumer.discard());
-		String text = cleanText(result.text());
-		check(!text.isEmpty(), "response is empty after template cleanup (raw: \"" + result.text() + "\")");
+		String text = cleanText(reply(result));
+		check(!text.isEmpty(), "response is empty after template cleanup (raw: \"" + reply(result) + "\")");
 		long matches = GREETING_WORDS.stream().filter(text.toLowerCase(Locale.ROOT)::contains).count();
 		check(matches >= 1, "response \"" + text + "\" contains no greeting word");
 		return "\"" + text + "\"";
@@ -342,8 +342,8 @@ public final class ModelLiveChecks {
 
 	private static String questionResponse(GenerationLoop loop) {
 		GenerationResult result = loop.generate(request("What is 2 plus 2?", 12), TokenConsumer.discard());
-		check(!result.text().strip().isEmpty(), "response is empty");
-		return "\"" + cleanText(result.text()) + "\"";
+		check(!reply(result).strip().isEmpty(), "response is empty");
+		return "\"" + cleanText(reply(result)) + "\"";
 	}
 
 	private static String greedyDeterminism(GenerationLoop loop, String label) {
@@ -354,8 +354,8 @@ public final class ModelLiveChecks {
 		GenerationResult r2 = loop.generate(
 				InferenceRequest.of(MODEL_ID, List.of(ChatMessage.user("hello")), greedy, RequestPriority.NORMAL),
 				TokenConsumer.discard());
-		check(r1.text().equals(r2.text()), "responses differ: \"" + r1.text() + "\" vs \"" + r2.text() + "\"");
-		return "\"" + cleanText(r1.text()) + "\" twice";
+		check(reply(r1).equals(reply(r2)), "responses differ: \"" + reply(r1) + "\" vs \"" + reply(r2) + "\"");
+		return "\"" + cleanText(reply(r1)) + "\" twice";
 	}
 
 	private static String multiTurn(GenerationLoop loop) {
@@ -364,8 +364,38 @@ public final class ModelLiveChecks {
 		GenerationResult result = loop.generate(InferenceRequest.of(MODEL_ID, conversation,
 				SamplingParams.defaults().withMaxTokens(12), RequestPriority.NORMAL), TokenConsumer.discard());
 		check(result.generatedTokens() != 0, "no tokens generated");
-		check(result.promptTokens() > 20, "prompt tokens (" + result.promptTokens() + ") should be >20");
+		requireMultiTurnPromptTokens(result.promptTokens(),
+				multiTurnMinPromptTokens(System.getProperty(MULTI_TURN_MIN_PROMPT_TOKENS)));
 		return result.promptTokens() + " prompt tokens";
+	}
+
+	/**
+	 * System property: the fewest prompt tokens check 5's three-message conversation must take, set by
+	 * {@code ./juno test --multi-turn-min-prompt-tokens}. The default, 21, fits the verbose formats (ChatML takes about
+	 * 30); a compact one such as DeepSeek-R1's renders the same conversation in 20.
+	 */
+	public static final String MULTI_TURN_MIN_PROMPT_TOKENS = "juno.live.multiTurnMinPromptTokens";
+
+	static final int DEFAULT_MULTI_TURN_MIN_PROMPT_TOKENS = 21;
+
+	/** The bar of check 5: {@code value}, or the default when it is absent or blank. */
+	static int multiTurnMinPromptTokens(String value) {
+		if (value == null || value.isBlank())
+			return DEFAULT_MULTI_TURN_MIN_PROMPT_TOKENS;
+		try {
+			int n = Integer.parseInt(value.strip());
+			if (n > 0)
+				return n;
+		} catch (NumberFormatException e) {
+			// reported below
+		}
+		throw new IllegalArgumentException("--multi-turn-min-prompt-tokens (" + MULTI_TURN_MIN_PROMPT_TOKENS
+				+ ") must be a positive whole number (got " + value + ")");
+	}
+
+	static void requireMultiTurnPromptTokens(int promptTokens, int min) {
+		check(promptTokens >= min, "prompt tokens (" + promptTokens + ") should be at least " + min
+				+ " (--multi-turn-min-prompt-tokens; default " + DEFAULT_MULTI_TURN_MIN_PROMPT_TOKENS + ")");
 	}
 
 	private static String float16Pipeline(ClusterHarness harness, GgufTokenizer tokenizer, int vocabSize) {
@@ -392,8 +422,8 @@ public final class ModelLiveChecks {
 				SamplingParams.defaults().withMaxTokens(10).withTemperature(0.7f), RequestPriority.NORMAL),
 				TokenConsumer.discard());
 		check(result.generatedTokens() != 0, "tensor-parallel pipeline produced no tokens");
-		String text = cleanText(result.text());
-		check(!text.isEmpty(), "response is empty after cleanup (raw: \"" + result.text() + "\")");
+		String text = cleanText(reply(result));
+		check(!text.isEmpty(), "response is empty after cleanup (raw: \"" + reply(result) + "\")");
 		return "\"" + text + "\"";
 	}
 
@@ -507,8 +537,8 @@ public final class ModelLiveChecks {
 					+ window.tokenIds().get(0) + " differs from per-token prefill's " + oracle.tokenIds().get(0));
 			check(chunked.tokenIds().get(0).equals(oracle.tokenIds().get(0)), "continuous chunked first token "
 					+ chunked.tokenIds().get(0) + " differs from per-token prefill's " + oracle.tokenIds().get(0));
-			check(!cleanText(window.text()).isEmpty(),
-					"static response is empty after cleanup (raw: \"" + window.text() + "\")");
+			check(!cleanText(reply(window)).isEmpty(),
+					"static response is empty after cleanup (raw: \"" + reply(window) + "\")");
 			return detail;
 		} finally {
 			if (savedSchedule == null)
@@ -622,6 +652,15 @@ public final class ModelLiveChecks {
 	private static InferenceRequest request(String userMessage, int maxTokens) {
 		return InferenceRequest.of(MODEL_ID, List.of(ChatMessage.user(userMessage)),
 				SamplingParams.defaults().withMaxTokens(maxTokens).withTemperature(0.7f), RequestPriority.NORMAL);
+	}
+
+	/**
+	 * What a reply said: its reasoning (between {@code <think>} and {@code </think>}) and then its answer. A check that a
+	 * model responded, or responded the same twice, reads this: with a short budget a model that reasons first spends
+	 * every token in its reasoning, and its answer ({@link GenerationResult#text()}) is empty.
+	 */
+	static String reply(GenerationResult result) {
+		return result.reasoning() + result.text();
 	}
 
 	static String cleanText(String raw) {

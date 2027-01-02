@@ -27,13 +27,21 @@ import java.util.List;
  * TokenConsumer. This record is the final summary returned when generation
  * completes.
  */
-public record GenerationResult(String requestId, String text, // full decoded output
-		List<Integer> tokenIds, // all generated token IDs
+public record GenerationResult(String requestId, String text, // the answer: decoded output without its reasoning
+		List<Integer> tokenIds, // all generated token IDs, reasoning included
 		int promptTokens, // input token count
-		int generatedTokens, StopReason stopReason, Instant completedAt, Duration latency) {
+		int generatedTokens, StopReason stopReason, Instant completedAt, Duration latency,
+		String reasoning) { // text between <think> and </think>, without the tags; "" when there was none
 
 	public GenerationResult {
 		tokenIds = List.copyOf(tokenIds);
+		reasoning = reasoning == null ? "" : reasoning;
+	}
+
+	/** A result without reasoning. */
+	public GenerationResult(String requestId, String text, List<Integer> tokenIds, int promptTokens,
+			int generatedTokens, StopReason stopReason, Instant completedAt, Duration latency) {
+		this(requestId, text, tokenIds, promptTokens, generatedTokens, stopReason, completedAt, latency, "");
 	}
 
 	public enum StopReason {

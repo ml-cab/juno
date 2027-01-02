@@ -167,6 +167,7 @@ final class ContinuousBatchEngine {
 		ChatTemplateFormatter formatter = ChatTemplateFormatter.forModelType(request.modelId());
 		String prompt = formatter.format(request.messages());
 		int[] promptIds = PromptEncoder.encode(tokenizer, prompt, request.requestId());
+		promptIds = ReasoningChannel.openForGrammar(tokenizer, promptIds, request.samplingParams().grammar() != null);
 		ContextWindow window = ContextWindow.open(request, promptIds, tokenizer, pipeline, null);
 		promptIds = window.fitPrompt(promptIds);
 
@@ -217,6 +218,7 @@ final class ContinuousBatchEngine {
 				promptIds.clone(), promptIds.length, decodeBase, prefill, params,
 				GrammarBinding.open(tokenizer, params, kvKey),
 				loop.minTokenFloor(request.samplingParams()));
+		slot.reasoning = ReasoningChannel.of(tokenizer, promptIds);
 		slot.stream = tokenizer.openStreamContext();
 		slot.window = window;
 		if (prefill.isComplete()) {
@@ -338,7 +340,7 @@ final class ContinuousBatchEngine {
 			Slot s = active.get(j);
 			float[] logits = logitsBatch[j];
 			int[] historyArr = s.historyBuf.toTrimmedArray();
-			int nextToken = sampler.sample(logits, s.params, historyArr, s.rng, s.grammar, s.floor);
+			int nextToken = sampler.sample(logits, s.params, historyArr, s.rng, s.reasoning.gate(s.grammar), s.floor);
 
 			if (nextToken == tokenizer.eosTokenId()) {
 				s.eosFilter.discardHeld();
@@ -352,8 +354,12 @@ final class ContinuousBatchEngine {
 				justFinished.add(s);
 			} else {
 				String piece = s.stream.append(nextToken);
-				EosOutputFilter.Outcome eosOut = s.eosFilter.accept(piece, !s.floor.holdsOpen(s.generated.size()));
-				StopSequenceFilter.Outcome stopOut = s.stopFilter.accept(eosOut.emit());
+				// reasoning, or one of its tags: never seen by the answer's filters
+				boolean reasoned = s.reasoning.route(nextToken, piece, s.generated.size(), s.consumer);
+				EosOutputFilter.Outcome eosOut = reasoned ? EosOutputFilter.Outcome.PASS
+						: s.eosFilter.accept(piece, !s.floor.holdsOpen(s.generated.size()));
+				StopSequenceFilter.Outcome stopOut = reasoned ? StopSequenceFilter.Outcome.PASS
+						: s.stopFilter.accept(eosOut.emit());
 				if (!stopOut.emit().isEmpty()) {
 					s.consumer.onToken(stopOut.emit(), nextToken, s.generated.size());
 					TokenProducedEvent tpe = new TokenProducedEvent();
@@ -422,7 +428,8 @@ final class ContinuousBatchEngine {
 			}
 
 			s.future.complete(new GenerationResult(s.kvKey, s.stopFilter.text(), s.generated, s.promptLen,
-					s.generated.size(), s.reason, Instant.now(), Duration.between(s.start, Instant.now())));
+					s.generated.size(), s.reason, Instant.now(), Duration.between(s.start, Instant.now()),
+					s.reasoning.reasoning()));
 		} catch (Throwable t) {
 			loop.releaseAfterFailure(s.request, t);
 			s.future.completeExceptionally(t);
@@ -470,6 +477,8 @@ final class ContinuousBatchEngine {
 		final SamplingParams params;
 		final Random rng;
 		final GrammarSession grammar;
+		/** Keeps the reply's reasoning apart from its answer; set once the prompt is encoded. */
+		ReasoningChannel reasoning = ReasoningChannel.NONE;
 		// Per slot: a minimum on one request must not hold another slot in the same
 		// running set open.
 		final MinTokenFloor floor;

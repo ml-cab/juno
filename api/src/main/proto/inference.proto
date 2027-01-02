@@ -65,16 +65,18 @@ message TokenResponse {
     int32  token_id     = 3;  // raw vocab id
     bool   is_complete  = 4;  // true on final token
     string finish_reason = 5; // stop | length | error (set on final token)
+    bool   reasoning    = 6;  // true when the piece belongs to the reply's reasoning (between <think> and </think>)
 }
 
 message InferenceResponse {
     string request_id        = 1;
-    string text              = 2;  // full generated text
+    string text              = 2;  // the answer: generated text without its reasoning
     int32  token_count       = 3;
     int32  prompt_token_count = 4;
     string finish_reason     = 5;  // stop | length | error
     string model_id          = 6;
     int64  latency_ms        = 7;
+    string reasoning         = 8;  // the reply's reasoning without its tags; empty when it did not reason
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

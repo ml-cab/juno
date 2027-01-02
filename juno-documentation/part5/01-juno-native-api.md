@@ -22,7 +22,10 @@ performance are identical regardless of which surface a client uses.
 adapters the server loads with `--lora-serve` ([Chapter 4.4](#ch-4-4)); an unknown name answers
 400 `BAD_REQUEST`. Each SSE event of
 `/v1/inference/stream` is a JSON object `{"token":"...","isComplete":false}` until the terminal
-event; control characters in a token are escaped, so every event is one valid `data:` line.
+event; control characters in a token are escaped, so every event is one valid `data:` line. A piece of a
+reply's reasoning (the text between `<think>` and `</think>`, see [Chapter 5.2](#ch-5-2)) arrives in an event
+marked `"reasoning":true`; the blocking reply carries that text in `reasoning`, apart from `text`, and only
+when the reply reasoned.
 
 ## Sessions
 

@@ -1117,10 +1117,14 @@ public final class InferenceApiServer {
 	// ── Response builders ─────────────────────────────────────────────────────
 
 	private Map<String, Object> toResponse(GenerationResult result, String modelId) {
-		return Map.of("requestId", result.requestId(), "text", result.text(), "tokenCount", result.generatedTokens(),
-				"promptTokenCount", result.promptTokens(), "finishReason", toFinishReason(result.stopReason()),
-				"modelId", modelId, "latencyMs", result.latency().toMillis(), AiDisclosure.FIELD_NAME,
-				AiDisclosure.DISCLOSURE_TEXT);
+		Map<String, Object> response = new java.util.LinkedHashMap<>(Map.of("requestId", result.requestId(), "text",
+				result.text(), "tokenCount", result.generatedTokens(), "promptTokenCount", result.promptTokens(),
+				"finishReason", toFinishReason(result.stopReason()), "modelId", modelId, "latencyMs",
+				result.latency().toMillis(), AiDisclosure.FIELD_NAME, AiDisclosure.DISCLOSURE_TEXT));
+		// the reply's reasoning (between <think> and </think>), apart from its text; only when it reasoned
+		if (!result.reasoning().isEmpty())
+			response.put("reasoning", result.reasoning());
+		return response;
 	}
 
 	private Map<String, Object> toModelResponse(ModelDescriptor m) {

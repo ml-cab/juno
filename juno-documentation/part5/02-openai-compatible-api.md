@@ -115,16 +115,30 @@ curl http://localhost:8080/v1/models
 **Turn boundaries.** Generation always ends at the first chat turn marker, whether or not `stop`
 is set, and the marker itself is never returned. Markers are recognised both as decoded text and
 by token id, since a role header is often a control token that decodes to nothing. Two kinds
-count: turn-end markers (`</s>`, `<|endoftext|>`, `<|end|>`, `<|eot_id|>`, `<end_of_turn>`,
+count: turn-end markers (`</s>`, `<|endoftext|>`, `<|end|>`, `<|eot_id|>`, `<end_of_turn>`, `<｜end▁of▁sentence｜>`,
 `<|im_end|>`) that a model emits as text instead of its end-of-sequence token, and turn-opening
 role headers (`<|user|>`, `<|assistant|>`, `<|system|>`, `<|im_start|>`, `<|start_header_id|>`,
-`<start_of_turn>`) that a model emits when it runs past its own turn and starts writing the next
+`<start_of_turn>`, `<｜User｜>`, `<｜Assistant｜>`) that a model emits when it runs past its own turn and starts writing the next
 speaker's. The reply ends at the header, so only the real answer is returned and kept in the
 conversation; `finish_reason` is `stop`. Mistral's `[INST]` is not treated as a boundary. There is
 no opt-out: a reply that would legitimately contain one of these strings is cut at it.
 
+**Reasoning.** A model that reasons before it answers (DeepSeek-R1-Distill, and Qwen3 when it writes a
+`<think>` block) writes that text between `<think>` and `</think>`. Juno never returns it as the answer:
+a blocking reply carries it in `message.reasoning_content` and the answer in `message.content`; a
+streamed reply sends it as `delta.reasoning_content` chunks, then the answer as `delta.content` chunks.
+The tags themselves are never returned, and `reasoning_content` is absent when the reply did not reason.
+This holds for every choice of `n`, with sessions, on both schedules and in cluster mode. A reply that
+reaches `max_tokens` before `</think>` has an empty `content`; `max_tokens` counts both parts.
+`response_format`, a `grammar` and tool calls constrain the answer only: the reasoning is written freely,
+and the constraint starts after `</think>`; when the model's template does not open the reasoning itself (the
+earlier DeepSeek-R1 template ends at the assistant piece), Juno appends `<think>` to a constrained prompt, as the
+current template does for every prompt. A conversation sent back keeps only each reply's answer,
+since the DeepSeek-R1 template drops an earlier reply's reasoning. There is no switch: reasoning is
+always kept apart.
+
 **Function calling.** `tools` / `tool_choice` are honoured on chat completions for the Llama 3,
-ChatML (Qwen2 / Qwen2.5) and Qwen3 templates; other templates answer HTTP 400. Juno parses the
+ChatML (Qwen2 / Qwen2.5) and Qwen3 templates; other templates (DeepSeek-R1 among them) answer HTTP 400. Juno parses the
 model's tool-call blocks into `message.tool_calls` and does not execute functions: the client runs
 them and continues with `role: tool` messages. `/v1/vision/chat` does not honour `tools`. Details
 and an example are in [Chapter 13.5](#ch-13-5).

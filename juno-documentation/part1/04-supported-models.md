@@ -33,6 +33,7 @@ Juno does not load a file whose layers it would compute wrongly.
 |---|---|---|---|---|---|
 | LLaMA 2 / 3, TinyLlama, Mistral | `llama`, `mistral`, `tinyllama` | `LlamaTransformerHandler` | Yes | Full: packed weights, GPU attention, device-resident decode and prefill | Yes |
 | Qwen 2 / 2.5 | `qwen2`, `qwen2.5` | `LlamaTransformerHandler` (+ Q/K/V bias, split-half RoPE) | Yes | Full | Yes |
+| DeepSeek-R1-Distill-Qwen | `qwen2`, pre-tokenizer `deepseek-r1-qwen` | `LlamaTransformerHandler`, as Qwen 2.5 | Yes | Full | Yes |
 | Phi-3 / Phi-3.5 | `phi3` | `Phi3TransformerHandler` | Yes | Full | Yes |
 | Qwen3 (dense) | `qwen3` | `Qwen3TransformerHandler` | Yes | Full; a file with YaRN-scaled RoPE rotates on the host | Yes |
 | Qwen3-MoE | `qwen3moe` | `Qwen3MoeTransformerHandler` | Yes | No: every matmul and attention run on the CPU on any backend | No |
@@ -44,6 +45,7 @@ Juno does not load a file whose layers it would compute wrongly.
 | gte-reranker-modernbert-base | `modern-bert` (local and global attention) with a classification head | `ModernBertEncoderHandler` + `ModernBertRerankHead` (cross-encoder) | Yes | No: CPU only; `--gpu-layers` prints a notice | No |
 | jina-reranker-v1 (tiny, turbo) | `jina-bert-v2` (ALiBi) with a one-output classifier | `JinaBertEncoderHandler` + `PooledRerankHead` (cross-encoder; the pooler from the published `model.safetensors` beside the file) | Yes, with that file | No: CPU only; `--gpu-layers` prints a notice | No |
 | nomic-embed-text | `nomic-bert` | `NomicBertEncoderHandler` (text encoder) | Yes | No: CPU only | No |
+| DeepSeek V2, V3 and R1 (MLA attention, DeepSeekMoE) | `deepseek2` | | **Refused at load** | | |
 | Gemma, Qwen3.5, anything else | | | **Refused at load** | | |
 
 A GPU launch of a model whose handler stays on the CPU prints a startup warning saying so.

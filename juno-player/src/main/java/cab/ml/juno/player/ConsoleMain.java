@@ -3054,8 +3054,12 @@ public final class ConsoleMain {
 				ChatTemplate resolved = GgufChatTemplateResolver.resolve(reader, chatKey);
 				EmbeddedChatTemplateRegistry.register(chatKey, resolved);
 				EmbeddedChatTemplateRegistry.register(filenameKey, resolved);
-				print(Color.DIM + "  GGUF embedded chat template: detected, validated, and in use "
-						+ "(named fallback: " + chatKey + ")" + Color.RESET);
+				print(Color.DIM + (GgufChatTemplateResolver.rendersEmbedded(resolved)
+						? "  GGUF embedded chat template: detected, validated, and in use (named fallback: "
+								+ resolved.modelType() + ")"
+						: "  GGUF embedded chat template: detected, but it uses syntax Juno does not render; using the named "
+								+ "template '" + resolved.modelType() + "'")
+						+ Color.RESET);
 			}
 		} catch (Exception e) {
 			log.fine(() -> "Chat-template resolution skipped for " + modelPath + ": " + e.getMessage());
@@ -3268,6 +3272,16 @@ public final class ConsoleMain {
 					System.out.print(piece);
 				else
 					System.out.println("[" + step + ":" + tokenId + "]" + piece);
+				System.out.flush();
+			}
+
+			/** The reply's reasoning (between <think> and </think>), dimmed so the answer stands apart from it. */
+			@Override
+			public void onReasoning(String piece, int tokenId, int step) {
+				if (!verbose)
+					System.out.print(Color.DIM + piece + Color.RESET);
+				else
+					System.out.println("[" + step + ":" + tokenId + " reasoning]" + piece);
 				System.out.flush();
 			}
 

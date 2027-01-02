@@ -1015,6 +1015,7 @@ set "MODEL=%MODEL_PATH%"
 rem HEAP left empty on purpose: :heap_for_model derives it from the model file.
 if "%PTYPE%"=="" set "PTYPE=all"
 set "JFR_DURATION_TEST="
+set "MULTI_TURN_MIN_TEST="
 
 :test_parse
 if "%~1"=="" goto :test_done
@@ -1023,6 +1024,7 @@ if /i "%~1"=="--heap"       ( set "HEAP=%~2"  & shift & shift & goto :test_parse
 if /i "%~1"=="--pType"      ( set "PTYPE=%~2" & shift & shift & goto :test_parse )
 if /i "%~1"=="--ptype"      ( set "PTYPE=%~2" & shift & shift & goto :test_parse )
 if /i "%~1"=="--jfr"        ( set "JFR_DURATION_TEST=%~2" & shift & shift & goto :test_parse )
+if /i "%~1"=="--multi-turn-min-prompt-tokens" ( set "MULTI_TURN_MIN_TEST=%~2" & shift & shift & goto :test_parse )
 if /i "%~1"=="--help" goto :test_help
 if not "%~1"=="" if "%MODEL%"=="" if exist "%~1" ( set "MODEL=%~1" & shift & goto :test_parse )
 echo [ERR] Unknown test flag: %~1
@@ -1041,7 +1043,8 @@ echo     1. hello greeting coherence
 echo     2. no raw SentencePiece markers
 echo     3. question response is non-empty
 echo     4. greedy sampling is deterministic
-echo     5. multi-turn conversation accumulates context
+echo     5. multi-turn conversation accumulates context (at least 21 prompt tokens;
+echo        --multi-turn-min-prompt-tokens changes the bar)
 echo     6. FLOAT16 pipeline produces non-empty output
 echo   Tensor-parallel (tests 7-8):
 echo     7. tensor-parallel generation via AllReduce
@@ -1052,6 +1055,8 @@ echo        one token at a time gives the same first token
 echo.
 echo   --pType pipeline^|tensor^|all   filter cluster tests (default: all)
 echo   --heap SIZE                    (default: derived from model size)
+echo   --multi-turn-min-prompt-tokens N  fewest prompt tokens check 5 accepts
+echo                                  (default 21; DeepSeek-R1's compact format takes 20)
 echo   --jfr DURATION                 Java Flight Recording  e.g. 5m 30s 1h
 echo                                  Records from start, writes juno-^<timestamp^>.jfr on exit
 goto :eof
@@ -1084,7 +1089,9 @@ set "JFR_FLAG_TEST=-XX:StartFlightRecording=duration=%JFR_DURATION_TEST%,filenam
 echo [WARN] JFR enabled -- duration=%JFR_DURATION_TEST%  output=juno-!JFR_TS!.jfr
 :test_jfr_skip
 
-"%JAVA%" %JVM_BASE% -Xms512m "-Xmx%HEAP%" "-DpType=%PTYPE%" "-Djuno.node.heap=%HEAP%" %JFR_FLAG_TEST% -cp "%LIVE_JAR%" cab.ml.juno.master.ModelLiveRunner "%MODEL%"
+set "MULTI_TURN_FLAG_TEST="
+if not "%MULTI_TURN_MIN_TEST%"=="" set "MULTI_TURN_FLAG_TEST=-Djuno.live.multiTurnMinPromptTokens=%MULTI_TURN_MIN_TEST%"
+"%JAVA%" %JVM_BASE% -Xms512m "-Xmx%HEAP%" "-DpType=%PTYPE%" %MULTI_TURN_FLAG_TEST% "-Djuno.node.heap=%HEAP%" %JFR_FLAG_TEST% -cp "%LIVE_JAR%" cab.ml.juno.master.ModelLiveRunner "%MODEL%"
 goto :eof
 
 rem ============================================================================

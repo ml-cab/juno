@@ -327,6 +327,7 @@ public interface ChatTemplate {
 			Map.entry("qwen2", chatml()),
 			Map.entry("qwen2.5", chatml()),
 			Map.entry("qwen3", qwen3()),
+			Map.entry("deepseek-r1", new DeepSeekR1ChatTemplate(true)),
 			Map.entry("moondream", moondream()),
 			Map.entry("phi2", moondream()));
 

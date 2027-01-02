@@ -86,6 +86,15 @@ public interface Tokenizer {
 		return new int[0];
 	}
 
+	/**
+	 * The ids of the {@code <think>} and {@code </think>} pieces, in that order, when the vocabulary holds both as one
+	 * piece each (DeepSeek-R1, Qwen3); an empty array otherwise. Generation keeps the text between them apart from the
+	 * answer.
+	 */
+	default int[] reasoningTagIds() {
+		return new int[0];
+	}
+
 	/** Beginning-of-sequence token ID. */
 	int bosTokenId();
 

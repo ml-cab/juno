@@ -44,6 +44,12 @@
 		Total = 16 GB
 	</description>
 
+	<properties>
+		<!-- Live check 5 bar for ModelLiveRunnerIT: the fewest prompt tokens its three-message conversation may take;
+		     set it to 20 for a compact chat format; the same bar as the multi-turn-min-prompt-tokens option of ./juno test. -->
+		<juno.live.multiTurnMinPromptTokens>21</juno.live.multiTurnMinPromptTokens>
+	</properties>
+
 	<dependencies>
 
 		<!-- All modules — integration tests wire everything together -->
@@ -291,6 +297,7 @@
 								test JVM.
 								     Set on the command line: -DMODELS=/path/a.gguf,/path/b.gguf -->
 								<MODELS>${MODELS}</MODELS>
+								<juno.live.multiTurnMinPromptTokens>${juno.live.multiTurnMinPromptTokens}</juno.live.multiTurnMinPromptTokens>
 								<it.timeout.ms>300000</it.timeout.ms>
 							</systemPropertyVariables>
 						</configuration>

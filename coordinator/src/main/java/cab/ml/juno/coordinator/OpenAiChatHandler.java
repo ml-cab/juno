@@ -217,7 +217,7 @@ public final class OpenAiChatHandler {
 
 			Map<String, Object> choice = new LinkedHashMap<>();
 			choice.put("index", 0);
-			choice.put("message", OpenAiTools.assistantMessage(result.text(), toolCalls));
+			choice.put("message", OpenAiTools.assistantMessage(result.text(), result.reasoning(), toolCalls));
 			choice.put("finish_reason", finish);
 			Map<String, Object> usage = Map.of("prompt_tokens", result.promptTokens(), "completion_tokens",
 					result.generatedTokens(), "total_tokens", result.promptTokens() + result.generatedTokens());
@@ -272,6 +272,12 @@ public final class OpenAiChatHandler {
 				}
 
 				@Override
+				public void onReasoning(String piece, int tokenId, int position) {
+					writeChunkQuietly(sse, chunkRoot(completionId, created, modelId,
+							List.of(chunkChoice(0, Map.of("reasoning_content", piece != null ? piece : ""), null))));
+				}
+
+				@Override
 				public boolean cancelled() {
 					return sse.disconnected();
 				}
@@ -312,6 +318,9 @@ public final class OpenAiChatHandler {
 				first.put(AiDisclosure.FIELD_NAME, AiDisclosure.DISCLOSURE_TEXT);
 			}
 			writeSseChunk(sse, first);
+			if (!result.reasoning().isEmpty())
+				writeSseChunk(sse, chunkRoot(completionId, created, modelId,
+						List.of(chunkChoice(0, Map.of("reasoning_content", result.reasoning()), null))));
 
 			List<Map<String, Object>> toolCalls = parseToolCalls(result, toolsReq);
 			String finish = OpenAiTools.finishReason(result.stopReason(), !toolCalls.isEmpty());
@@ -359,7 +368,7 @@ public final class OpenAiChatHandler {
 				List<Map<String, Object>> toolCalls = parseToolCalls(result, toolsReq);
 				Map<String, Object> choice = new LinkedHashMap<>();
 				choice.put("index", i);
-				choice.put("message", OpenAiTools.assistantMessage(result.text(), toolCalls));
+				choice.put("message", OpenAiTools.assistantMessage(result.text(), result.reasoning(), toolCalls));
 				choice.put("finish_reason", OpenAiTools.finishReason(result.stopReason(), !toolCalls.isEmpty()));
 				choices.add(choice);
 				completionTokens += result.generatedTokens();
@@ -388,7 +397,7 @@ public final class OpenAiChatHandler {
 	}
 
 	/** A piece of a choice's text, or its end ({@code result} or {@code error} set). */
-	private record ChoiceEvent(int index, String piece, GenerationResult result, Throwable error) {
+	private record ChoiceEvent(int index, String piece, boolean reasoning, GenerationResult result, Throwable error) {
 		boolean isEnd() {
 			return result != null || error != null;
 		}
@@ -402,7 +411,12 @@ public final class OpenAiChatHandler {
 			implements TokenConsumer {
 		@Override
 		public void onToken(String piece, int tokenId, int position) {
-			events.add(new ChoiceEvent(index, piece != null ? piece : "", null, null));
+			events.add(new ChoiceEvent(index, piece != null ? piece : "", false, null, null));
+		}
+
+		@Override
+		public void onReasoning(String piece, int tokenId, int position) {
+			events.add(new ChoiceEvent(index, piece != null ? piece : "", true, null, null));
 		}
 
 		@Override
@@ -433,7 +447,7 @@ public final class OpenAiChatHandler {
 		}
 		for (int i = 0; i < n; i++) {
 			int index = i;
-			futures.get(i).whenComplete((r, e) -> events.add(new ChoiceEvent(index, null, r, e)));
+			futures.get(i).whenComplete((r, e) -> events.add(new ChoiceEvent(index, null, false, r, e)));
 		}
 
 		final SseWriter sse = openStream(ctx);
@@ -528,7 +542,7 @@ public final class OpenAiChatHandler {
 			if (ev.result() != null)
 				chunk(ev.index(), Map.of("content", ""), OpenAiAdapter.toOpenAiFinishReason(ev.result().stopReason()));
 			else
-				chunk(ev.index(), Map.of("content", ev.piece()), null);
+				chunk(ev.index(), Map.of(ev.reasoning() ? "reasoning_content" : "content", ev.piece()), null);
 		}
 
 		void chunk(int index, Map<String, Object> delta, String finish) throws IOException {
@@ -567,6 +581,8 @@ public final class OpenAiChatHandler {
 			for (int i = 0; i < results.size(); i++) {
 				GenerationResult result = results.get(i);
 				chunks.role(i);
+				if (!result.reasoning().isEmpty())
+					chunks.chunk(i, Map.of("reasoning_content", result.reasoning()), null);
 				List<Map<String, Object>> toolCalls = parseToolCalls(result, toolsReq);
 				String finish = OpenAiTools.finishReason(result.stopReason(), !toolCalls.isEmpty());
 				if (!toolCalls.isEmpty()) {

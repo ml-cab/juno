@@ -50,6 +50,17 @@ public interface TokenConsumer {
 	void onToken(String piece, int tokenId, int position);
 
 	/**
+	 * Called for a piece of the reply's reasoning: the text a model writes between {@code <think>} and
+	 * {@code </think>} (see {@code ReasoningChannel}), which is not part of the answer. The tags themselves are never
+	 * sent. The default hands the piece to {@link #onToken}, so a consumer that does not tell the two apart shows the
+	 * reasoning inline, as it arrived; the OpenAI surface sends it as {@code reasoning_content}. A consumer that wraps
+	 * another forwards this method too.
+	 */
+	default void onReasoning(String piece, int tokenId, int position) {
+		onToken(piece, tokenId, position);
+	}
+
+	/**
 	 * Called once before the prefill loop starts. Default no-op — override to
 	 * display a "thinking…" indicator.
 	 *

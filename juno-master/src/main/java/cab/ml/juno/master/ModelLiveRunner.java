@@ -41,12 +41,14 @@ import cab.ml.juno.node.ModelFileGate;
  * {@code pipeline} runs 1-6, {@code tensor} 7-8; checks 9 (in-process long-prompt
  * prefill), 10 (in-process context shift) and 12 (in-process prompts shared across requests) run in every mode; check
  * 11 (a session restored across a cluster restart) only under {@code all}. Forked nodes take
- * {@code -Djuno.node.heap}, which the launchers set from the model size.
+ * {@code -Djuno.node.heap}, which the launchers set from the model size. {@code -Djuno.live.multiTurnMinPromptTokens=N}
+ * (default 21; {@code ./juno test --multi-turn-min-prompt-tokens}) is the fewest prompt tokens check 5 accepts.
  */
 public final class ModelLiveRunner {
 
 	private static final String USAGE = "Usage: ModelLiveRunner /path/to/model.gguf"
-			+ "  (-DpType=pipeline|tensor|all, default all)";
+			+ "  (-DpType=pipeline|tensor|all, default all; -D" + ModelLiveChecks.MULTI_TURN_MIN_PROMPT_TOKENS
+			+ "=N, check 5, default " + ModelLiveChecks.DEFAULT_MULTI_TURN_MIN_PROMPT_TOKENS + ")";
 
 	private ModelLiveRunner() {
 	}
@@ -58,6 +60,11 @@ public final class ModelLiveRunner {
 
 	/** Runs the checks and returns the process exit code. */
 	static int run(String[] args, String pType, PrintStream out) {
+		return run(args, pType, System.getProperty(ModelLiveChecks.MULTI_TURN_MIN_PROMPT_TOKENS), out);
+	}
+
+	/** @param multiTurnMinPromptTokens check 5's bar as given, or {@code null} for the default */
+	static int run(String[] args, String pType, String multiTurnMinPromptTokens, PrintStream out) {
 		if (args.length != 1 || args[0].isBlank()) {
 			out.println(USAGE);
 			return 2;
@@ -65,6 +72,7 @@ public final class ModelLiveRunner {
 		Set<Suite> suites;
 		try {
 			suites = suitesFor(pType);
+			ModelLiveChecks.multiTurnMinPromptTokens(multiTurnMinPromptTokens);
 		} catch (IllegalArgumentException e) {
 			out.println("ERROR: " + e.getMessage());
 			out.println(USAGE);

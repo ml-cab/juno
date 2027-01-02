@@ -78,10 +78,13 @@ public final class GgufChatTemplateResolver {
 	 * {@value #METADATA_KEY} is absent, unparseable, or fails a smoke render.
 	 */
 	public static ChatTemplate resolve(GgufReader reader, String fallbackModelType) {
-		ChatTemplate fallback = ChatTemplate.forModelType(fallbackModelType);
 		if (reader == null)
-			return fallback;
+			return ChatTemplate.forModelType(fallbackModelType);
 		String src = reader.metaString(METADATA_KEY);
+		String family = familyOf(reader, fallbackModelType);
+		// the DeepSeek-R1 template revision follows the file's own template
+		ChatTemplate fallback = "deepseek-r1".equals(family) ? DeepSeekR1ChatTemplate.forSource(src)
+				: ChatTemplate.forModelType(family);
 		if (src == null || src.isBlank())
 			return fallback;
 		try {
@@ -118,6 +121,21 @@ public final class GgufChatTemplateResolver {
 					+ " for chat-template resolution; using named template");
 			return ChatTemplate.forModelType(fallbackModelType);
 		}
+	}
+
+	/** True when {@code template}, as {@link #resolve} returned it, renders the file's own template. */
+	public static boolean rendersEmbedded(ChatTemplate template) {
+		return template instanceof EmbeddedChatTemplate;
+	}
+
+	/**
+	 * The named template's family: {@code deepseek-r1} for a file that declares the DeepSeek-R1-Distill-Qwen
+	 * pre-tokenizer, whatever the file is called (its name says Qwen, and Qwen's ChatML pieces are plain text in that
+	 * vocabulary); otherwise the family the caller derived from the file name.
+	 */
+	static String familyOf(GgufReader reader, String fallbackModelType) {
+		String pre = reader.metaString("tokenizer.ggml.pre");
+		return pre != null && "deepseek-r1-qwen".equalsIgnoreCase(pre.strip()) ? "deepseek-r1" : fallbackModelType;
 	}
 
 	private static String resolveTokenString(GgufReader reader, String idKey) {

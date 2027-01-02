@@ -43,8 +43,16 @@ template in this order:
    file name or model id; ChatML for unrecognised names). This fallback is silent and never blocks
    generation.
 
-Named templates: Llama 3, ChatML (Qwen2 / Qwen2.5), Qwen3, Phi-3, Mistral, Gemma, TinyLlama, and a
+Named templates: Llama 3, ChatML (Qwen2 / Qwen2.5), Qwen3, DeepSeek-R1, Phi-3, Mistral, Gemma, TinyLlama, and a
 vision (moondream) template.
+
+**DeepSeek-R1-Distill files.** Their own template uses `set` and `namespace`, which the engine above does
+not support, so they render with the DeepSeek-R1 named template. A file that declares the
+`deepseek-r1-qwen` pre-tokenizer gets it whatever the file is called; otherwise a file name containing
+`DeepSeek-R1` or `R1-Distill` selects it. Two revisions of the published template exist in GGUF files,
+and Juno follows the file: the current one ends the prompt with `<think>` and a newline, so the reply
+starts inside its reasoning; the earlier one ends at the assistant piece. An earlier reply in the
+conversation is sent without its reasoning (only what follows its last `</think>`), as the template defines.
 
 The `local` and `cluster` REPLs and their REST APIs use this order. `juno lora` training and
 `--lora-play` always use the named template, because train-time and inference-time formatting must
@@ -85,7 +93,8 @@ visibly.
 
 | Declared value | What Juno does |
 |---|---|
-| `qwen2` | Applies that split: one piece per digit. Qwen2.5, Qwen3 and Qwen3-Coder files declare it |
+| `qwen2` | Applies that split: one piece per digit, after putting the text in Unicode normal form C, as the published tokenizers do. Qwen2.5, Qwen3 and Qwen3-Coder files declare it |
+| `deepseek-r1-qwen` | The same as `qwen2` (the same vocabulary, merges, normalization and split; only the special pieces differ). DeepSeek-R1-Distill-Qwen files declare it |
 | `llama-bpe` | Applies that split: digits grouped up to three. Llama 3 family files declare it |
 | `modern-bert` | Applies GPT-2's split: digit runs stay whole, a run starts with at most one space. The vocabulary's added pieces for runs of spaces are cut out first. The ModernBERT reranker declares it |
 | `default`, or no key, on a `phi2` file | Applies GPT-2's split, since a Phi-2 file holds GPT-2's vocabulary and does not say so. Its added pieces for runs of spaces and of tabs are cut out first. Phi-2 and moondream2 are such files |

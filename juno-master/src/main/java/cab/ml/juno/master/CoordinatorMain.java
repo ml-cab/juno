@@ -497,7 +497,10 @@ public final class CoordinatorMain {
 			ChatTemplate resolved = GgufChatTemplateResolver.resolve(reader, filenameKey);
 			EmbeddedChatTemplateRegistry.register(filenameKey, resolved);
 			if (GgufChatTemplateResolver.hasEmbeddedTemplate(reader))
-				log.info("GGUF embedded chat template detected, validated, and in use for " + filenameKey);
+				log.info(GgufChatTemplateResolver.rendersEmbedded(resolved)
+						? "GGUF embedded chat template detected, validated, and in use for " + filenameKey
+						: "GGUF embedded chat template of " + filenameKey + " uses syntax Juno does not render; using the named "
+								+ "template '" + resolved.modelType() + "'");
 		} catch (Exception e) {
 			log.fine("Chat-template resolution skipped for " + modelPath + ": " + e.getMessage());
 		}

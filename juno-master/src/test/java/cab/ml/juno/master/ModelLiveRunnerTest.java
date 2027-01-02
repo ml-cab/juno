@@ -79,6 +79,50 @@ class ModelLiveRunnerTest {
 	}
 
 	@Test
+	void multi_turn_bar_defaults_to_more_than_twenty_prompt_tokens() {
+		assertThat(ModelLiveChecks.multiTurnMinPromptTokens(null)).isEqualTo(21);
+		assertThat(ModelLiveChecks.multiTurnMinPromptTokens(" ")).isEqualTo(21);
+		assertThat(ModelLiveChecks.multiTurnMinPromptTokens(" 20 ")).isEqualTo(20);
+	}
+
+	@Test
+	void multi_turn_bar_must_be_a_positive_whole_number() {
+		for (String bad : new String[] { "0", "-3", "twenty", "2.5" })
+			assertThatThrownBy(() -> ModelLiveChecks.multiTurnMinPromptTokens(bad))
+					.isInstanceOf(IllegalArgumentException.class).hasMessageContaining(bad)
+					.hasMessageContaining("--multi-turn-min-prompt-tokens");
+	}
+
+	@Test
+	void multi_turn_check_holds_the_prompt_to_the_configured_bar() {
+		// the DeepSeek-R1 format renders the check's conversation in exactly 20 tokens
+		assertThatThrownBy(() -> ModelLiveChecks.requireMultiTurnPromptTokens(20, 21))
+				.hasMessageContaining("prompt tokens (20)").hasMessageContaining("at least 21")
+				.hasMessageContaining("--multi-turn-min-prompt-tokens");
+		ModelLiveChecks.requireMultiTurnPromptTokens(20, 20);
+		ModelLiveChecks.requireMultiTurnPromptTokens(30, 21);
+	}
+
+	@Test
+	void a_reply_that_is_all_reasoning_still_counts_as_a_response() {
+		var onlyReasoning = new cab.ml.juno.coordinator.GenerationResult("r", "", List.of(1, 2), 5, 2,
+				cab.ml.juno.coordinator.GenerationResult.StopReason.MAX_TOKENS, java.time.Instant.now(),
+				java.time.Duration.ZERO, "Let me think");
+		assertThat(ModelLiveChecks.reply(onlyReasoning)).isEqualTo("Let me think");
+		var plain = new cab.ml.juno.coordinator.GenerationResult("r", "Hi", List.of(1), 5, 1,
+				cab.ml.juno.coordinator.GenerationResult.StopReason.EOS_TOKEN, java.time.Instant.now(),
+				java.time.Duration.ZERO);
+		assertThat(ModelLiveChecks.reply(plain)).isEqualTo("Hi");
+	}
+
+	@Test
+	void bad_multi_turn_bar_exits_two_before_any_model_is_read() throws IOException {
+		Path model = Files.createFile(tmp.resolve("m.gguf"));
+		assertThat(ModelLiveRunner.run(new String[] { model.toString() }, "all", "0", out)).isEqualTo(2);
+		assertThat(printed()).contains("--multi-turn-min-prompt-tokens").contains("0");
+	}
+
+	@Test
 	void bad_ptype_exits_two() throws IOException {
 		Path model = Files.createFile(tmp.resolve("m.gguf"));
 		assertThat(ModelLiveRunner.run(new String[] { model.toString() }, "ring", out)).isEqualTo(2);

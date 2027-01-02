@@ -100,6 +100,12 @@ Grammars and tools work with `--parallel` batches, `--schedule continuous`, `--l
 any backend, since masking happens in the sampler. Each constrained request records a
 `juno.GrammarConstrained` JFR event.
 
+On a model that reasons first (DeepSeek-R1-Distill, see [Chapter 5.2](#ch-5-2)), the reasoning between `<think>`
+and `</think>` is written without constraint, and the grammar or schema applies to the answer from `</think>`
+on (Juno opens the reasoning in a constrained prompt whose template does not); a reply that runs out of tokens
+inside its reasoning has an empty answer. Tool calling is refused with HTTP
+400 on the DeepSeek-R1 template, as on every template that has no tool format.
+
 ## See also
 
 - [Chapter 5.2 -- OpenAI-Compatible API](#ch-5-2)

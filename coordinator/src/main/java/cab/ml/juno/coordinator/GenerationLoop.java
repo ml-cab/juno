@@ -257,6 +257,7 @@ public final class GenerationLoop {
 		SamplingParams[] params = new SamplingParams[n];
 		Random[] rngs = new Random[n];
 		GrammarSession[] grammars = new GrammarSession[n];
+		ReasoningChannel[] channels = new ReasoningChannel[n];
 		MinTokenFloor[] floors = new MinTokenFloor[n];
 		GenerationResult.StopReason[] reasons = new GenerationResult.StopReason[n];
 		ContextWindow[] windows = new ContextWindow[n];
@@ -278,6 +279,7 @@ public final class GenerationLoop {
 			ChatTemplateFormatter formatter = ChatTemplateFormatter.forModelType(req.modelId());
 			String prompt = formatter.format(req.messages());
 			int[] promptIds = PromptEncoder.encode(tokenizer, prompt, req.requestId());
+			promptIds = ReasoningChannel.openForGrammar(tokenizer, promptIds, req.samplingParams().grammar() != null);
 			windows[i] = ContextWindow.open(req, promptIds, tokenizer, pipeline, specOptions);
 			promptIds = windows[i].fitPrompt(promptIds);
 
@@ -291,6 +293,7 @@ public final class GenerationLoop {
 
 			allTokens[i] = promptIds.clone();
 			promptLens[i] = promptIds.length;
+			channels[i] = ReasoningChannel.of(tokenizer, promptIds);
 			params[i] = resolveSamplingParams(req.samplingParams());
 			floors[i] = minTokenFloor(req.samplingParams());
 			maxTokens[i] = params[i].maxTokens();
@@ -366,7 +369,8 @@ public final class GenerationLoop {
 				float[] logits = logitsBatch[j];
 
 				int[] historyArr = historyBufs[i].toTrimmedArray();
-				int nextToken = sampler.sample(logits, params[i], historyArr, rngs[i], grammars[i], floors[i]);
+				int nextToken = sampler.sample(logits, params[i], historyArr, rngs[i], channels[i].gate(grammars[i]),
+						floors[i]);
 
 				if (nextToken == tokenizer.eosTokenId()) {
 					eosFilters[i].discardHeld();
@@ -380,9 +384,12 @@ public final class GenerationLoop {
 					active[i] = false;
 				} else {
 					String piece = streams[i].append(nextToken);
-					EosOutputFilter.Outcome eosOut = eosFilters[i].accept(piece,
-							!floors[i].holdsOpen(generated[i].size()));
-					StopSequenceFilter.Outcome stopOut = stopFilters[i].accept(eosOut.emit());
+					// reasoning, or one of its tags: never seen by the answer's filters
+					boolean reasoned = channels[i].route(nextToken, piece, generated[i].size(), entries.get(i).consumer());
+					EosOutputFilter.Outcome eosOut = reasoned ? EosOutputFilter.Outcome.PASS
+							: eosFilters[i].accept(piece, !floors[i].holdsOpen(generated[i].size()));
+					StopSequenceFilter.Outcome stopOut = reasoned ? StopSequenceFilter.Outcome.PASS
+							: stopFilters[i].accept(eosOut.emit());
 					if (!stopOut.emit().isEmpty()) {
 						entries.get(i).consumer().onToken(stopOut.emit(), nextToken, generated[i].size());
 						TokenProducedEvent tpe = new TokenProducedEvent();
@@ -426,7 +433,8 @@ public final class GenerationLoop {
 			loraSelections.clear(requestIds[i]);
 
 			results.add(new GenerationResult(requestIds[i], stopFilters[i].text(), generated[i], promptLens[i],
-					generated[i].size(), reasons[i], Instant.now(), Duration.between(starts[i], Instant.now())));
+					generated[i].size(), reasons[i], Instant.now(), Duration.between(starts[i], Instant.now()),
+					channels[i].reasoning()));
 		}
 		return results;
 	}
@@ -471,6 +479,7 @@ public final class GenerationLoop {
 		ChatTemplateFormatter formatter = ChatTemplateFormatter.forModelType(request.modelId());
 		String prompt = formatter.format(request.messages());
 		int[] promptIds = PromptEncoder.encode(tokenizer, prompt, request.requestId());
+		promptIds = ReasoningChannel.openForGrammar(tokenizer, promptIds, request.samplingParams().grammar() != null);
 		ContextWindow window = ContextWindow.open(request, promptIds, tokenizer, pipeline, specOptions);
 		promptIds = window.fitPrompt(promptIds);
 
@@ -524,6 +533,7 @@ public final class GenerationLoop {
 		StopSequenceFilter stopFilter = new StopSequenceFilter(params.stopStrings());
 		Random rng = params.seed() != null ? new Random(params.seed()) : null;
 		GrammarSession grammar = GrammarBinding.open(tokenizer, params, kvKey);
+		ReasoningChannel reasoning = ReasoningChannel.of(tokenizer, promptIds);
 		MinTokenFloor floor = minTokenFloor(request.samplingParams());
 		GenerationResult.StopReason stopReason = GenerationResult.StopReason.MAX_TOKENS;
 
@@ -604,12 +614,12 @@ public final class GenerationLoop {
 					// Sampling exactly once per position, in order, and always emitting its
 					// result (whether or not it matches the draft) keeps rng/grammar state —
 					// and therefore the emitted token — identical to the non-speculative path.
-					int predicted = sampler.sample(verifyLogits[d], params, historyArr, rng, grammar, floor);
+					int predicted = sampler.sample(verifyLogits[d], params, historyArr, rng, reasoning.gate(grammar), floor);
 					boolean matched = predicted == draft[d];
 					int emitted = matched ? draft[d] : predicted;
 
 					EmitOutcome outcome = emitToken(emitted, step, kvKey, allTokens, stream, eosFilter, stopFilter,
-							consumer, params, floor, generatedIds, historyBuf);
+							consumer, params, floor, generatedIds, historyBuf, reasoning);
 					allTokens = outcome.allTokens();
 					step++;
 					if (matched)
@@ -637,10 +647,10 @@ public final class GenerationLoop {
 				// Fallback: plain single-token decode (also covers --spec-type none).
 				float[] logits = pipeline.forward(kvKey, allTokens, window.place(pipeline, kvKey, startPos + step, 1));
 				int[] historyArr = historyBuf.toTrimmedArray();
-				int nextToken = sampler.sample(logits, params, historyArr, rng, grammar, floor);
+				int nextToken = sampler.sample(logits, params, historyArr, rng, reasoning.gate(grammar), floor);
 
 				EmitOutcome outcome = emitToken(nextToken, step, kvKey, allTokens, stream, eosFilter, stopFilter,
-						consumer, params, floor, generatedIds, historyBuf);
+						consumer, params, floor, generatedIds, historyBuf, reasoning);
 				allTokens = outcome.allTokens();
 				step++;
 				stop = outcome.stop();
@@ -707,7 +717,8 @@ public final class GenerationLoop {
 		stopReason = flushHeldText(stopReason, stream, eosFilter, stopFilter, consumer, generatedIds.size());
 
 		GenerationResult result = new GenerationResult(kvKey, stopFilter.text(), generatedIds, promptIds.length,
-				generatedIds.size(), stopReason, Instant.now(), Duration.between(start, Instant.now()));
+				generatedIds.size(), stopReason, Instant.now(), Duration.between(start, Instant.now()),
+				reasoning.reasoning());
 		log.info("generate() RETURNING kvKey=" + kvKey + " stopReason=" + stopReason + " tokensGenerated="
 				+ generatedIds.size() + " totalDurationMs=" + result.latency().toMillis() + " textLength="
 				+ result.text().length());
@@ -868,7 +879,7 @@ public final class GenerationLoop {
 	private EmitOutcome emitToken(int token, int position, String kvKey, int[] allTokens,
 			Tokenizer.StreamContext stream, EosOutputFilter eosFilter, StopSequenceFilter stopFilter,
 			TokenConsumer consumer, SamplingParams params, MinTokenFloor floor, List<Integer> generatedIds,
-			GrowableIntArray historyBuf) {
+			GrowableIntArray historyBuf, ReasoningChannel reasoning) {
 		if (token == tokenizer.eosTokenId()) {
 			eosFilter.discardHeld();
 			stopFilter.discardHeld();
@@ -881,6 +892,12 @@ public final class GenerationLoop {
 		}
 
 		String piece = stream.append(token);
+		if (reasoning.route(token, piece, position, consumer)) {
+			// reasoning, or one of its tags: never seen by the answer's filters
+			generatedIds.add(token);
+			historyBuf.append(token);
+			return new EmitOutcome(false, null, GenerationLoop.appendToken(allTokens, token));
+		}
 		EosOutputFilter.Outcome eosOut = eosFilter.accept(piece, !floor.holdsOpen(generatedIds.size()));
 		StopSequenceFilter.Outcome stopOut = stopFilter.accept(eosOut.emit());
 		if (!stopOut.emit().isEmpty()) {

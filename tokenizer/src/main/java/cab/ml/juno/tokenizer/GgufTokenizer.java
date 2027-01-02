@@ -111,6 +111,8 @@ public final class GgufTokenizer implements Tokenizer {
 
 	/** Vocabulary ids whose piece is a chat turn marker, computed once at load. */
 	private final int[] chatTurnTokenIds;
+	/** {@code <think>} and {@code </think>} ids, or empty: see {@link #reasoningTagIds()}. */
+	private final int[] reasoningTagIds;
 
 	// ── Factory ───────────────────────────────────────────────────────────────
 
@@ -248,6 +250,8 @@ public final class GgufTokenizer implements Tokenizer {
 			if (ChatTurnMarkers.isTurnMarker(vocab[i]))
 				turnIds.add(i);
 		this.chatTurnTokenIds = turnIds.toArray();
+		Integer open = pieceToId.get("<think>"), close = pieceToId.get("</think>");
+		this.reasoningTagIds = open != null && close != null ? new int[] { open, close } : new int[0];
 	}
 
 	// ── Tokenizer interface ───────────────────────────────────────────────────
@@ -334,7 +338,7 @@ public final class GgufTokenizer implements Tokenizer {
 				out.add(specialSym(segment));
 				continue;
 			}
-			for (String preToken : preTokenizer.split(segment)) {
+			for (String preToken : preTokenizer.split(preTokenizer.normalize(segment))) {
 				appendPlainSymbols(preToken, group);
 				mergeInPlace(group);
 				out.addAll(group);
@@ -628,6 +632,11 @@ public final class GgufTokenizer implements Tokenizer {
 	@Override
 	public int[] chatTurnTokenIds() {
 		return chatTurnTokenIds.clone();
+	}
+
+	@Override
+	public int[] reasoningTagIds() {
+		return reasoningTagIds.clone();
 	}
 
 	@Override

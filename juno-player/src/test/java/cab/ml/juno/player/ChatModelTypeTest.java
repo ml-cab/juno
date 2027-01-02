@@ -24,6 +24,14 @@ class ChatModelTypeTest {
 	}
 
 	@Test
+	@DisplayName("a DeepSeek-R1 distill returns deepseek-r1, not the family of the model it was distilled into")
+	void deepseekR1Distill() {
+		assertThat(ChatModelType.fromPath("/models/DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf")).isEqualTo("deepseek-r1");
+		assertThat(ChatModelType.fromPath("/models/DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf")).isEqualTo("deepseek-r1");
+		assertThat(ChatModelType.fromPath("/models/r1-distill-qwen-1.5b.gguf")).isEqualTo("deepseek-r1");
+	}
+
+	@Test
 	@DisplayName("path containing zephyr returns tinyllama")
 	void zephyr() {
 		assertThat(ChatModelType.fromPath("/data/zephyr-7b.gguf")).isEqualTo("tinyllama");

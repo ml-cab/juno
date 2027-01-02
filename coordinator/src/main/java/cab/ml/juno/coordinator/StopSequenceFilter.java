@@ -25,6 +25,8 @@ package cab.ml.juno.coordinator;
 final class StopSequenceFilter {
 
 	record Outcome(boolean stop, String emit) {
+		/** Nothing to send and no stop: the outcome of a piece this filter never saw (reasoning). */
+		static final Outcome PASS = new Outcome(false, "");
 	}
 
 	private final String[] stops;

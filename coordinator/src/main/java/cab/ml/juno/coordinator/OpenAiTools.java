@@ -173,6 +173,18 @@ public final class OpenAiTools {
 		return message;
 	}
 
+	/**
+	 * {@link #assistantMessage(String, List)} with the reply's reasoning as {@code reasoning_content}, present only
+	 * when the reply reasoned.
+	 */
+	public static Map<String, Object> assistantMessage(String text, String reasoning,
+			List<Map<String, Object>> toolCalls) {
+		Map<String, Object> message = assistantMessage(text, toolCalls);
+		if (reasoning != null && !reasoning.isEmpty())
+			message.put("reasoning_content", reasoning);
+		return message;
+	}
+
 	public static String finishReason(GenerationResult.StopReason reason, boolean hasToolCalls) {
 		if (hasToolCalls && reason != GenerationResult.StopReason.ERROR)
 			return "tool_calls";

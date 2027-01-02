@@ -1458,8 +1458,15 @@ components:
           type: string
           nullable: true
           description: |
-            Full generated text, or null when `tool_calls` is present.
+            The answer, or null when `tool_calls` is present. A reply's reasoning is never here: see `reasoning_content`.
           example: "Java is a high-level, object-oriented programming language..."
+        reasoning_content:
+          type: string
+          description: |
+            The reply's reasoning: the text a model writes between <think> and </think> (DeepSeek-R1, Qwen3),
+            without the tags. Present only when the reply reasoned. `response_format`, a grammar and tool calls
+            apply to `content` only, after the reasoning ends; `max_tokens` counts both.
+          example: The user asks for 2 + 2, which is 4.
         tool_calls:
           type: array
           items:
@@ -1564,6 +1571,7 @@ components:
         Incremental message content for this chunk.
         - First chunk only: `role` is present, `content` is "".
         - Token chunks: only `content` is present (role is omitted).
+        - Reasoning chunks: only `reasoning_content` is present; they come before the answer's `content` chunks.
         - Final chunk: `content` is "" (no role).
       properties:
         role:
@@ -1577,6 +1585,12 @@ components:
             Token text piece for this step.
             Maps from `TokenEvent.token()` emitted by `SseTokenConsumer`.
           example: " world"
+        reasoning_content:
+          type: string
+          description: |
+            A piece of the reply's reasoning (between <think> and </think>, without the tags), never in
+            `content`. Streamed as generated; on a tools-mode stream, one chunk with all of it before the answer.
+          example: " Let me"
         tool_calls:
           type: array
           description: |

@@ -56,7 +56,7 @@ Features:
   reranker and an automatic mode for questions that hold identifiers; `./juno ret-eval` scores the modes on your own
   documents and writes an HTML report ([Retrieval](https://ml.cab/juno-documentation/retrieval/)).
 - **Models:** GGUF-embedded chat templates, `--hf` downloads from the Hugging Face Hub, `gguf-info`,
-  pre-tokenizer splits; Qwen2/Qwen2.5 and Qwen3 fully supported; embedding models (`bert`: bge-small,
+  pre-tokenizer splits; Qwen2/Qwen2.5, Qwen3 and DeepSeek-R1-Distill-Qwen fully supported; embedding models (`bert`: bge-small,
   all-MiniLM; `nomic-bert`: nomic-embed-text) and ten rerankers in six families (bge, jina, Qwen3-Reranker,
   gte, ModernBERT, ms-marco-MiniLM) on the CPU, public files with known conversion defects corrected at load;
   unverified architectures refused at load ([Supported Models](https://ml.cab/juno-documentation/supported-models/)).
